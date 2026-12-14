@@ -97,7 +97,7 @@ tasks:
 
   generate:icons:
     # 只用 appicon.png 出 icns/ico。不再打 Assets.car：macOS 26 Clear 外观会把
-    # Icon Composer 图层渲成灰，且 composer 产物曾覆盖掉 PNG 里的黑眼睛。
+    # Icon Composer 图层渲成灰。
     summary: Generates Windows `.ico` and Mac `.icns` from appicon.png (no Assets.car).
     run: once
     dir: build

@@ -1,5 +1,4 @@
 package app
 
-// macOS 不在运行时设 Dock 图标：setApplicationIconImage 会用扁平 PNG 盖掉
-// bundle 里 Assets.car 的分外观图标，深色/着色外观下被系统压暗。
+// macOS 的 Dock 和 Finder 共用包内的 icons.icns，避免运行时 PNG 覆盖系统图标。
 func appIcon(_ []byte) []byte { return nil }

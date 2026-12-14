@@ -18,7 +18,7 @@
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <!-- 不用 CFBundleIconName：Assets.car 的 Clear 外观会把品牌蓝渲成灰；
-             Dock / Finder 改走彩色 icons.icns，保持 #4C90F8。 -->
+             Dock / Finder 改走彩色 icons.icns，保留图标原色。 -->
         <key>LSMinimumSystemVersion</key>
             <string>13.0.0</string>
         <key>NSHighResolutionCapable</key>
