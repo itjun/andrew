@@ -39,9 +39,6 @@
     .shell { max-width: 1080px; margin: 0 auto; padding: 0 40px; }
     header { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 80px; }
     .brand { display: inline-flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 700; text-decoration: none; color: var(--ink); }
-    .rack { display: grid; gap: 3px; width: 26px; }
-    .rack i { height: 7px; background: var(--accent); border-radius: 2px; position: relative; }
-    .rack i::after { content: ""; position: absolute; right: 4px; top: 2px; width: 3px; height: 3px; background: var(--on-accent); border-radius: 50%; }
     header > a:last-child { font-size: 14px; }
     main { background: var(--surface); padding: 44px 52px 48px; }
     h1 { margin: 0 0 12px; font-size: clamp(30px, 5vw, 42px); line-height: 1.3; letter-spacing: -1px; }
@@ -60,10 +57,6 @@
     .install-view { margin: 20px 0 8px; max-width: 520px; background: var(--raised); border-radius: 8px; padding: 22px 28px; }
     .install-items { display: flex; align-items: center; justify-content: space-around; gap: 24px; }
     .install-item { display: grid; justify-items: center; gap: 8px; font-size: 14px; }
-    .app-icon { width: 62px; height: 62px; background: var(--surface); border-radius: 14px; display: grid; place-items: center; }
-    .app-icon .rack { width: 32px; gap: 4px; }
-    .app-icon .rack i { height: 9px; }
-    .app-icon .rack i::after { top: 3px; }
     .folder { width: 67px; height: 48px; background: var(--accent); border-radius: 4px; margin-top: 14px; position: relative; display: grid; place-items: center; color: var(--on-accent); font-size: 24px; font-weight: 600; }
     .folder::before { content: ""; position: absolute; top: -8px; left: 0; width: 28px; height: 12px; background: var(--accent); border-radius: 4px 4px 0 0; }
     .drag { color: var(--muted); font-size: 28px; align-self: start; margin-top: 18px; }
@@ -126,11 +119,59 @@
   </style>
 </head>
 <body>
+  <!-- 离线安装指南只分发一个 HTML 文件，内嵌 build/appicon.svg 供两处复用。 -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="andrew-icon" viewBox="0 0 1024 1024">
+      <defs>
+       <radialGradient id="ceramic" cx=".51" cy=".24" r=".84">
+       <stop stop-color="#ffffff"/><stop offset=".55" stop-color="#f7faff"/><stop offset=".9" stop-color="#e5efff"/><stop offset="1" stop-color="#d3e2fc"/>
+       </radialGradient>
+       <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="512" y1="100" x2="512" y2="924"><stop offset="0" stop-color="#e0e8f5" stop-opacity="1"/><stop offset="0.4" stop-color="#d5e2fa" stop-opacity="1"/><stop offset="1" stop-color="#a9bfec" stop-opacity="1"/></linearGradient>
+       <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="512" y1="100" x2="512" y2="924"><stop offset="0" stop-color="white" stop-opacity="0.96"/><stop offset="0.8" stop-color="white" stop-opacity="0.12"/><stop offset="1" stop-color="#6897eb" stop-opacity="0.22"/></linearGradient>
+       </defs>
+       <path d="M 355 100 H 669 C 759 100 800 110 838 136 C 859 150 874 165 888 186 C 914 224 924 265 924 355 V 669 C 924 759 914 800 888 838 C 874 859 859 874 838 888 C 800 914 759 924 669 924 H 355 C 265 924 224 914 186 888 C 165 874 150 859 136 838 C 110 800 100 759 100 669 V 355 C 100 265 110 224 136 186 C 150 165 165 150 186 136 C 224 110 265 100 355 100Z" fill="url(#ceramic)" stroke="url(#rim)" stroke-width="2"/>
+       <path d="M 355 100 H 669 C 759 100 800 110 838 136 C 859 150 874 165 888 186 C 914 224 924 265 924 355 V 669 C 924 759 914 800 888 838 C 874 859 859 874 838 888 C 800 914 759 924 669 924 H 355 C 265 924 224 914 186 888 C 165 874 150 859 136 838 C 110 800 100 759 100 669 V 355 C 100 265 110 224 136 186 C 150 165 165 150 186 136 C 224 110 265 100 355 100Z" transform="translate(3.6 3.6) scale(.993)" fill="none" stroke="url(#edge)" stroke-width="4" opacity="0.95"/><g transform="translate(0 11)"><defs>
+       <linearGradient id="bridge" gradientUnits="userSpaceOnUse" x1="285" y1="658" x2="789" y2="545"><stop offset="0" stop-color="#0754f8" stop-opacity="1"/><stop offset="0.35" stop-color="#006eff" stop-opacity="1"/><stop offset="0.61" stop-color="#048dff" stop-opacity="1"/><stop offset="0.87" stop-color="#05c9fa" stop-opacity="1"/><stop offset="1" stop-color="#18ebe8" stop-opacity="1"/></linearGradient>
+       <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="301" y1="565" x2="800" y2="602"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.36" stop-color="#fff" stop-opacity="0.05"/><stop offset="0.72" stop-color="#d2ffff" stop-opacity="0.76"/><stop offset="1" stop-color="#fff" stop-opacity="0.05"/></linearGradient>
+       <linearGradient id="leg" gradientUnits="userSpaceOnUse" x1="419" y1="459" x2="343" y2="672"><stop offset="0" stop-color="#011f84" stop-opacity="1"/><stop offset="0.25" stop-color="#003dc9" stop-opacity="1"/><stop offset="0.75" stop-color="#0285ff" stop-opacity="1"/><stop offset="1" stop-color="#0756f4" stop-opacity="1"/></linearGradient>
+       <linearGradient id="right" gradientUnits="userSpaceOnUse" x1="574" y1="446" x2="717" y2="588"><stop offset="0" stop-color="#011c78" stop-opacity="1"/><stop offset="0.32" stop-color="#004dc8" stop-opacity="1"/><stop offset="0.72" stop-color="#008ff4" stop-opacity="1"/><stop offset="1" stop-color="#0ac9ff" stop-opacity="1"/></linearGradient>
+       <linearGradient id="mantle" gradientUnits="userSpaceOnUse" x1="438" y1="352" x2="438" y2="522"><stop offset="0" stop-color="#020f52" stop-opacity="1"/><stop offset="0.38" stop-color="#021d82" stop-opacity="1"/><stop offset="0.77" stop-color="#0245d3" stop-opacity="1"/><stop offset="1" stop-color="#0066ef" stop-opacity="1"/></linearGradient>
+       <radialGradient id="velvet" gradientUnits="userSpaceOnUse" cx="512" cy="383" r="191"><stop offset="0" stop-color="#000b48" stop-opacity="0.8"/><stop offset="0.52" stop-color="#00176d" stop-opacity="0.3"/><stop offset="1" stop-color="#002484" stop-opacity="0"/></radialGradient>
+       <linearGradient id="turn" gradientUnits="userSpaceOnUse" x1="370" y1="381" x2="412" y2="464"><stop offset="0" stop-color="#0025a4" stop-opacity="1"/><stop offset="0.39" stop-color="#0054e6" stop-opacity="1"/><stop offset="0.85" stop-color="#00a9ff" stop-opacity="1"/><stop offset="1" stop-color="#14d5ff" stop-opacity="1"/></linearGradient>
+       <linearGradient id="return" gradientUnits="userSpaceOnUse" x1="654" y1="381" x2="612" y2="464"><stop offset="0" stop-color="#002ca2" stop-opacity="1"/><stop offset="0.35" stop-color="#0076ed" stop-opacity="1"/><stop offset="0.82" stop-color="#00cffa" stop-opacity="1"/><stop offset="1" stop-color="#25f8f5" stop-opacity="1"/></linearGradient>
+       <linearGradient id="crown" gradientUnits="userSpaceOnUse" x1="352" y1="384" x2="640" y2="269"><stop offset="0" stop-color="#034bee" stop-opacity="1"/><stop offset="0.34" stop-color="#0273fa" stop-opacity="1"/><stop offset="0.61" stop-color="#01a4fc" stop-opacity="1"/><stop offset="0.89" stop-color="#15d4f9" stop-opacity="1"/><stop offset="1" stop-color="#59eaff" stop-opacity="1"/></linearGradient>
+       <radialGradient id="silk" gradientUnits="userSpaceOnUse" cx="599" cy="268" r="106"><stop offset="0" stop-color="#83fff4" stop-opacity="0.68"/><stop offset="0.6" stop-color="#54fdf7" stop-opacity="0.18"/><stop offset="1" stop-color="#41ecff" stop-opacity="0"/></radialGradient>
+       <radialGradient id="drape" gradientUnits="userSpaceOnUse" cx="406" cy="358" r="130"><stop offset="0" stop-color="#012db3" stop-opacity="0.46"/><stop offset="1" stop-color="#0743a7" stop-opacity="0"/></radialGradient>
+       <linearGradient id="crease" gradientUnits="userSpaceOnUse" x1="512" y1="223" x2="512" y2="405"><stop offset="0" stop-color="#0642da" stop-opacity="0"/><stop offset="1" stop-color="#0031c4" stop-opacity="0.28"/></linearGradient>
+       <radialGradient id="beak" gradientUnits="userSpaceOnUse" cx="512" cy="397" r="98"><stop offset="0" stop-color="#afffff" stop-opacity="1"/><stop offset="0.33" stop-color="#19f3ff" stop-opacity="0.72"/><stop offset="1" stop-color="#21eaff" stop-opacity="0"/></radialGradient>
+       <radialGradient id="satin" gradientUnits="userSpaceOnUse" cx="512" cy="379" r="144"><stop offset="0" stop-color="#c8ffff" stop-opacity="0.57"/><stop offset="1" stop-color="#71eaff" stop-opacity="0"/></radialGradient>
+       <radialGradient id="shade" gradientUnits="userSpaceOnUse" cx="622" cy="554" r="117"><stop offset="0" stop-color="#003097" stop-opacity="0.32"/><stop offset="1" stop-color="#003097" stop-opacity="0"/></radialGradient>
+       <clipPath id="silhouette"><path clip-rule="evenodd" d="M228 621 L277 531 C310 470 346 444 380 364 C421 268 477 211 512 211 C547 211 603 268 644 364 C678 444 714 470 747 531 L796 621 C820 665 811 709 778 729 C744 750 707 741 671 708 C594 637 505 633 348 720 C300 747 269 745 241 724 C213 703 206 661 228 621Z M470 439 C486 410 496 399 512 399 C528 399 538 410 554 439 L618 558 C552 566 483 590 421 609 C392 618 380 605 394 579Z"/></clipPath>
+       </defs>
+       <g clip-path="url(#silhouette)">
+       <path d="M190 185 H834 V760 H190Z" fill="url(#leg)" />
+       <path d="M512 246 H834 V688 L512 609Z" fill="url(#right)" />
+       <path d="M512 246 H834 V688 L512 609Z" fill="url(#shade)" />
+       <path d="M277 531 C325 442 418 495 470 439 L512 420 L554 439 C606 495 699 442 747 531 L790 150 H190Z" fill="url(#mantle)" />
+       <path d="M277 531 C325 442 418 495 470 439 L512 420 L554 439 C606 495 699 442 747 531 L790 150 H190Z" fill="url(#velvet)" />
+       <path d="M277 531 C320 451 393 460 460 383 C484 355 498 358 512 358 C526 358 540 355 564 383 C631 460 704 451 747 531 L815 157 H198Z" fill="url(#turn)" />
+       <path d="M512 358 C526 358 540 355 564 383 C631 460 704 451 747 531 L810 170 H512Z" fill="url(#return)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 C525 368 544 349 571 349 C620 349 678 438 709 473 L792 150 H232Z" fill="url(#crown)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 C525 368 544 349 571 349 C620 349 678 438 709 473 L792 150 H232Z" fill="url(#silk)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 C525 368 544 349 571 349 C620 349 678 438 709 473 L792 150 H232Z" fill="url(#drape)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 C525 368 544 349 571 349 C620 349 678 438 709 473 L792 150 H232Z" fill="url(#beak)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 V144 H210Z" fill="url(#crease)" />
+       <path d="M315 473 C346 438 404 349 453 349 C480 349 499 368 512 388 C525 368 544 349 571 349 C620 349 678 438 709 473" fill="none" stroke="url(#satin)" stroke-width="2"/>
+       <path d="M212 658 C285 660 355 629 421 609 C483 590 552 566 618 558 C695 549 760 555 796 621L859 752H190Z" fill="url(#bridge)" />
+       <path d="M212 658 C285 660 355 629 421 609 C483 590 552 566 618 558 C695 549 760 555 796 621" fill="none" stroke="url(#glint)" stroke-width="3"/>
+       </g></g>
+    </symbol>
+  </svg>
   <a class="skip" href="#installation">跳到安装步骤</a>
   <div class="shell">
     <header>
       <a class="brand" href="https://itjun.github.io/andrew/" aria-label="Andrew 官网">
-        <span class="rack" aria-hidden="true"><i></i><i></i><i></i></span>Andrew
+        <svg width="36" height="36" aria-hidden="true"><use href="#andrew-icon"/></svg>Andrew
       </a>
       <a href="https://github.com/itjun/andrew/releases/latest">官方发布页</a>
     </header>
@@ -157,7 +198,7 @@
             <p>把磁盘映像里的 <strong>Andrew.app</strong> 拖到旁边的 <strong>Applications（应用程序）</strong> 文件夹。等待复制完成。</p>
             <figure class="install-view" aria-label="把 Andrew.app 拖入 Applications 文件夹的示意图">
               <div class="install-items" aria-hidden="true">
-                <div class="install-item"><span class="app-icon"><span class="rack"><i></i><i></i><i></i></span></span><span>Andrew.app</span></div>
+                <div class="install-item"><svg width="74" height="74"><use href="#andrew-icon"/></svg><span>Andrew.app</span></div>
                 <span class="drag">→</span>
                 <div class="install-item"><span class="folder">A</span><span>Applications</span></div>
               </div>
