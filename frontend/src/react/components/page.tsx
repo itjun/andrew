@@ -18,6 +18,7 @@ export function Page({
   refreshing = false,
   heading,
   scrollLabel,
+  toolsDivider = true,
 }: {
   title?: string;
   actions?: ReactNode;
@@ -34,6 +35,8 @@ export function Page({
   heading?: string | false;
   /** 可选的可聚焦滚动区域，让长文档支持 PageUp / PageDown 等原生键盘滚动。 */
   scrollLabel?: string;
+  /** 页内工具行底部分隔线；应用商店等卡片网格页可关 */
+  toolsDivider?: boolean;
 }) {
   useRegisterPageRefresh(onRefresh, refreshing);
   // 模块由侧栏高亮标识，标题只在内容区显示，不挂到 C 顶壳层带。
@@ -62,6 +65,7 @@ export function Page({
           "uiux-page-tools drag-region flex min-h-8 shrink-0 flex-wrap items-center gap-3",
           !padded && "px-[var(--gap-card)] pt-[var(--gap-card)]",
         )}
+        data-divider={toolsDivider ? undefined : "false"}
       >
         {inlineTitle ? <h1 className="uiux-page-title">{inlineTitle}</h1> : null}
         <div className="uiux-page-actions">{toolbar}{actions}</div>

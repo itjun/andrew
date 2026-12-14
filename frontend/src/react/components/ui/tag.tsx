@@ -37,7 +37,7 @@ export function Tag({ tone = "neutral", className, children, title, onClick }: T
       data-tip={title}
       onClick={onClick}
     >
-      <span className="truncate">{children}</span>
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }

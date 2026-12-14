@@ -41,6 +41,16 @@ function categoryLabel(categories: { id: string; label: string }[], id: string) 
   return categories.find((c) => c.id === id)?.label || id;
 }
 
+/** 列表卡只展示短版本；完整探测串留在 title / 详情里。 */
+function shortVersion(raw: string): string {
+  const text = raw.trim();
+  if (!text) return "";
+  const semver = text.match(/\d+\.\d+(?:\.\d+)?(?:[-+][\w.~]+)?/);
+  if (semver) return semver[0];
+  if (text.length <= 20) return text;
+  return `${text.slice(0, 20)}…`;
+}
+
 function installedMethods(item: Item): Method[] {
   return (item.methods ?? []).filter((m) => m.installed === "installed");
 }
@@ -266,18 +276,18 @@ export function AppStorePage({ host }: { host: string }) {
   return (
     <Page
       title="应用商店"
+      toolsDivider={false}
       onRefresh={refreshList}
       refreshing={query.isFetching}
       actions={
-        <Button size="sm" variant="secondary" disabled={query.isFetching} onClick={() => void refreshList()}>
+        <Button variant="secondary" disabled={query.isFetching} onClick={() => void refreshList()}>
           {query.isFetching ? "刷新中…" : "刷新"}
         </Button>
       }
       toolbar={
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <Button
-              size="sm"
               variant="secondary"
               aria-pressed={category === "all"}
               onClick={() => setCategory("all")}
@@ -287,7 +297,6 @@ export function AppStorePage({ host }: { host: string }) {
             {categories.map((c) => (
               <Button
                 key={c.id}
-                size="sm"
                 variant="secondary"
                 aria-pressed={category === c.id}
                 onClick={() => setCategory(c.id)}
@@ -297,7 +306,7 @@ export function AppStorePage({ host }: { host: string }) {
             ))}
           </div>
           <input
-            className="h-8 min-w-[160px] flex-1 rounded-control border border-line bg-surface px-3 text-sm"
+            className="motion-field h-8 min-w-[160px] flex-1 rounded-control px-3 text-sm"
             placeholder="搜索组件"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -310,57 +319,74 @@ export function AppStorePage({ host }: { host: string }) {
       {data && !data.supported ? (
         <Notice tone="warn" text={data.unsupported || "当前主机不受支持"} />
       ) : null}
-      {data?.supported ? (
-        <p className="mb-3 text-xs text-muted">
-          {data.os} / {data.arch} · 安装方式为官方安装、APT 源、Docker 三种（按组件提供，点开详情选择）
-        </p>
-      ) : null}
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-card">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(360px,1fr))] items-start gap-card">
         {visible.map((item) => {
           const currentLabels = (item.installedMethods ?? []).filter(Boolean);
           const selected = detail?.id === item.id;
+          const isInstalled = item.installed === "installed";
           return (
-            <button
-              key={item.id}
-              type="button"
-              className={cn(
-                "bg-raised flex flex-col gap-2 p-4 text-left transition-colors",
-                selected ? "bg-accent-soft" : "hover:bg-item-hover",
-              )}
-              onClick={() => openDetail(item)}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <AppStoreIcon id={item.id} size={28} className="mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-ink">{item.name}</div>
-                    <div className="mt-1 line-clamp-2 text-xs text-muted">{item.summary}</div>
+            // 比例在外层：避免 button 内容 min-height 撑破 aspect-ratio（对齐 1Panel ≈3:1 横卡）
+            <div key={item.id} className="aspect-[3/1] w-full min-w-0">
+              <button
+                type="button"
+                className={cn(
+                  "bg-raised flex h-full w-full min-h-0 overflow-hidden p-4 text-left transition-colors",
+                  selected ? "bg-accent-soft" : "hover:bg-item-hover",
+                )}
+                onClick={() => openDetail(item)}
+              >
+                <div className="flex min-h-0 w-full min-w-0 gap-4">
+                  <AppStoreIcon id={item.id} size={64} className="shrink-0 self-center" />
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1 truncate text-base font-semibold text-ink">
+                        {item.name}
+                      </div>
+                      {isInstalled ? (
+                        <Tag tone="ok" className="shrink-0">
+                          已安装
+                        </Tag>
+                      ) : (
+                        <Tag
+                          tone={item.installed === "missing" ? "neutral" : "warn"}
+                          className="shrink-0"
+                        >
+                          {item.installed === "missing" ? "未安装" : "未知"}
+                        </Tag>
+                      )}
+                    </div>
+                    <div className="line-clamp-2 min-h-0 flex-1 text-sm leading-[1.35] text-muted">
+                      {item.summary}
+                    </div>
+                    <div className="mt-auto flex flex-wrap gap-1.5">
+                      {isInstalled ? (
+                        <>
+                          {item.installedVersion ? (
+                            <Tag
+                              tone="neutral"
+                              className="max-w-full bg-surface"
+                              title={item.installedVersion}
+                            >
+                              {shortVersion(item.installedVersion)}
+                            </Tag>
+                          ) : null}
+                          {currentLabels.map((label) => (
+                            <Tag key={label} tone="info">
+                              {label}
+                            </Tag>
+                          ))}
+                        </>
+                      ) : (
+                        <Tag tone="neutral" className="bg-surface">
+                          {categoryLabel(categories, item.category)}
+                        </Tag>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  {item.installed === "installed" ? (
-                    <>
-                      <Tag tone="ok">已安装</Tag>
-                      {item.installedVersion ? (
-                        <Tag tone="neutral" className="max-w-[9.5rem] truncate" title={item.installedVersion}>
-                          {item.installedVersion}
-                        </Tag>
-                      ) : null}
-                      {currentLabels.map((label) => (
-                        <Tag key={label} tone="info">
-                          {label}
-                        </Tag>
-                      ))}
-                    </>
-                  ) : (
-                    <Tag tone={item.installed === "missing" ? "neutral" : "warn"}>
-                      {item.installed === "missing" ? "未安装" : "未知"}
-                    </Tag>
-                  )}
-                </div>
-              </div>
-            </button>
+              </button>
+            </div>
           );
         })}
         {!query.isLoading && visible.length === 0 ? (

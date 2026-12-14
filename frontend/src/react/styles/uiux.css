@@ -28,7 +28,8 @@
 .uiux-page-title{font-size:20px;font-weight:600;line-height:1.4;flex-shrink:0}
 .uiux-page-actions{display:flex;align-items:center;flex:1;min-width:0;flex-wrap:wrap;gap:8px}
 .uiux-page-title+.uiux-page-actions{justify-content:flex-end}
-.uiux-page[data-device] .uiux-page-tools{padding-bottom:12px;border-bottom:1px solid var(--color-line)}
+.uiux-page[data-device] .uiux-page-tools{padding-bottom:12px}
+.uiux-page[data-device] .uiux-page-tools:not([data-divider="false"]){border-bottom:1px solid var(--color-line)}
 .uiux-page[data-device] th{white-space:nowrap}
 .uiux-data-table>table{min-width:560px}
 .uiux-data-table tbody:has(td[colspan]) td{height:96px;text-align:center}
@@ -47,7 +48,8 @@
 .speedtest-section+.speedtest-section{padding-top:20px;border-top:1px solid var(--color-line)}
 .notify-message-list{width:clamp(240px,34%,360px)}
 .notify-message-layout.is-empty>.notify-message-list{width:auto;max-height:none;flex:1;border:0}
-.uiux-page:not([data-device]) .uiux-page-tools{padding-bottom:12px;border-bottom:1px solid var(--color-line)}
+.uiux-page:not([data-device]) .uiux-page-tools{padding-bottom:12px}
+.uiux-page:not([data-device]) .uiux-page-tools:not([data-divider="false"]){border-bottom:1px solid var(--color-line)}
 @container page-content (max-width:640px){
  .settings-row{grid-template-columns:minmax(0,1fr)}
  .settings-row-controls{justify-content:flex-start}
