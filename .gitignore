@@ -74,6 +74,8 @@ coverage/
 *.test
 /tmp/
 tmp/
+# 测试脚本（如 scripts/appstore_matrix_test.py）跑出来的报告、截图等物料，不入库
+docs/reports/
 *.bak
 *.tmp
 *.orig
