@@ -43,14 +43,6 @@ failStreak: 2
 dedupSec: 600
 probeTimeoutMs: 2000
 services:
-  - name: oss
-    jarContains: diteng-oss
-    portFrom: 8011
-    portTo: 8019
-  - name: csp
-    jarContains: diteng-csp
-    portFrom: 8201
-    portTo: 8209
   - name: std
     jarContains: diteng-std
     portFrom: 8301
@@ -80,6 +72,12 @@ services:
     portFrom: 50000
     portTo: 50000
 `
+
+// retiredWatchServices 不再默认监视；已有 watch.yml 加载时剔除
+var retiredWatchServices = map[string]bool{
+	"oss": true,
+	"csp": true,
+}
 
 func (c *WatchConfig) normalize() {
 	if c.IntervalSec <= 0 {
@@ -173,6 +171,16 @@ func mergeMissingServices(raw []byte) ([]byte, bool, error) {
 	if err != nil {
 		return raw, false, err
 	}
+	removed := false
+	kept := cfg.Services[:0]
+	for _, s := range cfg.Services {
+		if retiredWatchServices[s.Name] {
+			removed = true
+			continue
+		}
+		kept = append(kept, s)
+	}
+	cfg.Services = kept
 	have := map[string]bool{}
 	for _, s := range cfg.Services {
 		have[s.Name] = true
@@ -187,7 +195,7 @@ func mergeMissingServices(raw []byte) ([]byte, bool, error) {
 	}
 	patched := patchKnownRuntimes(&cfg)
 	obsolete := watchRawHasObsoleteKeys(raw)
-	if !added && !patched && !obsolete {
+	if !added && !patched && !obsolete && !removed {
 		return raw, false, nil
 	}
 	out, err := yaml.Marshal(cfg)

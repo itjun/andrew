@@ -2,8 +2,6 @@
 
 export const WATCH_SERVICE_ORDER = [
   "im",
-  "oss",
-  "csp",
   "std",
   "zhetai",
   "fpl",
@@ -25,8 +23,6 @@ export interface WatchServiceMeta {
 
 export const WATCH_SERVICE_META: WatchServiceMeta[] = [
   { name: "im", label: "im", group: "pro", runtime: "java" },
-  { name: "oss", label: "oss", group: "pro", runtime: "java" },
-  { name: "csp", label: "csp", group: "pro", runtime: "java" },
   { name: "std", label: "std", group: "pro", runtime: "java" },
   { name: "zhetai", label: "zhetai", group: "private", runtime: "java" },
   { name: "fpl", label: "fpl", group: "private", runtime: "java" },

@@ -58,25 +58,33 @@ func TestParseDefaultWatchYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Services) != 8 {
+	if len(c.Services) != 6 {
 		t.Fatalf("services=%d", len(c.Services))
 	}
 	names := map[string]bool{}
 	for _, s := range c.Services {
 		names[s.Name] = true
 	}
-	for _, n := range []string{"im", "ai-agent", "sapi-agent"} {
+	for _, n := range []string{"im", "std", "ai-agent", "sapi-agent"} {
 		if !names[n] {
 			t.Fatalf("缺服务 %s", n)
 		}
 	}
-	var bun, sapi ServiceWatch
+	for _, n := range []string{"oss", "csp"} {
+		if names[n] {
+			t.Fatalf("不应再默认监视 %s", n)
+		}
+	}
+	var bun, sapi, std ServiceWatch
 	for _, s := range c.Services {
 		if s.Name == "ai-agent" {
 			bun = s
 		}
 		if s.Name == "sapi-agent" {
 			sapi = s
+		}
+		if s.Name == "std" {
+			std = s
 		}
 	}
 	if bun.Runtime != "bun" || bun.HealthPath != "/health" {
@@ -85,8 +93,8 @@ func TestParseDefaultWatchYAML(t *testing.T) {
 	if sapi.Runtime != "java" || sapi.HealthPath != "" {
 		t.Fatalf("sapi-agent 应为 java 且无 healthPath: %+v", sapi)
 	}
-	if c.Services[0].Name != "oss" || c.Services[0].HealthPath != "" {
-		t.Fatalf("oss 应为纯端口探活: %+v", c.Services[0])
+	if std.Name != "std" || std.HealthPath != "" {
+		t.Fatalf("std 应为纯端口探活: %+v", std)
 	}
 	if c.IntervalSec != 15 || c.FailStreak != 2 {
 		t.Fatalf("默认间隔/失败次数: %+v", c)
@@ -97,10 +105,10 @@ func TestScrubObsoleteWatchYAML(t *testing.T) {
 	old := []byte(`wecomWebhook: "keep-me"
 gcPauseMarkMs: 200
 services:
-  - name: oss
-    jarContains: diteng-oss
-    portFrom: 8011
-    portTo: 8019
+  - name: std
+    jarContains: diteng-std
+    portFrom: 8301
+    portTo: 8309
     healthPath: /actuator/health
     scrapeMetrics: true
     ingress:
@@ -123,8 +131,8 @@ services:
 		t.Fatalf("webhook 被覆盖: %q", c.WecomWebhook)
 	}
 	for _, s := range c.Services {
-		if s.Name == "oss" && s.HealthPath != "" {
-			t.Fatalf("oss healthPath 应清空: %+v", s)
+		if s.Name == "std" && s.HealthPath != "" {
+			t.Fatalf("std healthPath 应清空: %+v", s)
 		}
 		if s.Name == "ai-agent" && s.HealthPath != "/health" {
 			t.Fatalf("ai-agent 应保留 /health: %+v", s)
@@ -139,6 +147,10 @@ services:
     jarContains: diteng-oss
     portFrom: 8011
     portTo: 8019
+  - name: csp
+    jarContains: diteng-csp
+    portFrom: 8201
+    portTo: 8209
 `)
 	out, changed, err := mergeMissingServices(old)
 	if err != nil || !changed {
@@ -154,6 +166,9 @@ services:
 	have := map[string]bool{}
 	for _, s := range c.Services {
 		have[s.Name] = true
+	}
+	if have["oss"] || have["csp"] {
+		t.Fatalf("应剔除已退役的 oss/csp: %+v", have)
 	}
 	if !have["im"] || !have["ai-agent"] || !have["sapi-agent"] {
 		t.Fatalf("未合并 ravenclaw 服务: %+v", have)
