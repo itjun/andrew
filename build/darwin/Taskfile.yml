@@ -157,10 +157,8 @@ tasks:
       - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - mkdir -p "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
       - cp build/darwin/icons.icns "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
-      - |
-        if [ -f build/darwin/Assets.car ]; then
-          cp build/darwin/Assets.car "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources"
-        fi
+      # 不打包 Assets.car：Clear 外观会把品牌蓝压成灰；清掉增量构建残留
+      - rm -f "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/Assets.car"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - task: set:bundle:version
@@ -219,10 +217,8 @@ tasks:
       - mkdir -p "{{.INSTALL_APP}}/Contents/MacOS"
       - mkdir -p "{{.INSTALL_APP}}/Contents/Resources"
       - cp build/darwin/icons.icns "{{.INSTALL_APP}}/Contents/Resources"
-      - |
-        if [ -f build/darwin/Assets.car ]; then
-          cp build/darwin/Assets.car "{{.INSTALL_APP}}/Contents/Resources"
-        fi
+      # 不打包 Assets.car：Clear 外观会把品牌蓝压成灰；清掉增量构建残留
+      - rm -f "{{.INSTALL_APP}}/Contents/Resources/Assets.car"
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.INSTALL_APP}}/Contents/MacOS"
       - cp "build/darwin/Info.dev.plist" "{{.INSTALL_APP}}/Contents/Info.plist"
       - task: set:bundle:version

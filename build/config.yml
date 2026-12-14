@@ -12,9 +12,8 @@ info:
   copyright: "(c) 2026, 黄荣君" # Copyright text
   comments: "服务器健康管理与主动运维" # Comments
   version: "1.1.0" # The application version
-  cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
-                              # Should match the name of your .icon file without the extension
-                              # If not set and Assets.car exists, defaults to "appicon"
+  # 故意不设 cfBundleIconName：macOS 26 Clear 外观会把 Assets.car 品牌蓝渲成灰。
+  # Dock / Finder 走 CFBundleIconFile（icons.icns）保持 #4C90F8；Assets.car 仍生成供需要时启用。
 
 # Dev mode configuration
 dev_mode:

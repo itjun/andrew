@@ -96,25 +96,20 @@ tasks:
       - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i ./internal/app
 
   generate:icons:
-    summary: Generates Windows `.ico` and Mac `.icns` from an image; on macOS, `-iconcomposerinput appicon.icon -macassetdir darwin` also produces `Assets.car` from a `.icon` file (skipped on other platforms).
+    # 只用 appicon.png 出 icns/ico。不再打 Assets.car：macOS 26 Clear 外观会把
+    # Icon Composer 图层渲成灰，且 composer 产物曾覆盖掉 PNG 里的黑眼睛。
+    summary: Generates Windows `.ico` and Mac `.icns` from appicon.png (no Assets.car).
     run: once
     dir: build
     sources:
       - "appicon.png"
-      - "appicon.icon"
     generates:
       - "darwin/icons.icns"
-      - "darwin/Assets.car"
       - "windows/icon.ico"
     cmds:
-      # actool 只在 Xcode 里有；xcode-select 指向 Command Line Tools 时改用 Xcode.app
-      - |
-        {{if eq OS "darwin"}}if ! xcrun --find actool >/dev/null 2>&1 && [ -d /Applications/Xcode.app/Contents/Developer ]; then
-          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-        fi{{end}}
-        wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico -iconcomposerinput appicon.icon -macassetdir darwin
-      # actool 不可用时 wails3 会静默退回 PNG 生成 icns，深色/着色外观下图标会被系统压暗
-      - cmd: test -f darwin/Assets.car || { echo "未生成 build/darwin/Assets.car：需要 Xcode 26+（actool），否则深色外观下 Dock 图标显示异常" >&2; exit 1; }
+      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico
+      # 旧构建残留的 Assets.car 会让 Dock 仍走 Clear 灰度，生成后清掉
+      - cmd: rm -f darwin/Assets.car
         platforms: [darwin]
 
   dev:frontend:
