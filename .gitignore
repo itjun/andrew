@@ -8,7 +8,7 @@
 # `wails3 task common:update:build-assets` 从 config.yml 生成）。
 # 注意：Wails 打包器读取的是 appicon.png（不是 appicon.svg），且不会从 svg
 # 自动生成 png。因此 appicon.png 必须入库。改 appicon.svg 后需手动重新导出：
-#   magick build/appicon.svg build/appicon.png
+#   resvg build/appicon.svg build/appicon.png
 # icns/ico/Assets.car 是 `wails3 generate icons` 生成的产物，保持忽略。
 # 注意：须用 build/* 而非 build/，目录被整体排除时 ! 例外不生效
 build/*

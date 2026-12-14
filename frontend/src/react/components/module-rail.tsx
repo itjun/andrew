@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect } from "react";
-import appMenuLogoUrl from "@/assets/1panel-menu-logo.svg";
+import appMenuLogoUrl from "@/assets/andrew-mark.svg";
 import { Tag } from "@/react/components/ui/tag";
 import { detectAppOs } from "@/react/lib/platform";
 import { panelConfigNeedsAttention, panelConfigOverviewQuery } from "@/react/lib/panel-config-overview";
