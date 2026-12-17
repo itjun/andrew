@@ -70,6 +70,7 @@ type Data struct {
 	NotifyContentFields    []string            `json:"notifyContentFields"`
 	HostResourceNotifySubs map[string][]string `json:"hostResourceNotifySubs"`
 	HostAppNotifySubs      map[string][]string `json:"hostAppNotifySubs"`
+	JavaSubscriptions      []JavaSubscription  `json:"javaSubscriptions"`
 	// HostResourceAlertBands 仅存已覆盖阈值的主机；缺省键 = 用全局默认。
 	HostResourceAlertBands map[string]HostAlertBands `json:"hostResourceAlertBands"`
 	// CertKindMigrated 旧配置已补过「证书」总闸。缺省时加载一次并打开，之后尊重用户关掉。
@@ -97,6 +98,7 @@ type fileData struct {
 	NotifyContentFields      *[]string                    `json:"notifyContentFields"`
 	HostResourceNotifySubs   map[string][]string          `json:"hostResourceNotifySubs"`
 	HostAppNotifySubs        map[string][]string          `json:"hostAppNotifySubs"`
+	JavaSubscriptions        []JavaSubscription           `json:"javaSubscriptions"`
 	HostResourceAlertBands   map[string]HostAlertBands    `json:"hostResourceAlertBands"`
 	CertKindMigrated         *bool                        `json:"certKindMigrated"`
 }
@@ -146,8 +148,10 @@ func (s *Store) Get() Data {
 func (s *Store) Set(d Data) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	previous := s.data
 	s.data = normalize(d)
 	if err := s.saveLocked(); err != nil {
+		s.data = previous
 		return err
 	}
 	s.loaded = true
@@ -228,6 +232,7 @@ func dataFromFile(raw fileData) Data {
 		WecomWebhook:             raw.WecomWebhook,
 		HostResourceNotifySubs:   raw.HostResourceNotifySubs,
 		HostAppNotifySubs:        raw.HostAppNotifySubs,
+		JavaSubscriptions:        append([]JavaSubscription{}, raw.JavaSubscriptions...),
 		HostResourceAlertBands:   raw.HostResourceAlertBands,
 		AlertLevels:              alertLevelsFromFile(raw.AlertLevels),
 		AlertSustain:             defaultAlertSustain,
@@ -453,6 +458,7 @@ func normalize(d Data) Data {
 		NotifyContentFields:      filterKnown(compactList(d.NotifyContentFields), knownNotifyContentFields),
 		HostResourceNotifySubs:   compactHostMap(d.HostResourceNotifySubs),
 		HostAppNotifySubs:        compactAppHostMap(d.HostAppNotifySubs),
+		JavaSubscriptions:        append([]JavaSubscription{}, d.JavaSubscriptions...),
 		HostResourceAlertBands:   normalizeHostAlertBands(d.HostResourceAlertBands, warn, danger, warnGb, dangerGb),
 		CertKindMigrated:         true,
 	}
@@ -531,6 +537,7 @@ func cloneData(d Data) Data {
 		NotifyContentFields:      append([]string{}, d.NotifyContentFields...),
 		HostResourceNotifySubs:   cloneHostMap(d.HostResourceNotifySubs),
 		HostAppNotifySubs:        cloneHostMap(d.HostAppNotifySubs),
+		JavaSubscriptions:        append([]JavaSubscription{}, d.JavaSubscriptions...),
 		HostResourceAlertBands:   cloneHostAlertBands(d.HostResourceAlertBands),
 		CertKindMigrated:         d.CertKindMigrated,
 	}

@@ -172,6 +172,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /metrics/range", s.handleRange)
 	mux.HandleFunc("GET /metrics/summary", s.handleSummary)
 	mux.HandleFunc("GET /events", s.handleEvents)
+	mux.HandleFunc("GET /components/java", s.handleJavaFrames)
 	mux.HandleFunc("GET /watch/status", s.handleWatchStatus)
 	mux.HandleFunc("GET /watch/instances", s.handleWatchInstances)
 	mux.HandleFunc("GET /watch/range", s.handleWatchRange)

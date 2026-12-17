@@ -43,6 +43,8 @@ type Store struct {
 
 // writeOp 写通道统一载荷：采样或事件（事件量极少，与样本共用单写协程）
 type writeOp struct {
+	javaFrame *javaRecord
+
 	sample     *Sample
 	event      *Event
 	jarSample  *JarSample
@@ -109,6 +111,7 @@ func OpenStore(dir string) (*Store, error) {
 // initSchema 建表 + user_version 记录。auto_vacuum=INCREMENTAL 已在 DSN 设置（建表前生效）
 func (st *Store) initSchema() error {
 	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS java_frames (ts INTEGER PRIMARY KEY, payload TEXT NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS raw_metrics (
 			id              INTEGER PRIMARY KEY,
 			ts              INTEGER NOT NULL,
@@ -286,6 +289,12 @@ func (st *Store) apply(op writeOp) {
 		}
 		st.WrittenSamples.Add(1)
 		st.LastWriteErr.Store("")
+		return
+	}
+	if f := op.javaFrame; f != nil {
+		if _, err := st.writer.Exec("INSERT OR REPLACE INTO java_frames (ts, payload) VALUES (?, ?)", f.ts, f.payload); err != nil {
+			st.LastWriteErr.Store(err.Error())
+		}
 		return
 	}
 	if op.jarSample != nil {

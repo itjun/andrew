@@ -59,6 +59,7 @@ func HashAgentSources(root string) (string, error) {
 		filepath.Join(root, "internal", "agentapi"), // HTTP JSON 契约；改 tag 必须重编 agent
 		// agent 链入的采集/通知实现（go list -deps 核对过闭包）；
 		// 改这里也必须升 agent 版本并重编
+		filepath.Join(root, "internal", "javaproc"),
 		filepath.Join(root, "internal", "monitor"),
 		filepath.Join(root, "internal", "aptsource"),
 		filepath.Join(root, "internal", "sshd"),

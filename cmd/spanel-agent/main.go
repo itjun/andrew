@@ -109,6 +109,7 @@ func main() {
 	go store.RunLoop(ctx)
 	go agent.NewAggregator(store).Run(ctx)
 	go agent.NewCleanup(store, retention).Run(ctx)
+	go agent.RunJavaSampler(ctx, store)
 	go watcher.Run(ctx)
 	go certs.Run(ctx)
 
