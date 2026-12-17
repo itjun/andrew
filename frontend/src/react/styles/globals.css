@@ -812,6 +812,30 @@ html.dark [data-variant="primary"]:hover:not(:active),
   background-color: var(--color-item-hover);
 }
 
+.rail-selection {
+  display: none;
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+  border-radius: var(--radius-control);
+  background-color: var(--color-rail-selected);
+}
+
+[data-moving] > .rail-selection {
+  display: block;
+}
+
+.workspace-sidebar .rail-selection {
+  z-index: -1;
+  border-radius: var(--radius-panel);
+  background-image: var(--color-nav-selected-gradient);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-selection { display: none; }
+  .module-rail-item { transition: none; }
+}
+
 html:not(.dark) .module-rail-item:not([aria-current]) {
   color: var(--color-rail-label);
 }
@@ -819,6 +843,7 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
   color: var(--color-rail-icon);
 }
 .module-rail .module-rail-item[aria-current="page"] {
+  transition-property: color;
   background-color: var(--color-rail-selected);
   color: var(--color-rail-selected-text);
   font-weight: 600;
@@ -844,6 +869,16 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
 }
 .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"], .settings-navigation button[aria-current="page"], .notify-nav-entry[aria-current="page"]) svg {
   color: var(--color-nav-selected-text);
+}
+
+/* 滑动时只绘制一份选中底，悬停底色不能挡住它。 */
+.module-rail [data-moving] .module-rail-item,
+.workspace-sidebar .glass-chrome [data-moving] button:is(.rail-item, [aria-current]) {
+  background: transparent;
+  transition: none;
+}
+html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] svg {
+  color: inherit;
 }
 
 .module-rail-item:focus-visible {
@@ -1110,6 +1145,13 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
 .motion-axis-y-in {
   animation: motion-axis-y-in var(--duration-moderate) var(--ease-out) both;
 }
+
+/* 锚点翻边时，浮层仍从靠近触发器的一侧展开。 */
+.motion-popup[data-placement="bottom"] { transform-origin: top left; }
+.motion-popup[data-placement="top"] { transform-origin: bottom left; }
+.motion-popup[data-placement="right"] { transform-origin: left center; }
+.motion-popup[data-placement="left"] { transform-origin: right center; }
+.motion-popup[data-open="false"] { pointer-events: none; }
 
 .motion-overlay {
   opacity: 0;

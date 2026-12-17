@@ -16,6 +16,7 @@ import {
 import { useEffect } from "react";
 import appMenuLogoUrl from "@/assets/andrew-mark.svg";
 import { Tag } from "@/react/components/ui/tag";
+import { RailSelection } from "./rail-selection";
 import { detectAppOs } from "@/react/lib/platform";
 import { panelConfigNeedsAttention, panelConfigOverviewQuery } from "@/react/lib/panel-config-overview";
 import { useSession } from "@/react/state/session";
@@ -109,7 +110,8 @@ export function ModuleRail() {
           />
         )}
       </div>
-      <nav className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 pb-2" aria-label="切换模块">
+      <nav className="relative flex min-h-0 w-full flex-1 flex-col items-center gap-1 pb-2" aria-label="切换模块">
+        <RailSelection selection={open ? ws : "settings"} />
         <RailModule icon={MODULE_ICONS.remote} label="主机" active={open && ws === "remote"} onClick={() => session.goHome()} />
         <RailModule icon={MODULE_ICONS.local} label="本机" active={open && ws === "local"} onClick={() => session.setWorkspace("local")} />
         <RailModule

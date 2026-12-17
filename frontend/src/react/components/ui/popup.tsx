@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { animateSmooth, REDUCED_MOTION, SMOOTH, type SmoothFlight } from "@/react/lib/smooth";
 import { cn } from "@/react/lib/utils";
 
 /** 浮层离视口边缘至少留这么多 */
@@ -172,6 +173,7 @@ export function Popup({
   className,
   matchAnchorWidth = false,
   prefer = "bottom",
+  gap,
   children,
 }: {
   open: boolean;
@@ -183,13 +185,47 @@ export function Popup({
   matchAnchorWidth?: boolean;
   /** 详情卡片可优先放在左右侧，空间不足时自动换边。 */
   prefer?: Placement;
+  gap?: number;
   children: ReactNode;
 }) {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
-  const { style, placement } = useAnchorPosition(open, anchorRef.current, panel, {
+  const flight = useRef<SmoothFlight | null>(null);
+  const [isRetained, setRetained] = useState(false);
+  const { style, placement } = useAnchorPosition(open || isRetained, anchorRef.current, panel, {
     matchAnchorWidth,
     prefer,
+    gap,
   });
+
+  const isPositioned = style.visibility === "visible";
+  useLayoutEffect(() => {
+    if (!panel || !isPositioned) return;
+    const media = window.matchMedia(REDUCED_MOTION);
+    function finish() {
+      flight.current?.animation.cancel();
+      flight.current = null;
+      setRetained(open);
+    }
+    if (media.matches || !panel.animate) {
+      finish();
+      return;
+    }
+    if (open) setRetained(true);
+    const motion = animateSmooth(panel, flight.current, open ? 0 : 1, open ? 1 : 0,
+      open ? SMOOTH.popup : SMOOTH.dismiss, (progress) => ({
+        opacity: Math.min(1, progress * 1.4),
+        transform: `scale(${0.94 + 0.06 * progress})`,
+      }));
+    flight.current = motion;
+    motion.animation.onfinish = finish;
+    media.addEventListener("change", finish);
+    return () => {
+      motion.animation.onfinish = null;
+      media.removeEventListener("change", finish);
+    };
+  }, [open, panel, isPositioned]);
+
+  useLayoutEffect(() => () => flight.current?.animation.cancel(), []);
 
   // onClose 走 ref，调用方传内联函数时不必反复重绑监听
   const onCloseRef = useRef(onClose);
@@ -224,7 +260,7 @@ export function Popup({
     };
   }, [open, panel, anchorRef]);
 
-  if (!open) return null;
+  if (!open && !isRetained) return null;
 
   // pointer-events-auto：Radix 模态 Dialog 打开时会把 body 设成 pointer-events: none，
   // 浮层挂在 body 上要自己放开；React 事件沿组件树冒泡，Dialog 不会把它当成外部点击。
@@ -232,9 +268,11 @@ export function Popup({
     <div
       ref={setPanel}
       data-placement={placement}
+      data-open={open}
+      inert={!open}
       style={style}
       className={cn(
-        "react-popup motion-axis-y-in pointer-events-auto z-50 box-border rounded-panel border border-line bg-surface text-sm text-ink",
+        "react-popup motion-popup pointer-events-auto z-50 box-border rounded-panel border border-line bg-surface text-sm text-ink",
         className,
       )}
     >

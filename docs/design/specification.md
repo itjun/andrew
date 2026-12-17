@@ -287,7 +287,7 @@ Token（`globals.css` `@theme static`，Mac 的字体排最前）：
 | 无强空间关系 | **淡入淡出** | `motion-fade-*`、overlay |
 
 - 入画：ease-out；出画：ease-in；画面内：standard；伴随渐变可用 linear。
-- **桌面端固定时值**（强制，保持不变）：
+- **桌面端时值**（常规过渡用固定时长，下表的弹簧使用感知时长）：
 
 | Token | 时长 | 用途 |
 |---|---|---|
@@ -298,6 +298,11 @@ Token（`globals.css` `@theme static`，Mac 的字体排最前）：
 | 文字提示（Tooltip） | **0ms** | 悬停 / 键盘聚焦立即出现、移开立即消失，**无打开延迟、无入场 / 出场动画**（刻意不同于浏览器原生 title 的约 1 秒延迟） |
 | `.motion-switch-knob` | `--duration-base` | 开关滑块位移（`transform`，`--ease-standard`） |
 | `.motion-segment` | `--duration-moderate` | 单选按钮组选中块滑动（`left` / `width`，`--ease-standard`） |
+| 主机标签、左侧导航 | `SMOOTH.selection` 420ms | 标签背景与底部指示线同步横移。侧栏只有一块选中背景在同一列表内纵移，多选直接呈现。继续切换时保留位置和速度。 |
+| 组件监测 | `SMOOTH.cards` 460ms | 仅此页按需加载 Motion。分类切换时保留的卡片平移，新卡片同时上移 12px 并淡入。轮询不重播。 |
+| 共享 Popup | `SMOOTH.popup` 320ms / `SMOOTH.dismiss` 200ms | 从靠近触发器的一侧由 94% 展开并淡入。关闭时反向收回并立即停止接收交互。Tooltip 保持即时。 |
+
+以上弹簧按 [Apple 的无回弹模型](https://developer.apple.com/videos/play/wwdc2023/10158/) 实现，参数见 `lib/smooth.ts`。感知时长由 Andrew 选定，收尾期间允许再次切换。开启减少动态效果时直接落位。验收覆盖连续反向、各方向浮层、键盘焦点以及选中背景停稳后无二次闪动。
 
 缓动曲线（保持不变）：
 
@@ -360,7 +365,7 @@ Token（`globals.css` `@theme static`，Mac 的字体排最前）：
 
 - 按钮（填充式）：共享 `Button`；primary = primary 实色 + on-accent 文字；secondary = `bg-raised`、hover `bg-item-hover`；ghost = 透明、hover `bg-item-hover`；danger = danger 实色；全部无描边、无阴影，圆角 `--radius-control`；主操作才用 `primary`。
 - 输入框 / 下拉 / 搜索框（填充式，`.motion-field`）：`bg-raised`、边框透明、圆角 4px；focus 时边框 `--color-accent`、底色 `--color-surface`，外加 2px `--color-accent-focus` 外环。
-- 下拉选择（`components/ui/select.tsx`，结构与交互照 TDesign Select）：触发器沿用 `.motion-field`，高 32px（`sm` 28 / `lg` 36 与表单输入框对齐），右侧 16px `ChevronDown`（描边 1.5，打开时旋转 180°、`--duration-base`），打开态与 focus 同样式（`.motion-field-active`）；面板走共享浮层 `components/ui/popup.tsx`（portal 到 body、触发器下方 4px、空间不足翻到上方、`bg-surface` + 1px `--color-line` + `--radius-panel`、**无阴影**、入场 `motion-axis-y-in`），最小宽 = 触发器宽，内边距 4px，最高 280px 可滚动；选项行高 32px、`--radius-control`、左右内边距 8px，hover `bg-item-hover`，选中 `bg-item-selected` + `text-item-selected-text` + 右侧 16px 对勾，禁用项 muted 半透明；键盘上下 / Home / End 移动高亮、Enter / 空格选中、Esc 关闭并回焦。选项多（如主机列表）时开 `filterable`（照 TDesign Select filterable）：打开后触发器原位变输入框，placeholder 显示当前选中项，按 value / 字符串 label / `keywords`（如 HostName、分组名）不区分大小写包含匹配，高亮自动落到第一个匹配项，此时空格是输入、只有 Enter 选中；无结果显示一行 muted「无匹配项」。**禁止再用原生 `<select>`**。
+- 下拉选择（`components/ui/select.tsx`，结构与交互照 TDesign Select）：触发器沿用 `.motion-field`，高 32px（`sm` 28 / `lg` 36 与表单输入框对齐），右侧 16px `ChevronDown`（描边 1.5，打开时旋转 180°、`--duration-base`），打开态与 focus 同样式（`.motion-field-active`）；面板走共享浮层 `components/ui/popup.tsx`（portal 到 body、触发器下方 4px、空间不足翻到上方、`bg-surface` + 1px `--color-line` + `--radius-panel`、**无阴影**、按实际方向用 `motion-popup` 开合），最小宽 = 触发器宽，内边距 4px，最高 280px 可滚动；选项行高 32px、`--radius-control`、左右内边距 8px，hover `bg-item-hover`，选中 `bg-item-selected` + `text-item-selected-text` + 右侧 16px 对勾，禁用项 muted 半透明；键盘上下 / Home / End 移动高亮、Enter / 空格选中、Esc 关闭并回焦。选项多（如主机列表）时开 `filterable`（照 TDesign Select filterable）：打开后触发器原位变输入框，placeholder 显示当前选中项，按 value / 字符串 label / `keywords`（如 HostName、分组名）不区分大小写包含匹配，高亮自动落到第一个匹配项，此时空格是输入、只有 Enter 选中；无结果显示一行 muted「无匹配项」。**禁止再用原生 `<select>`**。
 - 日期时间区间（`components/ui/date-range-picker.tsx`，照 TDesign DateRangePicker + enableTimePicker）：触发器一个 `.motion-field`，`font-mono tabular-nums` 显示 `YYYY-MM-DD HH:mm ~ YYYY-MM-DD HH:mm`，右侧 `Calendar` 图标；面板内边距 12px：顶部开始 / 结束两个框（当前编辑侧 `.motion-field-active`），左侧月历（宽 224px，周一起始，6×7 格 32px，标题 `font-semibold`，非本月 muted，今天 1px `--color-accent` 描边，端点使用加粗文字，区间内使用 `bg-item-selected text-item-selected-text`，hover `bg-item-hover`），右侧时 / 分两列（行高 28px，选中 `bg-item-selected text-item-selected-text`）以 1px `--color-line` 竖线分隔；底部 1px 分隔线 + 左「此刻」文字按钮（accent）+ 右 primary 小按钮「确定」；先选开始自动切到结束，两端齐才可确定，结束早于开始自动交换，Esc / 外点不回写。值格式 `YYYY-MM-DDTHH:mm`（本地时间）。**禁止再用原生 `datetime-local`**。
 - 多选框（`components/ui/checkbox.tsx`，照 TDesign Checkbox）：16px 方框 `--radius-tag`，未选 1px `--color-line-strong` + `bg-surface`，hover 描边 accent；选中 / 半选 `bg-accent` 白色 ✓ / −；文字 `text-sm` 间距 8px；同组横排间距 24px；键盘聚焦 2px `--color-accent-focus` 外环。订阅矩阵格子传 `className="sub-check"` 铺满单元格（hover `item-hover`、勾选 `info-track`）；主机订阅行选中仍用 `item-selected`，与勾选格底色分开，避免整行选中与散点勾选认不清。只用于多选。
 - 开关（`components/ui/switch.tsx`，照 TDesign Switch）：36×20 胶囊，开 `bg-accent`、关 `bg-line-strong`，16px 白色圆钮 `.motion-switch-knob` 滑动；`loading` 时圆钮内转圈并禁用；可带右侧文字（间距 8px）。用于「开 / 关」即时生效的设置。
@@ -494,7 +499,7 @@ Nginx / Hosts 文件阅读工具栏内的标题、类型按钮、下拉框、搜
 ### 10.3 动效
 
 - [ ] 时长仅使用 200 / 240 / 280ms（或动态时值有据）
-- [ ] 缓动使用 standard / in / out token
+- [ ] 常规缓动使用 standard / in / out token，弹簧使用 §5.2 的 SMOOTH 参数
 - [ ] 有 `prefers-reduced-motion` 安全网
 - [ ] 通过 §5.1 自查：非纯装饰、非过度编排
 

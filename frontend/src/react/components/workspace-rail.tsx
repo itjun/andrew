@@ -16,6 +16,7 @@ import { api } from "@/api";
 import { HostContextMenu, type HostContextMenuState } from "@/react/components/host-context-menu";
 import { hostSidebarLamp } from "@/react/components/workbench/host-summary";
 import { SettingsNavigation } from "@/react/components/settings-navigation";
+import { RailSelection } from "./rail-selection";
 import { NotifyNavigation } from "@/react/components/notify/navigation";
 import { alertDialog } from "@/react/components/ui/confirm-dialog";
 import { CONFIG_SECTIONS } from "@/react/lib/config-model";
@@ -247,6 +248,14 @@ export function WorkspaceRail() {
     : session.workspace === "remote"
       ? "hosts"
       : session.workspace;
+  const selection = {
+    hosts: session.activeHost ? `host:${session.activeHost}` : `${session.homeView}:${session.activeGroupId}`,
+    local: session.localSection,
+    notify: session.notifySection,
+    config: session.configSection,
+    settings: session.settingsSection,
+    speedtest: session.speedtestSection,
+  }[listKind];
 
   function hostRow(name: string, indented: boolean) {
     return (
@@ -320,7 +329,7 @@ export function WorkspaceRail() {
       </div>
       <div
         key={listKind}
-        className="motion-fade-in flex min-h-0 flex-1 flex-col overflow-auto"
+        className="motion-fade-in relative isolate flex min-h-0 flex-1 flex-col overflow-auto"
         onContextMenu={(e) => {
           if (listKind !== "hosts") return;
           if ((e.target as HTMLElement).closest("button")) return;
@@ -329,6 +338,7 @@ export function WorkspaceRail() {
           hostAnchorRef.current = "";
         }}
       >
+        <RailSelection selection={selection} />
         {listKind === "notify" ? <NotifyNavigation /> : null}
 
         {listKind === "local"

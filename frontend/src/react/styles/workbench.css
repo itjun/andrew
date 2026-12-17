@@ -12,12 +12,13 @@
   cursor: pointer;
 }
 .workbench-tab {
+  position: relative;
   width: 64px;
   flex-shrink: 0;
   color: var(--color-muted);
   font-size: 14px;
   white-space: nowrap;
-  transition: color var(--duration-base) var(--ease-standard), background-color var(--duration-base) var(--ease-standard);
+  transition: color var(--duration-base) var(--ease-standard);
 }
 .workbench-tab:not(.is-active):hover,
 .workbench-tab:not(.is-active):active,
@@ -31,8 +32,30 @@
   font-weight: 600;
   border-radius: var(--radius-control) var(--radius-control) 0 0;
 }
-.workbench-tab.is-active {
+.workbench-tab-selection {
+  position: absolute;
+  top: 0;
+  display: none;
+  pointer-events: none;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+}
+.workbench-tabs[data-moving] .workbench-tab-selection {
+  display: block;
+}
+.workbench-tab-selection,
+.workbench-tabs:not([data-moving]) .workbench-tab.is-active {
   background-color: var(--color-surface);
+}
+.workbench-tab-selection::after,
+.workbench-tabs:not([data-moving]) .workbench-tab.is-active::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 2px;
+  height: 3px;
+  border-radius: 2px;
+  background-color: var(--color-accent);
+}
+.workbench-tab.is-active {
   color: var(--color-info);
 }
 .workbench-more[aria-expanded="true"] {

@@ -1,6 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popup } from "@/react/components/ui/popup";
+import { RailSelection } from "./rail-selection";
 import { cn } from "@/react/lib/utils";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { HOST_TOOLS, useSession } from "@/react/state/session";
@@ -21,12 +22,21 @@ export function HostToolTabs() {
   const local = session.workspace === "local";
   const tools = local ? LOCAL_SECTIONS : HOST_TOOLS;
   const selected = local ? session.localSection : session.activeTool;
-  const choose = (id: string) => {
+  const pendingFocus = useRef<string | null>(null);
+  const choose = (id: string, tab?: HTMLButtonElement) => {
+    // setTool 通过 startTransition 更新，下一帧的 aria-selected 仍可能指向旧页。
+    pendingFocus.current = tab ? null : id;
+    tab?.focus({ preventScroll: true });
     if (local) session.setLocalSection(id as typeof session.localSection);
     else session.setTool(id as typeof session.activeTool);
     setOpen(false);
-    requestAnimationFrame(() => frame.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus());
   };
+  useLayoutEffect(() => {
+    // 从「更多」选中的标签要等它真正进入可见列表再回焦。
+    if (pendingFocus.current !== selected) return;
+    pendingFocus.current = null;
+    frame.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [selected]);
   const anchor = useRef<HTMLButtonElement>(null);
   const [size, setSize] = useState({available: 0, widths: [] as number[], more: 76});
   const [open, setOpen] = useState(false);
@@ -61,10 +71,11 @@ export function HostToolTabs() {
   useEffect(() => setOpen(false), [session.activeHost, local, selected]);
   return (
     <div ref={frame} className="workbench-tabs">
+      <RailSelection horizontal selection={selected} />
       <div
         role="tablist"
         aria-label={local ? "本机功能" : "主机功能"}
-        className="flex min-w-0 items-stretch"
+        className="relative flex min-w-0 items-stretch"
       >
         {visible.map((i) => {
           const tool = tools[i];
@@ -79,9 +90,7 @@ export function HostToolTabs() {
                 "workbench-tab",
                 selected === tool.id && "is-active",
               )}
-              onClick={() => {
-                choose(tool.id);
-              }}
+              onClick={(event) => choose(tool.id, event.currentTarget)}
               onKeyDown={(e) => {
                 if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
                   return;
@@ -97,10 +106,7 @@ export function HostToolTabs() {
                           visible.length) %
                         visible.length;
                 const target = tools[visible[next]];
-                choose(target.id);
-                (
-                  e.currentTarget.parentElement?.children[next] as HTMLElement
-                )?.focus();
+                choose(target.id, e.currentTarget.parentElement?.children[next] as HTMLButtonElement);
               }}
             >
               {tool.label}
@@ -174,14 +180,7 @@ export function HostToolTabs() {
               role="menuitem"
               key={tool.id}
               className="flex h-8 w-full items-center rounded-control px-3 text-left text-sm hover:bg-item-hover focus-visible:outline-2 focus-visible:outline-accent-focus"
-              onClick={() => {
-                choose(tool.id);
-                requestAnimationFrame(() =>
-                  frame.current
-                    ?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
-                    ?.focus(),
-                );
-              }}
+              onClick={() => choose(tool.id)}
             >
               {tool.label}
             </button>
