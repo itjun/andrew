@@ -45,8 +45,19 @@ test("本机概览的圆环摘要和点击卡片保留磁盘、网络与资源�
   try {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(PageRefreshProvider, null, createElement(LocalOverviewPage))));
     const text = html.replace(/<[^>]+>/g, "");
+    const system = html.match(/<dl[^>]*aria-label="系统信息"[^>]*>[\s\S]*?<\/dl>/)?.[0] || "";
+    expect(system.match(/<dt>/g)).toHaveLength(6);
+    expect(html.indexOf(system)).toBeGreaterThan(html.indexOf('aria-label="温度详情"'));
+    expect(html.indexOf(system)).toBeLessThan(html.indexOf('aria-label="网络摘要"'));
+    for (const value of ["macOS 27.0.1", "Apple M4", "27.0.0", "arm64", "已运行", "采样时间"]) {
+      expect(system).toContain(value);
+    }
+    expect(system).not.toContain("SSH");
     expect(html).toContain('aria-label="CPU 详情"');
     expect(html.match(/class="overview-metric-label"/g)).toHaveLength(4);
+    const captions = Array.from(html.matchAll(/<article class="local-summary-resource">([\s\S]*?)<\/article>/g),
+      ([, article]) => article.slice(article.lastIndexOf("</div>") + 6).replace(/<[^>]+>/g, ""));
+    expect(captions).toEqual(["10 核", "10 / 24 GB", "200 / 500 GB", "综合温度"]);
     expect(html).toContain('aria-label="关闭详情"');
     expect(html).toContain('aria-label="复制 192.0.2.1"');
     expect(html).not.toContain('aria-label="复制 192.0.2.5/24"');
@@ -65,24 +76,32 @@ test("本机概览的圆环摘要和点击卡片保留磁盘、网络与资源�
     expect(html).toContain(">demo<");
     expect(html).toContain(">Code Helper<");
     expect(html.indexOf(">demo<")).toBeLessThan(html.indexOf(">Code Helper<"));
-    expect(text).toContain("全部进程");
+    expect(text).not.toContain("全部进程");
+    expect(text).not.toContain("网络详情");
+    expect(html).toContain('aria-label="全部进程"');
+    expect(html).toContain('aria-label="网络详情"');
+    expect(html).not.toContain("local-summary-network-icon");
   } finally {
     client.clear();
   }
 });
 
 test.each([
-  { os: "macOS", tempC: 69, cpuTempC: 72, gpuTempC: 66, expected: 69 },
-  { os: "Linux", tempC: undefined, cpuTempC: undefined, gpuTempC: 55, expected: 55 },
-  { os: "Windows", tempC: undefined, cpuTempC: 62, gpuTempC: undefined, expected: 62 },
+  { os: "Ubuntu", tempC: 50, expected: 50 },
+  { os: "Fedora", tempC: 50, expected: 50 },
+  { os: "macOS", tempC: 69, cpuTempC: 72, gpuTempC: 66, expected: 69, caption: "CPU 72 °C / GPU 66 °C" },
+  { os: "Linux", tempC: undefined, cpuTempC: undefined, gpuTempC: 55, expected: 55, caption: "GPU 55 °C" },
+  { os: "Windows", tempC: undefined, cpuTempC: 62, gpuTempC: undefined, expected: 62, caption: "CPU 62 °C" },
   { os: "Linux", tempC: 120, cpuTempC: undefined, gpuTempC: undefined, expected: 120 },
   ...[undefined, null, 0, -1, NaN, Infinity, 121].map(tempC => ({ os: "Windows", tempC, cpuTempC: undefined, gpuTempC: undefined, expected: undefined })),
-])("本机温度根据有效读数显示，而非操作系统：%j", ({ os, tempC, cpuTempC, gpuTempC, expected }) => {
-  const previous = { productName: data.productName, tempC: data.tempC, cpuTempC: data.cpuTempC, gpuTempC: data.gpuTempC };
+])("本机温度根据有效读数显示，而非操作系统：%j", ({ os, tempC, cpuTempC, gpuTempC, expected, caption = "综合温度" }) => {
+  const previous = { productName: data.productName, osRelease: data.osRelease, tempC: data.tempC, cpuTempC: data.cpuTempC, gpuTempC: data.gpuTempC };
   const client = new QueryClient();
-  Object.assign(data, { productName: os, tempC, cpuTempC, gpuTempC });
+  Object.assign(data, { productName: os, osRelease: os, tempC, cpuTempC, gpuTempC });
   try {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(PageRefreshProvider, null, createElement(LocalOverviewPage))));
+    expect(html).toContain(`role="img" aria-label="${os}"`);
+    expect(html.indexOf('aria-label="系统信息"')).toBeGreaterThan(html.indexOf('aria-label="磁盘详情"'));
     expect((html.match(/<article class="local-summary-resource">/g) || []).length).toBe(expected === undefined ? 3 : 4);
     if (expected === undefined) {
       expect(html).not.toContain('aria-label="温度详情"');
@@ -91,6 +110,8 @@ test.each([
       expect(html).toContain('aria-label="温度详情"');
       expect(html).toContain(`aria-valuemax="120" aria-valuenow="${expected}" aria-valuetext="${expected} °C"`);
       expect(html).toContain("has-temperature");
+      expect(html).toContain(`<p class="local-summary-temperatures">${caption}</p>`);
+      if (cpuTempC && gpuTempC) expect(html).toContain("GPU 温度</dt><dd>66 °C");
     }
   } finally {
     Object.assign(data, previous);

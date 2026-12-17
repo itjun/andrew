@@ -6,7 +6,7 @@ import { formatErr } from "@/utils/format";
 export function HostConnectionFailure({ error, target, onCheck, onRetry, isRetrying }: {
   error: unknown;
   target: string;
-  onCheck: () => void;
+  onCheck?: () => void;
   onRetry: () => void;
   isRetrying: boolean;
 }) {
@@ -17,7 +17,7 @@ export function HostConnectionFailure({ error, target, onCheck, onRetry, isRetry
       <p className="text-sm leading-6 text-ink">{failure.hint}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button disabled={isRetrying} onClick={onRetry}>{isRetrying ? "重试中…" : "重试连接"}</Button>
-        <Button onClick={onCheck}>检查 Agent</Button>
+        {onCheck ? <Button onClick={onCheck}>检查 Agent</Button> : null}
       </div>
       <details className="text-sm text-muted">
         <summary className="cursor-pointer">技术详情</summary>

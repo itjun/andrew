@@ -10,7 +10,6 @@ export type OverviewMetric = {
   label: string;
   text: string;
   detail?: string;
-  secondary?: string;
   facts?: [string, string][];
   percent?: number;
   isUnavailable?: boolean;
@@ -74,7 +73,6 @@ export function OverviewResources({ metrics, isUnavailable = false, isLoading = 
             <article className="local-summary-resource" key={metric.id} data-metric={metric.id} data-tone={metricTone}>
               <DetailPopup label={`${metric.label}详情`} trigger={
                 <OverviewRing
-                  metric={metric.id}
                   value={isMetricUnavailable ? undefined : metric.percent}
                   label={metric.label}
                   valueText={metric.text}
@@ -88,7 +86,6 @@ export function OverviewResources({ metrics, isUnavailable = false, isLoading = 
                 ) : <p>暂无明细数据</p>}
               </DetailPopup>
               <p data-tip={isMetricUnavailable ? undefined : metric.detail} data-tip-overflow="">{metric.detail || "暂无数据"}</p>
-              {metric.secondary ? <p className="local-summary-secondary">{metric.secondary}</p> : null}
               {metric.isUnavailable && !isUnavailable ? <span className="device-overview-reading-error">采集异常</span> : null}
             </article>
           );

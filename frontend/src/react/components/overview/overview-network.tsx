@@ -1,4 +1,4 @@
-import { ChevronRight, Globe, Network, type LucideIcon } from "lucide-react";
+import { Globe, Network, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { DetailFact, OverviewDetails } from "@/react/components/local/overview-details";
 import { formatIpLocation } from "@/utils/ip-location";
@@ -15,11 +15,12 @@ export function OverviewNetwork({ details, notice, children, publicIP, location 
   return (
     <section className="local-summary-network" aria-label="网络摘要">
       <div className="overview-section-heading">
-        <h2><Network size={19} aria-hidden />网络</h2>
-        <OverviewDetails label="网络详情" trigger={<>网络详情<ChevronRight size={15} aria-hidden /></>}>
-          <h2><Network size={19} aria-hidden />网络</h2>
-          {details}
-        </OverviewDetails>
+        <h2>
+          <OverviewDetails label="网络详情" trigger={<><Network size={19} aria-hidden />网络</>}>
+            <h2><Network size={19} aria-hidden />网络</h2>
+            {details}
+          </OverviewDetails>
+        </h2>
       </div>
       {notice}
       <div className="local-summary-interfaces">
@@ -45,14 +46,12 @@ export function OverviewInterface({ icon: Icon, label, name, addresses, state, e
 }) {
   return (
     <div className="local-summary-interface">
-      <OverviewDetails label={name ? `${name} 网卡详情` : `${label}详情`} className="local-summary-network-icon"
-        trigger={<Icon size={26} strokeWidth={1.7} aria-hidden />}>
-        <h2><Icon size={19} aria-hidden />{name || label}</h2>
-        <dl>{children}</dl>
-      </OverviewDetails>
       <div className="local-summary-interface-copy">
         <div>
-          <strong>{label}</strong>
+          <OverviewDetails label={name ? `${name} 网卡详情` : `${label}详情`} trigger={<strong>{label}</strong>}>
+            <h2><Icon size={19} aria-hidden />{name || label}</h2>
+            <dl>{children}</dl>
+          </OverviewDetails>
           {name ? <span className="font-mono">{name}</span> : null}
           {state ? <span className="overview-link-state" data-connected={state === "已连接"} title={state}>
             <span className={state === "已连接" ? "sr-only" : undefined}>{state}</span>

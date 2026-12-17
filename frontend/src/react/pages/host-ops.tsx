@@ -1,16 +1,18 @@
 import { collectionState } from "@/utils/collectionState";
+import { OverviewSystemInfo } from "@/react/components/overview/overview-identity";
 import { HostWorkbenchHeader } from "@/react/components/workbench/host-header";
-import { OverviewIp } from "@/react/components/overview/overview-ip";
+import { agentIssue, HostAgentAlert } from "@/react/components/workbench/host-agent-alert";
 import { HostOverviewNetwork } from "@/react/components/overview/host-overview-network";
 import { HostWorkbenchSummary, hostOverviewMetrics } from "@/react/components/workbench/host-summary";
 import { OverviewStatus, overviewStatusSentence } from "@/react/components/overview/device-overview";
 import { HostOverviewProcesses } from "@/react/components/overview/host-overview-processes";
 import { useSession } from "@/react/state/session";
+import { readSettings } from "@/react/state/settings";
+import { copyText as copyToClipboard } from "@/utils/clipboard";
 import { HostConnectionFailure } from "@/react/components/host-connection-failure";
 import { hostConnectionError } from "@/react/lib/host-connection-error";
 import { readHostFocus, focusHost } from "@/react/components/workbench/state";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldCheck } from "lucide-react";
 import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
 import { useAgentInstall } from "@/react/state/agent-install";
 import type * as echarts from "echarts";
@@ -49,7 +51,7 @@ import { Meter } from "@/react/components/ui/meter";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
-import { Tag, type TagTone } from "@/react/components/ui/tag";
+import { Tag } from "@/react/components/ui/tag";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
@@ -69,7 +71,6 @@ import {
   formatErr,
   formatMemCapacity,
   formatRateKBps,
-  isAgentMissing,
 } from "@/utils/format";
 import { TextPage, TextViewTabs } from "@/react/components/text-reader";
 import { HostLogContent, HostLogControls, useHostLog } from "@/react/components/host-log-viewer";
@@ -103,9 +104,12 @@ function ContextMenu({ menu, onClose }: { menu: CtxMenu | null; onClose: () => v
   useEffect(() => {
     if (!menu) return;
     const close = () => onClose();
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
+    window.addEventListener("keydown", closeOnEscape);
     window.addEventListener("click", close);
     window.addEventListener("scroll", close, true);
     return () => {
+      window.removeEventListener("keydown", closeOnEscape);
       window.removeEventListener("click", close);
       window.removeEventListener("scroll", close, true);
     };
@@ -348,6 +352,30 @@ function OverviewPage({ host }: { host: string }) {
     queryFn: () => api.listHosts(),
   });
   const [checkHost, setCheckHost] = useState("");
+  const [menu, setMenu] = useState<CtxMenu | null>(null);
+  const flash = useFlashMessage();
+  useEffect(() => setMenu(null), [host]);
+
+  function openHostMenu(event: React.MouseEvent) {
+    event.preventDefault();
+    setMenu({
+      x: Math.min(event.clientX, window.innerWidth - 168),
+      y: Math.min(event.clientY, window.innerHeight - 96),
+      items: [
+        { label: "打开终端", onClick: () => {
+          const settings = readSettings();
+          void api.openHostsInTerminal([host], settings.terminalOpenMode, settings.terminalApp)
+            .catch(error => flash.showError(formatErr(error)));
+        } },
+        { label: "复制信息", onClick: () => {
+          void api.formatHostInfo(host).then(copyToClipboard)
+            .then(() => flash.showToast("已复制主机信息"))
+            .catch(error => flash.showError(`复制失败：${formatErr(error)}`));
+        } },
+      ],
+    });
+  }
+
   const installTask = useAgentInstall();
   const isInstalling = installTask.phase === "running";
 
@@ -356,32 +384,9 @@ function OverviewPage({ host }: { host: string }) {
   const data = overview.data;
   const agent = agentStatus.data;
   const collection = collectionState(overview, !!agent && !agent.ok);
-  const agentMissing = !!agent && !agent.ok && !!agent.notInstalled;
-  const agentUpdatable =
-    !!agent?.ok && !!latestVer.data && agent.version !== latestVer.data;
-
-  let agentText = "Agent 检测中";
-  let agentTagTone: TagTone = "neutral";
-  if (agent) {
-    if (agent.ok) {
-      agentText = agent.version ? `Agent 在线 ${agent.version}` : "Agent 在线";
-      agentTagTone = "ok";
-      if (agentUpdatable) {
-        agentText = `Agent ${agent.version || "未知版本"}，与内置版本 ${latestVer.data} 不一致`;
-        agentTagTone = "info";
-      }
-    } else if (agent.notInstalled) {
-      agentText = "Agent 未安装";
-      agentTagTone = "warn";
-    } else {
-      agentText = agent.error ? hostConnectionError(agent.error).title : "Agent 不可用";
-      agentTagTone = "danger";
-    }
-  }
-
-  const sshUser = hostConfig?.user || "—";
-  const sshAddr = hostConfig?.hostName || data?.ipAddress || "—";
-  const sshPort = hostConfig?.port || "22";
+  const isAgentMissing = !!agent && !agent.ok && !!agent.notInstalled;
+  const issue = agentIssue(agent, latestVer.data, agentStatus.error || latestVer.error);
+  const ssh = `${hostConfig?.user || "—"}@${hostConfig?.hostName || data?.ipAddress || "—"}:${hostConfig?.port || "22"}`;
 
   const privateIP = network.data?.privateIPs?.join(", ") || data?.ipAddress;
   const publicIP = network.data?.egressPublicIP || network.data?.publicIPs?.join(", ");
@@ -402,6 +407,7 @@ function OverviewPage({ host }: { host: string }) {
     setIsRefreshing(true);
     try {
       const jobs: Promise<unknown>[] = [overview.refetch({ throwOnError: true }), disks.refetch({ throwOnError: true }), network.refetch({ throwOnError: true }), agentStatus.refetch({ throwOnError: true })];
+      if (latestVer.isError) jobs.push(latestVer.refetch({ throwOnError: true }));
       if (!collection.unavailable) jobs.push(processes.refetch({ throwOnError: true }));
       const results = await Promise.allSettled(jobs);
       const failed = results.find((result) => result.status === "rejected");
@@ -414,7 +420,7 @@ function OverviewPage({ host }: { host: string }) {
   }
 
   const connectionError = overview.error || overview.failureReason || agentStatus.error || agent?.error;
-  const failureError = connectionError || (agentMissing ? "agent 未安装" : "主机连接异常，暂时无法获取数据");
+  const failureError = connectionError || (isAgentMissing ? "agent 未安装" : "主机连接异常，暂时无法获取数据");
   const status = overviewStatusSentence(hostOverviewMetrics(data, disks.data, diskCollection.unavailable, host), {
     isLoading: !data && !collection.unavailable,
     isUnavailable: collection.unavailable,
@@ -426,26 +432,20 @@ function OverviewPage({ host }: { host: string }) {
   return (
     <Page heading={false} onRefresh={refreshAll} refreshing={isRefreshing}>
       <div className="local-summary remote-summary">
-        <HostWorkbenchHeader host={host}
-          status={<OverviewStatus text={status.text} tone={status.tone} />}
-          metadata={<>
-            <span className="device-overview-agent-address">{sshUser}@<OverviewIp value={sshAddr} suffix={`:${sshPort}`} /></span>
-            <Tag tone={agentTagTone}>{agentText}</Tag>
-            {overview.dataUpdatedAt > 0 ? <span>{collection.unavailable ? "上次采样" : "采样于"} {new Date(overview.dataUpdatedAt).toLocaleString("zh-CN", { hour12: false })}</span> : null}
-          </>}
-          actions={<>
-            <Button disabled={isInstalling} onClick={() => setCheckHost(host)}>
-              <ShieldCheck size={16} strokeWidth={1.5} aria-hidden />
-              检查 Agent
-            </Button>
-          </>} />
+        <HostWorkbenchHeader host={host} onContextMenu={openHostMenu} data={data} isUnavailable={collection.unavailable}
+          status={<OverviewStatus text={status.text} tone={status.tone} />} />
         {collection.unavailable ? <HostConnectionFailure
           error={failureError}
-          target={`${sshUser}@${sshAddr}:${sshPort}`}
+          target={ssh}
           isRetrying={isRefreshing}
           onRetry={() => { void refreshAll().catch(() => { /* 错误保留在查询状态中供诊断区展示。 */ }); }}
-          onCheck={() => setCheckHost(host)} /> : null}
+          onCheck={issue ? undefined : () => setCheckHost(host)} /> : null}
         <HostWorkbenchSummary data={data} disks={disks.data} isUnavailable={collection.unavailable} isDiskUnavailable={diskCollection.unavailable} hostName={host} />
+        <div className="min-w-0">
+          <OverviewSystemInfo data={data} ssh={ssh} sampledAt={overview.dataUpdatedAt} isUnavailable={collection.unavailable} />
+          <HostAgentAlert key={host} issue={issue} version={agent?.version} latest={latestVer.data}
+            isInstalling={isInstalling} onCheck={() => setCheckHost(host)} />
+        </div>
         <HostOverviewNetwork network={network.data} privateIP={privateIP} publicIP={publicIP} isUnavailable={networkCollection.unavailable} isLoading={network.isLoading} />
         {collection.unavailable ? null : (
           <HostOverviewProcesses
@@ -456,6 +456,8 @@ function OverviewPage({ host }: { host: string }) {
         )}
       </div>
 
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      <FlashNotices flash={flash} />
       <AgentCheckDialog host={checkHost} onClose={() => setCheckHost("")} />
     </Page>
   );

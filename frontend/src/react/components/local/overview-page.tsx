@@ -1,3 +1,4 @@
+import { DistroBadge } from "@/react/components/distro-badge";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, Cpu, HardDrive, Laptop, MemoryStick, Network, ShieldCheck, Thermometer, Wifi } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -11,7 +12,7 @@ import { TextCopy } from "@/react/components/text-reader";
 import { useSession } from "@/react/state/session";
 import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
 import { buildDiskSummaryItems, diskParentOf, formatLocalDiskInfo, summarizeDiskItems } from "./disk-utils";
-import { overviewMemory, OverviewUptime } from "@/react/components/overview/overview-identity";
+import { capacityText, overviewMemory, OverviewSystemInfo } from "@/react/components/overview/overview-identity";
 import { DetailFact, OverviewDetails } from "./overview-details";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
 import "./overview-page.css";
@@ -38,7 +39,7 @@ export function LocalOverviewPage() {
   const session = useSession();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isRefreshPending = useRef(false);
-  const { overview: data, error } = useLocalMetrics();
+  const { overview: data, error, sampledAt } = useLocalMetrics();
   const network = useQuery({
     queryKey: ["local-net"],
     queryFn: () => api.localSysNetwork(),
@@ -63,6 +64,7 @@ export function LocalOverviewPage() {
     || Number(b.state === "up") - Number(a.state === "up")
     || a.name.localeCompare(b.name)
   ).slice(0, 3);
+  const osRelease = [data?.productName, data?.osRelease].join(" ");
   const osText = data?.productVer ? `${data.productName || ""} ${data.productVer}`.trim() : data?.osRelease || "未知系统";
   const coresText = data ? `${data.cpuCount} 核${data.perfCores || data.effCores ? `（性能 ${data.perfCores || 0}，能效 ${data.effCores || 0}）` : ""}` : "—";
   const swapText = data?.swapTotal ? `${formatBytes(data.swapUsed || 0)} / ${formatBytes(data.swapTotal)}` : "未启用";
@@ -70,9 +72,9 @@ export function LocalOverviewPage() {
   const gpuTemp = validTemp(data?.gpuTempC);
   const temperature = validTemp(data?.tempC) ?? cpuTemp ?? gpuTemp;
   const isTemperatureKnown = temperature !== undefined;
-  const temperatureDetails = [];
-  if (cpuTemp !== undefined) temperatureDetails.push(`CPU ${formatTemp(cpuTemp)}`);
-  if (gpuTemp !== undefined) temperatureDetails.push(`GPU ${formatTemp(gpuTemp)}`);
+  const temperatures = [];
+  if (cpuTemp !== undefined) temperatures.push(`CPU ${formatTemp(cpuTemp)}`);
+  if (gpuTemp !== undefined) temperatures.push(`GPU ${formatTemp(gpuTemp)}`);
   const processPhase = processes.isPending ? "loading" : processes.isError ? "error" : "ready";
   const processRows = useMemo(
     () => localAppsOverviewProcesses(processes.data?.apps),
@@ -101,8 +103,10 @@ export function LocalOverviewPage() {
       {error ? <Notice tone={data ? "warning" : "error"} text={`${data ? "采集更新失败，以下为最后已知读数：" : ""}${formatErr(error)}`} /> : null}
       {data ? <>
         <header className="local-summary-identity">
-          <OverviewDetails label="本机设备详情" className="local-summary-device" trigger={<Laptop size={36} strokeWidth={1.7} aria-hidden />}>
-            <h2><Laptop size={20} aria-hidden />本机设备</h2>
+          <OverviewDetails label="本机设备详情" className="local-summary-device" trigger={
+            <DistroBadge osRelease={osRelease} boxSize={37} fallback={<Laptop size={36} strokeWidth={1.7} aria-hidden />} />
+          }>
+            <h2><DistroBadge osRelease={osRelease} boxSize={20} isTooltipEnabled={false} fallback={<Laptop size={20} aria-hidden />} />本机设备</h2>
             <p>{data.hostname || "本机"}</p>
             <dl>
               <DetailFact label="系统">{osText}</DetailFact>
@@ -116,14 +120,12 @@ export function LocalOverviewPage() {
           </OverviewDetails>
           <div className="local-summary-host">
             <h2>{data.hostname || "本机"}</h2>
-            <p><span>{osText}</span><span>{data.cpuModel || "—"}</span><span>{data.cpuCount} 核</span><span>{overviewMemory(data.memTotal)}</span></p>
           </div>
-          <OverviewUptime seconds={data.uptime} />
         </header>
 
         <section className={`local-summary-resources${isTemperatureKnown ? " has-temperature" : ""}`} aria-label="资源状态">
           <article className="local-summary-resource">
-            <OverviewDetails label="CPU 详情" trigger={<OverviewRing metric="cpu" value={data.cpuPercent} label="CPU" valueText={percentText(data.cpuPercent)} />}>
+            <OverviewDetails label="CPU 详情" trigger={<OverviewRing value={data.cpuPercent} label="CPU" valueText={percentText(data.cpuPercent)} />}>
               <h2><Cpu size={20} aria-hidden />CPU</h2>
               <p>{data.cpuModel || "—"}</p>
               <dl>
@@ -136,11 +138,10 @@ export function LocalOverviewPage() {
                 <DetailFact label="15 分钟负载">{data.load15?.toFixed(2) ?? "—"}</DetailFact>
               </dl>
             </OverviewDetails>
-            <p data-tip={data.cpuModel} data-tip-overflow="">{data.cpuModel || "—"} / {data.cpuCount} 核</p>
-            <p className="local-summary-secondary">负载 {data.load1?.toFixed(2) ?? "—"}</p>
+            <p>{data.cpuCount} 核</p>
           </article>
           <article className="local-summary-resource">
-            <OverviewDetails label="内存详情" trigger={<OverviewRing metric="memory" value={data.memPercent} label="内存" valueText={percentText(data.memPercent)} />}>
+            <OverviewDetails label="内存详情" trigger={<OverviewRing value={data.memPercent} label="内存" valueText={percentText(data.memPercent)} />}>
               <h2><MemoryStick size={20} aria-hidden />内存</h2>
               <dl>
                 <DetailFact label="总量">{overviewMemory(data.memTotal || 0)}</DetailFact>
@@ -150,11 +151,10 @@ export function LocalOverviewPage() {
                 {data.swapTotal ? <DetailFact label="Swap 使用率">{percentText(data.swapPercent)}</DetailFact> : null}
               </dl>
             </OverviewDetails>
-            <p>{formatBytes(data.memUsed || 0)} / {overviewMemory(data.memTotal || 0)}</p>
-            <p className="local-summary-secondary">Swap {data.swapTotal ? formatBytes(data.swapUsed || 0) : "未启用"}</p>
+            <p>{capacityText(data.memUsed || 0, data.memTotal || 0, overviewMemory)}</p>
           </article>
           <article className="local-summary-resource">
-            <OverviewDetails label="磁盘详情" trigger={<OverviewRing metric="disk" value={diskSummary?.percent} label="磁盘" valueText={percentText(diskSummary?.percent)} />}>
+            <OverviewDetails label="磁盘详情" trigger={<OverviewRing value={diskSummary?.percent} label="磁盘" valueText={percentText(diskSummary?.percent)} />}>
               <h2><HardDrive size={20} aria-hidden />{diskItems.length > 1 ? "磁盘" : "本机磁盘"}</h2>
               {diskSummary ? <dl>
                 <DetailFact label="范围">{diskLabel}</DetailFact>
@@ -179,10 +179,10 @@ export function LocalOverviewPage() {
                 </section>;
               })}
             </OverviewDetails>
-            {diskSummary ? <><p title={diskLabel}>{formatBytes(diskSummary.used)} / {formatBytes(diskSummary.total)}</p><p className="local-summary-secondary">可用 {formatBytes(diskSummary.avail)}</p></> : <p className="local-summary-secondary">暂无磁盘数据</p>}
+            {diskSummary ? <p title={diskLabel}>{capacityText(diskSummary.used, diskSummary.total)}</p> : <p className="text-muted">暂无磁盘数据</p>}
           </article>
           {isTemperatureKnown ? <article className="local-summary-resource">
-            <OverviewDetails label="温度详情" trigger={<OverviewRing metric="temperature" value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)} />}>
+            <OverviewDetails label="温度详情" trigger={<OverviewRing value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)} />}>
               <h2><Thermometer size={20} aria-hidden />温度</h2>
               <dl>
                 {validTemp(data.tempC) !== undefined ? <DetailFact label="综合温度">{formatTemp(data.tempC)}</DetailFact> : null}
@@ -191,10 +191,10 @@ export function LocalOverviewPage() {
                 <DetailFact label="圆环刻度">0–120 °C</DetailFact>
               </dl>
             </OverviewDetails>
-            <p>{temperatureDetails[0] || "综合温度"}</p>
-            {temperatureDetails[1] ? <p className="local-summary-secondary">{temperatureDetails[1]}</p> : null}
+            <p className="local-summary-temperatures">{temperatures.join(" / ") || "综合温度"}</p>
           </article> : null}
         </section>
+        <OverviewSystemInfo data={data} osText={osText} sampledAt={sampledAt} isUnavailable={!!error} />
       </> : !error ? <p className="text-sm text-muted">加载中…</p> : null}
 
       <OverviewNetwork publicIP={data?.publicIP} location={data?.publicIPLocation}

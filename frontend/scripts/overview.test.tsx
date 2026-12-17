@@ -1,13 +1,14 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { monitor } from "../src/api";
 import { OverviewResources, OverviewStatus, overviewStatusSentence, type OverviewMetric } from "../src/react/components/overview/device-overview";
 import { HostOverviewProcesses, localAppsOverviewProcesses, processProgramName } from "../src/react/components/overview/host-overview-processes";
 import { ResourceRing } from "../src/react/components/ui/resource-ring";
 import { overviewTrendSeries } from "../src/react/components/overview/overview-trend-model";
 import { HostWorkbenchSummary, hostOverviewMetrics } from "../src/react/components/workbench/host-summary";
+import { agentIssue, HostAgentAlert } from "../src/react/components/workbench/host-agent-alert";
+import { OverviewSystemInfo } from "../src/react/components/overview/overview-identity";
 import { HostWorkbenchHeader } from "../src/react/components/workbench/host-header";
 import { OverviewIp, OverviewIpList } from "../src/react/components/overview/overview-ip";
 import { HostOverviewNetwork } from "../src/react/components/overview/host-overview-network";
@@ -39,23 +40,40 @@ test.each([
   ["Unknown OS", ""],
   ["", ""],
 ])("远程概览的设备详情入口按系统显示图标：%s", (osRelease, distro) => {
-  const client = new QueryClient();
-  try {
-    if (osRelease) client.setQueryData(["overview", "test-host"], { osRelease, cpuCount: 8, memTotal: 16 * 1024 ** 3, uptime: 120 });
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}><HostWorkbenchHeader host="test-host" /></QueryClientProvider>
-    );
-    const trigger = html.match(/<button[^>]*aria-label="主机设备详情"[\s\S]*?<\/button>/)?.[0] || "";
-    expect(trigger).toContain('aria-haspopup="dialog"');
-    if (distro) {
-      expect(trigger).toContain(`role="img" aria-label="${distro}"`);
-    } else {
-      expect(trigger).not.toContain('role="img"');
-      expect(trigger).toContain("lucide-server");
-    }
-  } finally {
-    client.clear();
+  const data = { osRelease, cpuCount: 8, memTotal: 16 * 1024 ** 3, uptime: 120 } as monitor.Overview;
+  const html = renderToStaticMarkup(<HostWorkbenchHeader host="test-host" data={data} isUnavailable={false} status="运行正常" />);
+  const trigger = html.match(/<button[^>]*aria-label="主机设备详情"[\s\S]*?<\/button>/)?.[0] || "";
+  expect(trigger).toContain('aria-haspopup="dialog"');
+  expect(html).not.toContain("打开终端");
+  expect(html).not.toContain("检查 Agent");
+  if (distro) {
+    expect(trigger).toContain(`role="img" aria-label="${distro}"`);
+  } else {
+    expect(trigger).not.toContain('role="img"');
+    expect(trigger).toContain("lucide-server");
   }
+});
+
+test("系统信息始终显示六项，SSH 只读，采集异常明确标记上次采样", () => {
+  const data = { osRelease: "Ubuntu", kernel: "6.8.0", arch: "x86_64", uptime: 123 } as monitor.Overview;
+  const html = renderToStaticMarkup(<OverviewSystemInfo data={data} ssh="root@192.0.2.1:22" sampledAt={1800000000000} isUnavailable />);
+  expect(html.match(/<dt>/g)).toHaveLength(6);
+  for (const text of ["Ubuntu", "6.8.0", "x86_64", "root@192.0.2.1:22", "已运行", "上次采样"]) expect(html).toContain(text);
+  expect(html).not.toContain("<button");
+  expect(html).not.toContain("Agent");
+});
+
+test("Agent 仅在异常时单独显示，安装期间禁止重复检查", () => {
+  const agent = { ok: true, version: "0.2.67", checkedAt: "", rssKB: 0 };
+  const render = (issue: string) => renderToStaticMarkup(<HostAgentAlert issue={issue} version={agent.version} latest="0.2.69" isInstalling onCheck={() => {}} />);
+  expect(render(agentIssue(undefined, "0.2.69", null))).toBe("");
+  expect(render(agentIssue(agent, undefined, null))).toBe("");
+  expect(render(agentIssue(agent, "0.2.67", null))).toBe("");
+  const html = render(agentIssue(agent, "0.2.69", null));
+  for (const text of ["版本不一致", "当前版本", "内置版本", "0.2.67", "0.2.69", "检查 Agent", "disabled"]) expect(html).toContain(text);
+  expect(agentIssue({ ...agent, ok: false, notInstalled: true }, undefined, null)).toBe("未安装");
+  expect(agentIssue({ ...agent, ok: false }, undefined, null)).toBe("不可用");
+  expect(agentIssue(undefined, undefined, new Error("offline"))).toBe("状态检查失败");
 });
 
 describe("概览资源展示", () => {
@@ -72,7 +90,7 @@ describe("概览资源展示", () => {
       expect(ring).not.toContain("<rect");
       expect(ring.match(/<circle /g)).toHaveLength(2);
     }
-    expect(html.match(/class="overview-metric-label"/g)).toHaveLength(4);
+    expect(html.match(/class="overview-metric-label">[^<]+<\/span>/g)).toHaveLength(4);
     expect(visibleText(html)).not.toContain("运行正常");
     expect(overviewStatusSentence(metrics())).toEqual({ text: "运行正常", tone: "ok" });
   });
@@ -141,6 +159,7 @@ test("远程磁盘汇总较低时，危险分区仍告警并标明挂载点", ()
   expect(overviewStatusSentence(hostOverviewMetrics(data, disks, false)).text).toBe("磁盘空间不多");
   expect(displayedValues(html)[3]).toBe("98.0%");
   expect(visibleText(html)).toContain("/ 98 GB / 100 GB");
+  expect(hostOverviewMetrics(data, [disks[0]], false).map(metric => metric.detail)).toEqual(["1 分钟平均", "4 核", "2.4 / 8 GB", "200 / 1000 GB"]);
   expect(displayedValues(html)).toEqual(["0.40", "20.0%", "30.0%", "98.0%"]);
   expect(html).toContain('aria-label="负载详情"');
   expect(html).toContain('aria-label="CPU详情"');
@@ -154,7 +173,7 @@ test("远程磁盘汇总较低时，危险分区仍告警并标明挂载点", ()
   }));
   expect(overviewStatusSentence(hostOverviewMetrics({ ...data, load1: 4 }, [], false)).text).toBe("负载很高");
   expect(displayedValues(highLoad)).toEqual(["4.00", "20.0%", "30.0%", "—"]);
-  expect(visibleText(highLoad)).toContain("1 分钟 / 4 核");
+  expect(visibleText(highLoad)).toContain("1 分钟平均");
 });
 
 test("概览地址逐个复制，保留显示后缀，缺失时不显示复制按钮", () => {
@@ -257,19 +276,21 @@ test("概览进程保持采集顺序，只取前五，失败和读取中不给�
   expect(ready).not.toContain(">e<");
   expect(ready).not.toContain("aria-sort");
   expect(ready.match(/<thead[\s\S]*?<\/thead>/)?.[0]).not.toContain("<button");
-  expect(visibleText(ready)).toContain("全部进程");
+  expect(visibleText(ready)).not.toContain("全部进程");
+  expect(ready).toContain('aria-label="全部进程"');
   expect(ready).not.toContain("结束进程");
   const body = ready.match(/<tbody>[\s\S]*<\/tbody>/)?.[0] || "";
   expect((body.match(/<tr /g) || []).length).toBe(5);
   const empty = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "ready", rows: [], onOpenAll: () => {} }));
   expect(visibleText(empty)).toContain("没有进程");
-  expect(visibleText(empty)).toContain("全部进程");
+  expect(visibleText(empty)).not.toContain("全部进程");
+  expect(empty).toContain('aria-label="全部进程"');
   const failed = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "error", rows, onOpenAll: () => {} }));
   expect(visibleText(failed)).toContain("进程暂时读不到");
-  expect(visibleText(failed)).not.toContain("全部进程");
+  expect(failed).not.toContain("全部进程");
   const loading = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "loading", rows: [], onOpenAll: () => {} }));
   expect(visibleText(loading)).toContain("采集中");
-  expect(visibleText(loading)).not.toContain("全部进程");
+  expect(loading).not.toContain("全部进程");
 });
 
 test("趋势按真实时间排序、去重，长缺测区间不补零", () => {

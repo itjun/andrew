@@ -1,5 +1,5 @@
 import type { monitor } from "@/api";
-import { overviewMemory } from "@/react/components/overview/overview-identity";
+import { capacityText, overviewMemory } from "@/react/components/overview/overview-identity";
 import { OverviewResources, overviewStatusSentence, type OverviewMetric, type OverviewStatusTone } from "@/react/components/overview/device-overview";
 import { fullestDisk, isDiskFull, summarizeDisks } from "@/utils/alerts";
 import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
@@ -55,8 +55,7 @@ export function hostOverviewMetrics(
     {
       id: "load", label: "负载",
       text: data ? data.load1.toFixed(2) : "—",
-      detail: data ? `1 分钟 / ${data.cpuCount} 核` : "1 分钟",
-      secondary: data ? `5 分钟 ${data.load5.toFixed(2)}` : undefined,
+      detail: "1 分钟平均",
       facts: data ? [
         ["1 分钟", data.load1.toFixed(2)], ["5 分钟", data.load5.toFixed(2)],
         ["15 分钟", data.load15.toFixed(2)], ["核心数", `${data.cpuCount} 核`],
@@ -66,8 +65,7 @@ export function hostOverviewMetrics(
     {
       id: "cpu", label: "CPU",
       text: data ? `${data.cpuPercent.toFixed(1)}%` : "—",
-      detail: data?.cpuModel || "—",
-      secondary: data ? `${data.cpuCount} 核` : undefined,
+      detail: data ? `${data.cpuCount} 核` : "—",
       facts: data ? [
         ["型号", data.cpuModel || "—"], ["核心数", `${data.cpuCount} 核`], ["使用率", `${data.cpuPercent.toFixed(2)}%`],
       ] : undefined,
@@ -76,8 +74,7 @@ export function hostOverviewMetrics(
     {
       id: "memory", label: "内存",
       text: data ? `${data.memPercent.toFixed(1)}%` : "—",
-      detail: data ? `${formatBytes(data.memUsed)} / ${formatBytes(data.memTotal)}` : undefined,
-      secondary: data ? `Swap ${data.swapTotal ? formatBytes(data.swapUsed) : "未启用"}` : undefined,
+      detail: data ? capacityText(data.memUsed, data.memTotal) : undefined,
       facts: data ? [
         ["标称容量（估算）", overviewMemory(data.memTotal)], ["系统容量", formatBytes(data.memTotal)],
         ["已用", formatBytes(data.memUsed)], ["可用", formatBytes(Math.max(0, data.memTotal - data.memUsed))],
@@ -90,8 +87,7 @@ export function hostOverviewMetrics(
       text: diskPercent != null ? `${diskPercent.toFixed(1)}%` : "—",
       detail: fullDisk
         ? `${fullDisk.mount || fullDisk.filesystem} ${formatBytes(fullDisk.used)} / ${formatBytes(fullDisk.total)}`
-        : disk ? `${formatBytes(disk.used)} / ${formatBytes(disk.total)}` : undefined,
-      secondary: displayedDisk ? `可用 ${formatBytes(displayedDisk.avail)}` : undefined,
+        : disk ? capacityText(disk.used, disk.total) : undefined,
       percent: diskPercent,
       facts: displayedDisk ? [
         ...diskScope, ["总量", formatBytes(displayedDisk.total)], ["已用", formatBytes(displayedDisk.used)],

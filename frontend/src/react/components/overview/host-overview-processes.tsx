@@ -1,4 +1,4 @@
-import { Activity, ChevronRight } from "lucide-react";
+import { Activity } from "lucide-react";
 import { formatBytes } from "@/utils/format";
 
 export type OverviewProcessRow = {
@@ -46,11 +46,11 @@ export function HostOverviewProcesses({ phase, rows, onOpenAll }: {
   onOpenAll: () => void;
 }) {
   const isReady = phase === "ready";
+  const title = <><Activity size={19} aria-hidden />进程</>;
   return (
     <section className="overview-processes" aria-label="进程">
       <div className="overview-section-heading">
-        <h2><Activity size={19} aria-hidden />进程</h2>
-        {isReady ? <button type="button" onClick={onOpenAll}>全部进程<ChevronRight size={15} aria-hidden /></button> : null}
+        <h2>{isReady ? <button className="local-summary-trigger" type="button" aria-label="全部进程" onClick={onOpenAll}>{title}</button> : title}</h2>
       </div>
       {phase === "loading" ? <p className="text-sm text-muted" role="status">采集中</p> : null}
       {phase === "error" ? <p className="text-sm text-muted" role="status">进程暂时读不到</p> : null}
