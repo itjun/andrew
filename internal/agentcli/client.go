@@ -489,6 +489,19 @@ func (c *Client) PostJSONTimeout(ctx context.Context, path string, body, out any
 }
 
 func (c *Client) do(req *http.Request, out any) error {
+	return c.readResponse(req, func(resp *http.Response) error {
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		if err != nil {
+			return c.stageError("读取 Agent 响应", err)
+		}
+		if out == nil {
+			return nil
+		}
+		return json.Unmarshal(body, out)
+	})
+}
+
+func (c *Client) readResponse(req *http.Request, read func(*http.Response) error) error {
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		// 端口拒绝已被 dialViaSSH 归类；其余网络错误统一归为不可达
@@ -498,21 +511,19 @@ func (c *Client) do(req *http.Request, out any) error {
 		return c.stageError("请求 Agent 数据", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		return read(resp)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
 		return c.stageError("读取 Agent 响应", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(body, &e) == nil && e.Error != "" {
-			return fmt.Errorf("%w: %s", ErrAgentResponse, e.Error)
-		}
-		return fmt.Errorf("%w: HTTP %d", ErrAgentResponse, resp.StatusCode)
+
+	var e struct {
+		Error string `json:"error"`
 	}
-	if out == nil {
-		return nil
+	if json.Unmarshal(body, &e) == nil && e.Error != "" {
+		return fmt.Errorf("%w: %s", ErrAgentResponse, e.Error)
 	}
-	return json.Unmarshal(body, out)
+	return fmt.Errorf("%w: HTTP %d", ErrAgentResponse, resp.StatusCode)
 }

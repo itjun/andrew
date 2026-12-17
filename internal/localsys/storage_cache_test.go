@@ -18,7 +18,7 @@ func TestStorageCacheRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	eng := &storageEngine{
+	eng := &storageEngine{storageResult: storageResult{
 		state:        "done",
 		startedAt:    100,
 		finishedAt:   200,
@@ -31,7 +31,7 @@ func TestStorageCacheRoundTrip(t *testing.T) {
 		},
 		largeList: []StorageFile{{Path: "/tmp/a/f", Size: 100, ModTime: 1}},
 		apps:      []StorageApp{{Name: "Demo", Path: "/Applications/Demo.app", Total: 50}},
-	}
+	}}
 	if err := eng.saveCacheLocked(); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestStorageCacheRoundTrip(t *testing.T) {
 		t.Fatalf("bad cache: %+v", c)
 	}
 
-	eng2 := &storageEngine{state: "idle", dirs: map[string]*scanDir{}}
+	eng2 := &storageEngine{storageResult: storageResult{state: "idle", dirs: map[string]*scanDir{}}}
 	if err := eng2.loadCache(); err != nil {
 		t.Fatal(err)
 	}

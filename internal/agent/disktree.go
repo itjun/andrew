@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -37,6 +38,31 @@ func (s *Server) handleDiskTree(w http.ResponseWriter, r *http.Request) {
 	maxChildren := queryInt(r.URL.Query(), "maxChildren", diskTreeDefaultChildren)
 	ctx, cancel := context.WithTimeout(r.Context(), diskTreeTimeout)
 	defer cancel()
+	if r.URL.Query().Get("stream") == "1" {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		encoder := json.NewEncoder(w)
+		controller := http.NewResponseController(w)
+		// 避免客户端停止读取时一直占用扫描互斥位。
+		deadline, _ := ctx.Deadline()
+		_ = controller.SetWriteDeadline(deadline.Add(5 * time.Second))
+		defer controller.SetWriteDeadline(time.Time{})
+		hasStarted := false
+		result, err := scanDiskTreeLive(ctx, root, maxDepth, maxChildren, func(update monitor.DiskTreeProgress) error {
+			hasStarted = true
+			if err := encoder.Encode(monitor.DiskTreeFrame{Progress: &update}); err != nil {
+				return err
+			}
+			return controller.Flush()
+		})
+		if err != nil {
+			if !hasStarted {
+				writeErr(w, http.StatusBadRequest, err.Error())
+			}
+			return
+		}
+		_ = encoder.Encode(monitor.DiskTreeFrame{Result: &result})
+		return
+	}
 	result, err := scanDiskTree(ctx, root, maxDepth, maxChildren)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -46,6 +72,10 @@ func (s *Server) handleDiskTree(w http.ResponseWriter, r *http.Request) {
 }
 
 func scanDiskTree(ctx context.Context, root string, maxDepth, maxChildren int) (monitor.DiskTreeResult, error) {
+	return scanDiskTreeLive(ctx, root, maxDepth, maxChildren, nil)
+}
+
+func scanDiskTreeLive(ctx context.Context, root string, maxDepth, maxChildren int, emit func(monitor.DiskTreeProgress) error) (monitor.DiskTreeResult, error) {
 	start := time.Now()
 	result := monitor.DiskTreeResult{}
 	if !filepath.IsAbs(root) {
@@ -81,22 +111,30 @@ func scanDiskTree(ctx context.Context, root string, maxDepth, maxChildren int) (
 		}
 	}
 
-	var walk func(path, name string, depth int) monitor.DiskTreeNode
-	walk = func(path, name string, depth int) monitor.DiskTreeNode {
-		node := monitor.DiskTreeNode{Name: name, Path: path, IsDir: true}
+	// 递归期间父目录不会追加兄弟节点，当前路径上的指针在返回前始终有效。
+	var stack []*monitor.DiskTreeNode
+	var next time.Time
+	var sendErr error
+	files := 0
+	result.ScannedFiles = &files
+	var walk func(node *monitor.DiskTreeNode, depth int)
+	walk = func(node *monitor.DiskTreeNode, depth int) {
+		path := node.Path
+		stack = append(stack, node)
+		defer func() { stack = stack[:len(stack)-1] }()
 		if ctx.Err() != nil {
 			markIncomplete("扫描已取消或超时")
-			return node
+			return
 		}
 		if nodes >= diskTreeMaxNodes {
 			markIncomplete("节点数达到上限，结果可能不完整")
-			return node
+			return
 		}
 		nodes++
 
 		switch path {
 		case "/proc", "/sys", "/dev", "/run", "/snap":
-			return node
+			return
 		}
 
 		entries, err := os.ReadDir(path)
@@ -104,10 +142,9 @@ func scanDiskTree(ctx context.Context, root string, maxDepth, maxChildren int) (
 			if isDiskTreePermErr(err) {
 				markIncomplete("部分目录无权限，已跳过")
 			}
-			return node
+			return
 		}
 
-		var children []monitor.DiskTreeNode
 		var smallFiles uint64
 		var smallCount int
 		fileKept := 0
@@ -134,35 +171,58 @@ func scanDiskTree(ctx context.Context, root string, maxDepth, maxChildren int) (
 				continue
 			}
 			if ent.IsDir() {
+				node.Children = append(node.Children, monitor.DiskTreeNode{Name: n, Path: full, IsDir: true})
 				if depth >= maxDepth {
 					// 到达深度上限：不再下钻，目录大小记 0（incomplete）
 					markIncomplete("已达扫描深度上限")
-					children = append(children, monitor.DiskTreeNode{Name: n, Path: full, IsDir: true})
 					continue
 				}
-				children = append(children, walk(full, n, depth+1))
+				walk(&node.Children[len(node.Children)-1], depth+1)
+				if sendErr != nil {
+					return
+				}
 				continue
 			}
 			sz := diskTreeSize(fi)
 			if sz == 0 {
 				continue
 			}
+			files++
+			for _, parent := range stack {
+				parent.Size += sz
+			}
 			if fileKept >= diskTreeKeepFiles && sz < 256*1024 {
 				smallFiles += sz
 				smallCount++
-				continue
+			} else {
+				fileKept++
+				node.Children = append(node.Children, monitor.DiskTreeNode{
+					Name:  n,
+					Path:  full,
+					Size:  sz,
+					IsDir: false,
+				})
 			}
-			fileKept++
-			children = append(children, monitor.DiskTreeNode{
-				Name:  n,
-				Path:  full,
-				Size:  sz,
-				IsDir: false,
-			})
+			if emit != nil && !time.Now().Before(next) {
+				progress := monitor.DiskTreeProgress{
+					Root:        diskTreePreview(*stack[0], maxChildren, 4, 480),
+					Files:       files,
+					CurrentPath: full,
+				}
+				if sendErr = emit(progress); sendErr != nil {
+					return
+				}
+				// 短扫描也要能看到中间过程，长扫描限制带宽。
+				interval := 100 * time.Millisecond
+				if time.Since(start) < 500*time.Millisecond {
+					interval = 40 * time.Millisecond
+				}
+				next = time.Now().Add(interval)
+			}
 		}
 
 		if smallCount > 0 {
-			children = append(children, monitor.DiskTreeNode{
+			node.Children = append(node.Children, monitor.DiskTreeNode{
 				Name:        fmt.Sprintf("%d 个小文件", smallCount),
 				Size:        smallFiles,
 				IsDir:       true,
@@ -170,44 +230,28 @@ func scanDiskTree(ctx context.Context, root string, maxDepth, maxChildren int) (
 			})
 		}
 
-		sort.Slice(children, func(i, j int) bool {
-			if children[i].Size != children[j].Size {
-				return children[i].Size > children[j].Size
-			}
-			return children[i].Name < children[j].Name
-		})
+		children := node.Children
+		sortDiskChildren(children)
 
 		if len(children) > maxChildren {
 			rest := children[maxChildren:]
-			children = children[:maxChildren]
+			node.Children = children[:maxChildren]
 			var restSize uint64
 			for _, r := range rest {
 				restSize += r.Size
 			}
-			children = append(children, monitor.DiskTreeNode{
+			node.Children = append(node.Children, monitor.DiskTreeNode{
 				Name:        fmt.Sprintf("其余 %d 项", len(rest)),
 				Size:        restSize,
 				IsDir:       true,
 				IsAggregate: true,
 			})
 		}
-
-		var total uint64
-		for _, c := range children {
-			total += c.Size
-		}
-		node.Size = total
-		node.Children = children
-		return node
 	}
-
-	display := root
-	if root != "/" {
-		display = filepath.Base(root)
-	}
-	result.Root = walk(root, display, 1)
-	if root == "/" {
-		result.Root.Name = "/"
+	result.Root = monitor.DiskTreeNode{Name: filepath.Base(root), Path: root, IsDir: true}
+	walk(&result.Root, 1)
+	if sendErr != nil {
+		return result, sendErr
 	}
 	result.ElapsedMs = time.Since(start).Milliseconds()
 	return result, nil
@@ -236,4 +280,47 @@ func isDiskTreePermErr(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "permission") || strings.Contains(msg, "denied")
+}
+
+// 预览按占比分配节点预算，避免把深层文件列表反复传过 SSH。
+// 还没归并的小文件也计入父目录，保证每一帧的大小都能对上。
+func diskTreePreview(node monitor.DiskTreeNode, limit, depth, budget int) monitor.DiskTreeNode {
+	children := node.Children
+	node.Children = nil
+	if depth == 0 || budget < 2 || node.Size == 0 || len(children) == 0 {
+		return node
+	}
+	// 目录很宽时先略去占比过小的子项，避免为每一帧复制整个列表。
+	minSize := uint64(1)
+	if len(children) > limit || len(children) >= budget {
+		minSize = max(1, node.Size/uint64(budget))
+	}
+	for _, child := range children {
+		if child.Size >= minSize {
+			node.Children = append(node.Children, child)
+		}
+	}
+	kids := node.Children
+	sortDiskChildren(kids)
+	kids = kids[:min(len(kids), limit, budget-1)]
+	remaining := node.Size
+	for i, child := range kids {
+		share := int(float64(budget-len(kids)-1) * (float64(child.Size) / float64(node.Size)))
+		kids[i] = diskTreePreview(child, limit, depth-1, share)
+		remaining -= child.Size
+	}
+	if remaining > 0 {
+		kids = append(kids, monitor.DiskTreeNode{Name: "其他", Size: remaining, IsDir: true, IsAggregate: true})
+	}
+	node.Children = kids
+	return node
+}
+
+func sortDiskChildren(kids []monitor.DiskTreeNode) {
+	sort.Slice(kids, func(i, j int) bool {
+		if kids[i].Size != kids[j].Size {
+			return kids[i].Size > kids[j].Size
+		}
+		return kids[i].Name < kids[j].Name
+	})
 }

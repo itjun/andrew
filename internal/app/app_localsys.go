@@ -56,6 +56,10 @@ func (s *LocalSys) AptSources() (*aptsource.Snapshot, error) {
 	return &snap, nil
 }
 
+func (s *LocalSys) StorageScanStop() (*localsys.StorageStatus, error) {
+	return localsys.StorageScanStop()
+}
+
 func (s *LocalSys) StorageScanStart() (*localsys.StorageStatus, error) {
 	return localsys.StorageScanStart()
 }

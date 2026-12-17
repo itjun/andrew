@@ -12,8 +12,22 @@ type DiskTreeNode struct {
 
 // DiskTreeResult 远程挂载点目录树扫描结果。
 type DiskTreeResult struct {
-	Root       DiskTreeNode `json:"root"`
-	Incomplete bool         `json:"incomplete"`
-	Message    string       `json:"message,omitempty"`
-	ElapsedMs  int64        `json:"elapsedMs"`
+	Root         DiskTreeNode `json:"root"`
+	Incomplete   bool         `json:"incomplete"`
+	Message      string       `json:"message,omitempty"`
+	ScannedFiles *int         `json:"scannedFiles,omitempty"`
+	ElapsedMs    int64        `json:"elapsedMs"`
+}
+
+// DiskTreeProgress 仅发送图表能展示的层级，完成时另发完整结果。
+type DiskTreeProgress struct {
+	Root        DiskTreeNode `json:"root"`
+	Files       int          `json:"files"`
+	CurrentPath string       `json:"currentPath"`
+}
+
+// DiskTreeFrame 流式响应以独立的 result 帧结束，断流不能视为扫描完成。
+type DiskTreeFrame struct {
+	Progress *DiskTreeProgress `json:"progress,omitempty"`
+	Result   *DiskTreeResult   `json:"result,omitempty"`
 }

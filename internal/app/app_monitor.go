@@ -111,20 +111,19 @@ func (s *Monitor) CollectLargestFiles(ctx context.Context, host, root string, li
 	return v, err
 }
 
-// CollectDiskTree 扫描挂载点目录树，供扇形图使用（可能较慢，勿阻塞 UI）。
-func (s *Monitor) CollectDiskTree(ctx context.Context, host, root string, maxDepth, maxChildren int) (monitor.DiskTreeResult, error) {
+// CollectDiskTree 通过同一条 SSH 隧道接收扫描进度和最终目录树。
+func (s *Monitor) CollectDiskTree(ctx context.Context, host, root string, maxDepth, maxChildren int, requestID string) (monitor.DiskTreeResult, error) {
 	cli, err := s.agentClient(host)
 	if err != nil {
 		return monitor.DiskTreeResult{}, err
 	}
-	var v monitor.DiskTreeResult
-	err = cli.GetJSON(ctx,
-		"/collect/disk-tree?"+q(
-			"root", root,
-			"maxDepth", fmt.Sprint(maxDepth),
-			"maxChildren", fmt.Sprint(maxChildren),
-		), &v, true)
-	return v, err
+	return cli.ScanDiskTree(ctx, root, maxDepth, maxChildren, func(progress monitor.DiskTreeProgress) {
+		if s.app != nil && ctx.Err() == nil {
+			s.app.Event.Emit("disk-tree-progress", map[string]any{
+				"host": host, "requestID": requestID, "progress": progress,
+			})
+		}
+	})
 }
 
 // CollectProcesses 进程列表（CPU 排序 Top N）

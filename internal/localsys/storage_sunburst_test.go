@@ -3,6 +3,7 @@
 package localsys
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,7 +17,7 @@ func TestStorageSunburstFromDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	eng := &storageEngine{
+	eng := &storageEngine{storageResult: storageResult{
 		state: "done",
 		dirs: map[string]*scanDir{
 			root: {path: root, name: filepath.Base(root), size: 300, kids: []string{"a"}},
@@ -25,7 +26,7 @@ func TestStorageSunburstFromDirs(t *testing.T) {
 		},
 		roots:          []string{root},
 		containerAvail: 50,
-	}
+	}}
 	// 跳过 ensureStorageLoaded 读本机缓存，避免污染夹具
 	eng.loadOnce.Do(func() {})
 	prev := storage
@@ -59,7 +60,7 @@ func TestStorageSunburstFromDirs(t *testing.T) {
 
 func TestStorageSunburstHiddenRaisesRootToContainerUsed(t *testing.T) {
 	root := t.TempDir()
-	eng := &storageEngine{
+	eng := &storageEngine{storageResult: storageResult{
 		state: "done",
 		dirs: map[string]*scanDir{
 			root: {path: root, name: filepath.Base(root), size: 300},
@@ -67,7 +68,7 @@ func TestStorageSunburstHiddenRaisesRootToContainerUsed(t *testing.T) {
 		roots:          []string{root},
 		containerUsed:  500,
 		containerAvail: 50,
-	}
+	}}
 	eng.loadOnce.Do(func() {})
 	prev := storage
 	storage = eng
@@ -88,5 +89,42 @@ func TestStorageSunburstHiddenRaisesRootToContainerUsed(t *testing.T) {
 	}
 	if hidden == nil || hidden.Size != 200 || !hidden.IsAggregate {
 		t.Fatalf("hidden=%+v", hidden)
+	}
+}
+
+func TestStopRestoresLastStorageResult(t *testing.T) {
+	root := t.TempDir()
+	previous := storageResult{state: "done", finishedAt: 10, roots: []string{root}, dirs: map[string]*scanDir{root: {path: root, size: 1024}}, scannedBytes: 1024}
+	ctx, cancel := context.WithCancel(context.Background())
+	eng := &storageEngine{storageResult: storageResult{state: "running", dirs: map[string]*scanDir{}, large: &fileMinHeap{}}, cancel: cancel, stopped: make(chan struct{})}
+	eng.loadOnce.Do(func() {})
+	old := storage
+	storage = eng
+	t.Cleanup(func() { storage = old; cancel() })
+	go func() {
+		<-ctx.Done()
+		eng.runScan(ctx, []string{root}, previous)
+	}()
+	status, err := StorageScanStop()
+	if err != nil || status.State != "done" || status.ScannedBytes != 1024 || status.FinishedAt != 10 {
+		t.Fatalf("stop: %+v, %v", status, err)
+	}
+	if eng.cancel != nil || eng.dirs[root].size != 1024 {
+		t.Fatal("previous tree was not restored")
+	}
+}
+
+func TestSunburstLiveSnapshotDoesNotReadAhead(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "later"), []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(root, "scanned")
+	e := &storageEngine{storageResult: storageResult{state: "running", dirs: map[string]*scanDir{
+		root: {path: root, kids: []string{"scanned"}}, child: {path: child, size: 123},
+	}}}
+	got := e.listSunburstChildrenLocked(root)
+	if len(got) != 1 || got[0].Size != 123 {
+		t.Fatalf("unexpected children: %+v", got)
 	}
 }

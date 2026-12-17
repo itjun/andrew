@@ -4,6 +4,7 @@ package localsys
 
 import (
 	"container/heap"
+	"context"
 	"os"
 	"path/filepath"
 	"sync"
@@ -68,7 +69,7 @@ func TestWalkDirAggregateAndHardlink(t *testing.T) {
 	stat := info.Sys().(*syscall.Stat_t)
 
 	total, nFiles, nDirs := walkDir(
-		root, filepath.Base(root), uint64(stat.Dev),
+		context.Background(), root, filepath.Base(root), uint64(stat.Dev),
 		&sync.Mutex{}, seen,
 		func(d *scanDir) { dirs[d.path] = d },
 		func(string) {},
@@ -117,7 +118,7 @@ func TestWalkDirPublishesWhileScanning(t *testing.T) {
 
 	var sizes []uint64
 	total, nFiles, _ := walkDir(
-		root, filepath.Base(root), uint64(stat.Dev),
+		context.Background(), root, filepath.Base(root), uint64(stat.Dev),
 		&sync.Mutex{}, map[inodeKey]struct{}{},
 		func(d *scanDir) {
 			if d.path == root && d.size > 0 {

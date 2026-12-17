@@ -161,6 +161,7 @@ type HostEntry struct {
 // StorageStatus 磁盘占用扫描状态。
 // state: idle | running | done | error
 type StorageStatus struct {
+	CurrentPath    string   `json:"currentPath,omitempty"`
 	State          string   `json:"state"`
 	ScannedBytes   uint64   `json:"scannedBytes"`
 	ScannedFiles   int64    `json:"scannedFiles"`

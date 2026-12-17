@@ -4,6 +4,7 @@ package localsys
 
 import (
 	"container/heap"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -40,8 +40,16 @@ const storagePublishEvery = 120 * time.Millisecond
 // ---- 扫描状态（单例） ----
 
 type storageEngine struct {
-	mu sync.RWMutex
+	mu       sync.RWMutex
+	loadOnce sync.Once
+	cancel   context.CancelFunc
+	stopped  chan struct{}
+	storageResult
+}
 
+// 每轮使用独立的目录表和堆，停止时可直接恢复上一轮，避免复制整棵树。
+type storageResult struct {
+	currentPath  string
 	state        string
 	errMsg       string
 	startedAt    int64
@@ -63,9 +71,6 @@ type storageEngine struct {
 	large     *fileMinHeap
 	largeList []StorageFile // 扫描结束后按 size 倒序
 	apps      []StorageApp
-
-	running  atomic.Bool
-	loadOnce sync.Once
 }
 
 type scanDir struct {
@@ -111,11 +116,11 @@ type storageCacheDir struct {
 	Kids  []string `json:"kids"`
 }
 
-var storage = &storageEngine{
+var storage = &storageEngine{storageResult: storageResult{
 	state: "idle",
 	dirs:  map[string]*scanDir{},
 	large: &fileMinHeap{},
-}
+}}
 
 func ensureStorageLoaded() {
 	storage.loadOnce.Do(func() {
@@ -232,38 +237,32 @@ func (e *storageEngine) saveCacheLocked() error {
 
 func StorageScanStart() (*StorageStatus, error) {
 	ensureStorageLoaded()
-	if storage.running.Load() {
-		return StorageStatusSnapshot(), nil
-	}
-	if !storage.running.CompareAndSwap(false, true) {
-		return StorageStatusSnapshot(), nil
-	}
-
 	roots := defaultStorageRoots()
 	ct, cu, ca := storageContainerSummary()
-
 	storage.mu.Lock()
-	storage.state = "running"
-	storage.errMsg = ""
-	storage.startedAt = time.Now().Unix()
-	storage.finishedAt = 0
-	storage.roots = roots
-	storage.scannedBytes = 0
-	storage.scannedFiles = 0
-	storage.scannedDirs = 0
-	storage.deniedDirs = 0
-	storage.deniedPaths = nil
-	storage.containerTotal = ct
-	storage.containerUsed = cu
-	storage.containerAvail = ca
-	storage.dirs = map[string]*scanDir{}
-	storage.large = &fileMinHeap{}
-	heap.Init(storage.large)
-	storage.largeList = nil
-	storage.apps = nil
+	if storage.cancel == nil {
+		previous := storage.storageResult
+		ctx, cancel := context.WithCancel(context.Background())
+		storage.cancel = cancel
+		storage.stopped = make(chan struct{})
+		storage.storageResult = storageResult{state: "running", startedAt: time.Now().Unix(), roots: roots,
+			containerTotal: ct, containerUsed: cu, containerAvail: ca, dirs: map[string]*scanDir{}, large: &fileMinHeap{}}
+		go storage.runScan(ctx, roots, previous)
+	}
 	storage.mu.Unlock()
+	return StorageStatusSnapshot(), nil
+}
 
-	go storage.runScan(roots)
+func StorageScanStop() (*StorageStatus, error) {
+	storage.mu.Lock()
+	stopped := storage.stopped
+	if storage.cancel != nil {
+		storage.cancel()
+	}
+	storage.mu.Unlock()
+	if stopped != nil {
+		<-stopped
+	}
 	return StorageStatusSnapshot(), nil
 }
 
@@ -280,6 +279,7 @@ func StorageStatusSnapshot() *StorageStatus {
 		total, used, avail = ct, cu, ca
 	}
 	return &StorageStatus{
+		CurrentPath:    storage.currentPath,
 		State:          storage.state,
 		ScannedBytes:   storage.scannedBytes,
 		ScannedFiles:   storage.scannedFiles,
@@ -477,6 +477,17 @@ func (e *storageEngine) fillSunburstChildrenLocked(node *StorageNode, depthLeft 
 			IsAggregate: true,
 		})
 	}
+	// 小文件未逐个展示时，补齐总量，避免把剩余空间分摊给可见目录。
+	if node.Path != "" && e.state == "done" {
+		var shown uint64
+		for _, child := range children {
+			shown += child.Size
+		}
+		if shown < node.Size {
+			children = append(children, StorageNode{Name: "其他文件", Size: node.Size - shown, IsAggregate: true})
+			sort.SliceStable(children, func(i, j int) bool { return children[i].Size > children[j].Size })
+		}
+	}
 	node.Children = children
 	if depthLeft <= 1 {
 		return
@@ -510,6 +521,11 @@ func (e *storageEngine) listSunburstChildrenLocked(path string) []StorageNode {
 			children = append(children, cn)
 			seenDir[name] = true
 		}
+	}
+	// 扫描中只读已经发布的快照，避免每次轮询在读锁内重复遍历磁盘。
+	if e.state == "running" {
+		sort.SliceStable(children, func(i, j int) bool { return children[i].Size > children[j].Size })
+		return children
 	}
 	// 当前层大文件：浅读目录，避免扇形缺「大文件扇区」；小文件不逐个展开
 	entries, err := os.ReadDir(path)
@@ -702,20 +718,30 @@ func windowsDriveRootName(path string) (string, bool) {
 	return "", false
 }
 
-func (e *storageEngine) runScan(roots []string) {
-	defer e.running.Store(false)
+func (e *storageEngine) runScan(ctx context.Context, roots []string, previous storageResult) {
+	var apps []StorageApp
+	defer func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if ctx.Err() != nil {
+			e.storageResult = previous
+		} else {
+			e.currentPath = ""
+			e.apps = apps
+			e.state = "done"
+			e.finishedAt = time.Now().Unix()
+			_ = e.saveCacheLocked()
+		}
+		e.cancel()
+		e.cancel = nil
+		close(e.stopped)
+		e.stopped = nil
+	}()
 
 	var wg sync.WaitGroup
-	var progressMu sync.Mutex
+
 	seenIno := map[inodeKey]struct{}{}
 	var seenMu sync.Mutex
-
-	type acc struct {
-		bytes uint64
-		files int64
-		dirs  int64
-	}
-	var prog acc
 
 	addDenied := func(p string) {
 		e.mu.Lock()
@@ -729,20 +755,15 @@ func (e *storageEngine) runScan(roots []string) {
 	noteFile := func(path string, size uint64, mtime int64) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
+		e.currentPath = path
 		pushLarge(e.large, StorageFile{Path: path, Size: size, ModTime: mtime}, storageLargeTopN)
 	}
 
 	bumpProgress := func(bytes uint64, files, dirs int64) {
-		progressMu.Lock()
-		prog.bytes += bytes
-		prog.files += files
-		prog.dirs += dirs
-		b, f, d := prog.bytes, prog.files, prog.dirs
-		progressMu.Unlock()
 		e.mu.Lock()
-		e.scannedBytes = b
-		e.scannedFiles = f
-		e.scannedDirs = d
+		e.scannedBytes += bytes
+		e.scannedFiles += files
+		e.scannedDirs += dirs
 		e.mu.Unlock()
 	}
 
@@ -763,10 +784,13 @@ func (e *storageEngine) runScan(roots []string) {
 				return
 			}
 			rootDev, _, _ := statKey(st)
-			walkDir(root, storageDirName(root), rootDev, &seenMu, seenIno, putDir, addDenied, noteFile, bumpProgress, nil)
+			walkDir(ctx, root, storageDirName(root), rootDev, &seenMu, seenIno, putDir, addDenied, noteFile, bumpProgress, nil)
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return
+	}
 
 	// 大文件定稿
 	e.mu.Lock()
@@ -774,7 +798,7 @@ func (e *storageEngine) runScan(roots []string) {
 	e.mu.Unlock()
 
 	// 应用归并
-	apps := buildStorageApps(func(p string) uint64 {
+	apps = buildStorageApps(func(p string) uint64 {
 		e.mu.RLock()
 		defer e.mu.RUnlock()
 		if d := e.dirs[p]; d != nil {
@@ -789,13 +813,6 @@ func (e *storageEngine) runScan(roots []string) {
 		}
 		return diskSizeOf(st)
 	})
-
-	e.mu.Lock()
-	e.apps = apps
-	e.state = "done"
-	e.finishedAt = time.Now().Unix()
-	_ = e.saveCacheLocked()
-	e.mu.Unlock()
 }
 
 type inodeKey struct {
@@ -804,6 +821,7 @@ type inodeKey struct {
 }
 
 func walkDir(
+	ctx context.Context,
 	path, name string,
 	rootDev uint64,
 	seenMu *sync.Mutex,
@@ -826,6 +844,9 @@ func walkDir(
 	var kidNames []string
 
 	for _, ent := range entries {
+		if ctx.Err() != nil {
+			return 0, 0, 0
+		}
 		n := ent.Name()
 		if n == "." || n == ".." {
 			continue
@@ -851,7 +872,8 @@ func walkDir(
 
 		if ent.IsDir() {
 			kidNames = append(kidNames, n)
-			_, cf, cd := walkDir(full, n, rootDev, seenMu, seen, putDir, addDenied, noteFile, bumpProgress, node)
+			node.kids = kidNames
+			_, cf, cd := walkDir(ctx, full, n, rootDev, seenMu, seen, putDir, addDenied, noteFile, bumpProgress, node)
 			// 子目录的字节已经沿 parent 加到本节点，这里不再加一遍
 			nFiles += cf
 			nDirs += 1 + cd
