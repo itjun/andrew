@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/api";
 import { JavaList } from "./java-list";
@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog
 import { AppChartsDialog, AppMenu, serviceNameColors } from "@/react/pages/host-apps";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
-import { REDUCED_MOTION, SMOOTH } from "@/react/lib/smooth";
+import { cardSpring, useReducedMotionPreference } from "@/react/lib/card-motion";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
 import { copyText } from "@/utils/clipboard";
@@ -292,14 +292,6 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   );
 }
 
-const reducedMotion = window.matchMedia(REDUCED_MOTION);
-const omega = 2 * Math.PI / SMOOTH.cards;
-const cardSpring = { type: "spring", mass: 1, stiffness: omega ** 2, damping: 2 * omega } as const;
-function subscribeMotionPreference(update: () => void) {
-  reducedMotion.addEventListener("change", update);
-  return () => reducedMotion.removeEventListener("change", update);
-}
-
 export function AppStorePage({ host }: { host: string }) {
   return <HostComponents key={host} host={host} />;
 }
@@ -308,7 +300,7 @@ function HostComponents({ host }: { host: string }) {
   const flash = useFlashMessage();
   const javaRules = useSettings().javaSubscriptions.filter((r) => r.host === host);
   const [category, setCategory] = useState("all");
-  const isReducedMotion = useSyncExternalStore(subscribeMotionPreference, () => reducedMotion.matches);
+  const isReducedMotion = useReducedMotionPreference();
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState("");
   const [isOpen, setOpen] = useState(false);

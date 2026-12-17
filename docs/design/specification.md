@@ -298,8 +298,8 @@ Token（`globals.css` `@theme static`，Mac 的字体排最前）：
 | 文字提示（Tooltip） | **0ms** | 悬停 / 键盘聚焦立即出现、移开立即消失，**无打开延迟、无入场 / 出场动画**（刻意不同于浏览器原生 title 的约 1 秒延迟） |
 | `.motion-switch-knob` | `--duration-base` | 开关滑块位移（`transform`，`--ease-standard`） |
 | `.motion-segment` | `--duration-moderate` | 单选按钮组选中块滑动（`left` / `width`，`--ease-standard`） |
-| 主机标签、左侧导航 | `SMOOTH.selection` 420ms | 标签背景与底部指示线同步横移。侧栏只有一块选中背景在同一列表内纵移，多选直接呈现。继续切换时保留位置和速度。 |
-| 组件监测 | `SMOOTH.cards` 460ms | 仅此页按需加载 Motion。分类切换时保留的卡片平移，新卡片同时上移 12px 并淡入。轮询不重播。 |
+| 主机标签、左侧导航 | `SMOOTH.selection` 420ms | 主机标签选中时文字为蓝色，切换时背景横移，始终不显示底部指示线。侧栏只有一块选中背景在同一列表内纵移，多选直接呈现。继续切换时保留位置和速度。 |
+| 组件监测 | `SMOOTH.cards` 460ms | 按需加载 Motion。分类切换时保留的卡片平移，新卡片同时上移 12px 并淡入。轮询不重播。 |
 | 共享 Popup | `SMOOTH.popup` 320ms / `SMOOTH.dismiss` 200ms | 从靠近触发器的一侧由 94% 展开并淡入。关闭时反向收回并立即停止接收交互。Tooltip 保持即时。 |
 
 以上弹簧按 [Apple 的无回弹模型](https://developer.apple.com/videos/play/wwdc2023/10158/) 实现，参数见 `lib/smooth.ts`。感知时长由 Andrew 选定，收尾期间允许再次切换。开启减少动态效果时直接落位。验收覆盖连续反向、各方向浮层、键盘焦点以及选中背景停稳后无二次闪动。

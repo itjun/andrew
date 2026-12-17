@@ -46,15 +46,6 @@
 .workbench-tabs:not([data-moving]) .workbench-tab.is-active {
   background-color: var(--color-surface);
 }
-.workbench-tab-selection::after,
-.workbench-tabs:not([data-moving]) .workbench-tab.is-active::after {
-  content: "";
-  position: absolute;
-  inset: auto 12px 2px;
-  height: 3px;
-  border-radius: 2px;
-  background-color: var(--color-accent);
-}
 .workbench-tab.is-active {
   color: var(--color-info);
 }
