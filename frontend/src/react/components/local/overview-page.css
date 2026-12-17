@@ -19,8 +19,8 @@
 
 .local-summary-resources { display: grid; grid-template-columns: repeat(var(--resource-count, 3), minmax(0, 1fr)); gap: 24px 12px; padding-block: 4px; }
 .local-summary-resources.has-temperature { --resource-count: 4; }
-.local-summary-resource { display: flex; flex-direction: column; align-items: center; min-width: 0; gap: 4px; text-align: center; font-size: 14px; }
-.local-summary-resource > .local-summary-trigger { border-radius: 50%; margin-bottom: 10px; }
+.local-summary-resource { display: flex; flex-direction: column; align-items: center; min-width: 0; gap: var(--gap-card); text-align: center; font-size: 14px; }
+.local-summary-resource > .local-summary-trigger { border-radius: 50%; }
 .local-summary-resource .resource-ring { width: clamp(126px, 15cqw, 185px); height: auto; aspect-ratio: 1; overflow: clip; }
 .local-summary-resource .resource-ring > svg { transform: scale(1.14); }
 .local-summary-resource .resource-ring-center strong { font-size: clamp(27px, 3.12cqw, 40px); line-height: 1.2; letter-spacing: -0.035em; }
