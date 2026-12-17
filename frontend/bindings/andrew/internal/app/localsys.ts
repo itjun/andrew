@@ -94,6 +94,10 @@ export function StorageScanStart(): $CancellablePromise<localsys$0.StorageStatus
     return $Call.ByID(2160494132);
 }
 
+export function StorageScanStop(): $CancellablePromise<localsys$0.StorageStatus | null> {
+    return $Call.ByID(761684592);
+}
+
 export function StorageStatus(): $CancellablePromise<localsys$0.StorageStatus | null> {
     return $Call.ByID(4077080687);
 }

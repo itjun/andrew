@@ -1,9 +1,5 @@
 import type { SunburstSeg } from "./sunburst-types";
 
-/**
- * 对齐 SquirrelDisk `Animator`：
- * 角度追赶 k = 1 - exp(-dt * 11)，新扇区 grow 每秒加 2.6，从内缘长出。
- */
 export const SUNBURST_CHASE = 11;
 export const SUNBURST_GROW = 2.6;
 
@@ -21,6 +17,7 @@ type Slot = {
   grow: number;
   color: string;
   alive: boolean;
+  delay: number;
 };
 
 export type SunburstMotion = {
@@ -53,6 +50,7 @@ export function createSunburstMotion(): SunburstMotion {
           grow: 0,
           color: seg.color,
           alive: true,
+          delay: seg.delay ?? 0,
         });
       }
     }
@@ -84,12 +82,20 @@ export function createSunburstMotion(): SunburstMotion {
         continue;
       }
       if (slot.alive) {
+        if (slot.delay > 0) {
+          slot.delay -= dt;
+          moving = true;
+          continue;
+        }
         slot.a0 += (target.a0 - slot.a0) * k;
         slot.a1 += (target.a1 - slot.a1) * k;
         slot.d += (target.depth - slot.d) * k;
         slot.alpha += (1 - slot.alpha) * k;
-        slot.grow = Math.min(1, slot.grow + dt * SUNBURST_GROW);
-        slot.color = lerpCss(slot.color, target.color, Math.min(1, k * 1.2));
+        slot.grow = Math.min(
+          1,
+          slot.grow + dt / (target.span ?? 1 / SUNBURST_GROW),
+        );
+        slot.color = target.color;
         if (
           Math.abs(target.a0 - slot.a0) > 1e-3 ||
           Math.abs(target.a1 - slot.a1) > 1e-3 ||
@@ -129,18 +135,4 @@ function toDrawn(slot: Slot): DrawnSeg {
     alpha: slot.alpha,
     grow: slot.grow,
   };
-}
-
-function lerpCss(from: string, to: string, k: number) {
-  const a = parseRgb(from);
-  const b = parseRgb(to);
-  if (!a || !b) return to;
-  const mix = (i: number) => Math.round(a[i] + (b[i] - a[i]) * k);
-  return `rgb(${mix(0)}, ${mix(1)}, ${mix(2)})`;
-}
-
-function parseRgb(color: string): [number, number, number] | null {
-  const match = color.match(/rgb\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
 }

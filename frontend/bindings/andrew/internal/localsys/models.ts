@@ -350,6 +350,7 @@ export interface StorageNode {
  * state: idle | running | done | error
  */
 export interface StorageStatus {
+    "currentPath"?: string;
     "state": string;
     "scannedBytes": number;
     "scannedFiles": number;

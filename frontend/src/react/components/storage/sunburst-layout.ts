@@ -1,7 +1,7 @@
 import {
   sunburstAggregateColor,
   sunburstFreeColor,
-  sunburstSegmentColor,
+  decorateTree,
 } from "./sunburst-colors";
 import {
   SUNBURST_MIN_PX,
@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 
 export function sunburstGeometry(size: number, rings = SUNBURST_RINGS): SunburstGeometry {
   const radius = size / 2;
-  const r0 = radius * 0.2;
+  const r0 = radius * 0.32;
   const ring = (radius - r0) / Math.max(rings, 1);
   return { cx: radius, cy: radius, r0, ring };
 }
@@ -41,6 +41,7 @@ export function layoutSunburst(
   freeBytes = 0,
 ): SunburstSeg[] {
   const out: SunburstSeg[] = [];
+  if (!root.children?.[0]?.color) root = decorateTree(root, false, new Map());
   const kids = [...(root.children || [])].filter((c) => (c.size || 0) > 0);
   const used = kids.reduce((s, c) => s + (c.size || 0), 0) || root.size || 0;
   // 只认调用方传入的可用字节。界面不画可用空间，传入 0 时铺满已用，不回退节点上的 freeBytes。
@@ -113,7 +114,9 @@ export function layoutSunburst(
         if (angRest >= minAngle * 0.6) {
           out.push({
             key: `group:${frame.parentPath}:${frame.depth}`,
-            name: `其余 ${rest.length} 项`,
+            delay: child.delay,
+            members: rest,
+          name: `其余 ${rest.length} 项`,
             path: "",
             size: restSize,
             a0: a,
@@ -128,17 +131,15 @@ export function layoutSunburst(
       }
       if (ang < minAngle * 0.25) break;
 
-      // 与 SquirrelDisk 相同：按扇区角中点取色轮色
-      const mid = (a + ang * 0.5) / TAU;
-      const color = child.isAggregate
-        ? sunburstAggregateColor()
-        : sunburstSegmentColor(mid, frame.depth, !child.isDir);
+      const color = child.color!;
       const nextItems = (child.children || []).filter((c) => (c.size || 0) > 0);
       const canDrill = !!child.isDir && !child.isAggregate && nextItems.length > 0 && !!child.path;
       // 角太窄或已经是最外环时不再拆子项，这块就要铺到最外缘，不然外圈缺一块，圆看起来是扁的。
       const willOpen = canDrill && frame.depth < rings && ang > minAngle * 1.5;
       out.push({
-        key: child.path || child.name,
+        key: child.key || child.path || child.name,
+        delay: child.delay,
+        span: child.span,
         name: child.name,
         path: child.path || "",
         size: child.size || 0,
@@ -267,7 +268,7 @@ export function hitTestSunburst(
 
 export function listChildrenForSide(
   root: SunburstNode,
-  freeBytes = 0,
+  _freeBytes = 0,
 ): {
   name: string;
   path: string;
@@ -278,23 +279,14 @@ export function listChildrenForSide(
   canDrill: boolean;
   node?: SunburstNode;
 }[] {
+  if (!root.children?.[0]?.color) root = decorateTree(root, false, new Map());
   const kids = [...(root.children || [])].filter((c) => (c.size || 0) > 0);
-  const total = Math.max(
-    kids.reduce((s, c) => s + (c.size || 0), 0),
-    1,
-  );
-  const whole = Math.max(total + Math.max(0, freeBytes), 1);
-  const span = TAU * (total / whole);
-  let a = 0;
   return kids.map((c) => {
-    const ang = span * ((c.size || 0) / total);
-    const mid = (a + ang * 0.5) / TAU;
-    a += ang;
     return {
       name: c.name,
       path: c.path || "",
       size: c.size || 0,
-      color: c.isAggregate ? sunburstAggregateColor() : sunburstSegmentColor(mid, 1, !c.isDir),
+      color: c.color!,
       isDir: !!c.isDir,
       isAggregate: c.isAggregate,
       canDrill: !!c.isDir && !c.isAggregate && !!(c.children && c.children.length) && !!c.path,

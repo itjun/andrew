@@ -52,10 +52,10 @@ export function CollectCrons(host: string): $CancellablePromise<monitor$0.Cron[]
 }
 
 /**
- * CollectDiskTree 扫描挂载点目录树，供扇形图使用（可能较慢，勿阻塞 UI）。
+ * CollectDiskTree 通过同一条 SSH 隧道接收扫描进度和最终目录树。
  */
-export function CollectDiskTree(host: string, root: string, maxDepth: number, maxChildren: number): $CancellablePromise<monitor$0.DiskTreeResult> {
-    return $Call.ByID(2417946181, host, root, maxDepth, maxChildren);
+export function CollectDiskTree(host: string, root: string, maxDepth: number, maxChildren: number, requestID: string): $CancellablePromise<monitor$0.DiskTreeResult> {
+    return $Call.ByID(2417946181, host, root, maxDepth, maxChildren, requestID);
 }
 
 /**

@@ -1,5 +1,9 @@
 /** 扇形图通用树节点（本机 StorageNode / 远程 DiskTreeNode 对齐）。 */
 export type SunburstNode = {
+  key?: string;
+  color?: string;
+  delay?: number;
+  span?: number;
   name: string;
   path: string;
   size: number;
@@ -16,11 +20,14 @@ export type SunburstSeg = {
   name: string;
   path: string;
   size: number;
+  delay?: number;
+  span?: number;
   a0: number;
   a1: number;
   depth: number;
   color: string;
   kind: SunburstSegKind;
+  members?: SunburstNode[];
   /** 可下钻的子节点（目录且有 children） */
   drill?: SunburstNode;
   /** 没有更深的子扇区，从本环内缘铺到最外缘，轮廓才是正圆。 */

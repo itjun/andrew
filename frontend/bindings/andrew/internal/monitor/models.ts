@@ -162,6 +162,7 @@ export interface DiskTreeResult {
     "root": DiskTreeNode;
     "incomplete": boolean;
     "message"?: string;
+    "scannedFiles"?: number | null;
     "elapsedMs": number;
 }
 

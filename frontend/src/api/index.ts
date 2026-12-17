@@ -285,8 +285,8 @@ const apiImpl = {
   collectLargestFiles: (host: string, root: string, limit = 10) =>
     Monitor.CollectLargestFiles(host, root, limit),
   /** 远程挂载点目录树（扇形图） */
-  collectDiskTree: (host: string, root: string, maxDepth = 6, maxChildren = 48) =>
-    Monitor.CollectDiskTree(host, root, maxDepth, maxChildren),
+  collectDiskTree: (host: string, root: string, requestID: string) =>
+    Monitor.CollectDiskTree(host, root, 6, 48, requestID),
   collectLog: (host: string, logType: string, lines: number): Promise<monitor.LogResult> =>
     must(Monitor.CollectLog(host, logType, lines)),
   readAppLog: (host: string, req: main.AppLogRequest): Promise<main.AppLogResult> =>
@@ -434,6 +434,7 @@ const apiImpl = {
   localSysAptSources: (): Promise<aptsource.Snapshot> => must(LocalSys.AptSources()),
 
   /** 本机磁盘占用：开始扫描 */
+  localSysStorageScanStop: (): Promise<localsys.StorageStatus> => must(LocalSys.StorageScanStop()),
   localSysStorageScanStart: (): Promise<localsys.StorageStatus> =>
     must(LocalSys.StorageScanStart()),
   /** 本机磁盘占用：扫描状态 */

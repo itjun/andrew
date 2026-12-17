@@ -1,9 +1,5 @@
 import type { TreemapTile } from "./treemap-layout";
 
-/**
- * 对齐 SquirrelDisk `TreemapState`：
- * 矩形追赶 k = 1 - exp(-dt * 12)，新块从中心 0.6 倍、透明度 0 长出。
- */
 export const TREEMAP_CHASE = 12;
 export const TREEMAP_HOVER = 18;
 
@@ -21,11 +17,17 @@ type Slot = {
   alpha: number;
   hover: number;
   isAlive: boolean;
+  delay: number;
+  grow: number;
 };
 
 export type TreemapMotion = {
   setTarget: (tiles: TreemapTile[]) => void;
-  step: (dt: number, hotKey: string | null, snap: boolean) => { drawn: DrawnTile[]; isMoving: boolean };
+  step: (
+    dt: number,
+    hotKey: string | null,
+    snap: boolean,
+  ) => { drawn: DrawnTile[]; isMoving: boolean };
 };
 
 export function createTreemapMotion(): TreemapMotion {
@@ -43,17 +45,19 @@ export function createTreemapMotion(): TreemapMotion {
         prev.tile = tile;
         continue;
       }
-      const w = tile.w * 0.6;
-      const h = tile.h * 0.6;
+      const w = Math.min(tile.w, 7);
+      const h = Math.min(tile.h, 7);
       slots.set(tile.key, {
         tile,
         x: tile.x + tile.w / 2 - w / 2,
-        y: tile.y + tile.h / 2 - h / 2,
+        y: tile.y + (tile.h - h) * (tile.isNested ? 0.15 : 0.5),
         w,
         h,
         alpha: 0,
         hover: 0,
         isAlive: true,
+        delay: tile.delay ?? 0,
+        grow: 0,
       });
     }
   }
@@ -78,17 +82,31 @@ export function createTreemapMotion(): TreemapMotion {
         slot.w = slot.tile.w;
         slot.h = slot.tile.h;
         slot.alpha = 1;
+        slot.grow = 1;
         slot.hover = targetHover;
         continue;
       }
       if (slot.isAlive) {
-        slot.x += (slot.tile.x - slot.x) * k;
-        slot.y += (slot.tile.y - slot.y) * k;
-        slot.w += (slot.tile.w - slot.w) * k;
-        slot.h += (slot.tile.h - slot.h) * k;
+        if (slot.delay > 0) {
+          slot.delay -= dt;
+          isMoving = true;
+          continue;
+        }
+        // 从局部生长点舒展，已出现的块只追赶新的边界。
+        const prev = slot.grow;
+        slot.grow = Math.min(1, prev + dt / (slot.tile.span ?? 0.36));
+        const expand = prev === 1 ? k : 1 - ((1 - slot.grow) / (1 - prev)) ** 3;
+        if (slot.grow < 1) isMoving = true;
+        slot.x += (slot.tile.x - slot.x) * expand;
+        slot.y += (slot.tile.y - slot.y) * expand;
+        slot.w += (slot.tile.w - slot.w) * expand;
+        slot.h += (slot.tile.h - slot.h) * expand;
         slot.alpha += (1 - slot.alpha) * k;
         const left = Math.hypot(slot.tile.x - slot.x, slot.tile.y - slot.y);
-        const right = Math.hypot(slot.tile.x + slot.tile.w - (slot.x + slot.w), slot.tile.y + slot.tile.h - (slot.y + slot.h));
+        const right = Math.hypot(
+          slot.tile.x + slot.tile.w - (slot.x + slot.w),
+          slot.tile.y + slot.tile.h - (slot.y + slot.h),
+        );
         if (left > 0.3 || right > 0.3 || slot.alpha < 0.99) isMoving = true;
       } else {
         slot.alpha = Math.max(0, slot.alpha - slot.alpha * k * 1.5 - dt);
@@ -122,12 +140,4 @@ function toDrawn(slot: Slot): DrawnTile {
     alpha: slot.alpha,
     hover: slot.hover,
   };
-}
-
-export function mixRgb(from: string, to: readonly [number, number, number], amount: number): string {
-  const match = from.match(/rgb\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
-  if (!match || amount <= 0) return from;
-  const k = Math.min(1, amount);
-  const mix = (i: number) => Math.round(Number(match[i + 1]) + (to[i] - Number(match[i + 1])) * k);
-  return `rgb(${mix(0)}, ${mix(1)}, ${mix(2)})`;
 }

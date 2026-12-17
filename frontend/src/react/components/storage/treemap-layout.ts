@@ -1,22 +1,22 @@
 /**
  * 嵌套方格图。算法对齐 SquirrelDisk `src/ui/treemap.rs` 的 squarify：
  * 面积从大到小排，过小的尾巴收成「其余」，目录够大时把子项画进顶条下面。
- * 第一层色相按子项在兄弟中的占用比例切分，与 listChildrenForSide 一致。
+ * 目录色系与扇形图、明细共用。
  */
 
 import {
   sunburstAggregateColor,
   sunburstFreeColor,
-  sunburstSegmentColor,
+  decorateTree,
 } from "./sunburst-colors";
 import { SUNBURST_RINGS, type SunburstNode } from "./sunburst-types";
 
 /** 小于这个面积（px²）的块并进「其余」。 */
-const MIN_AREA = 90;
-const NEST_W = 56;
-const NEST_H = 44;
-const HEADER = 16;
-const PAD = 3;
+const MIN_AREA = 850;
+const NEST_W = 112;
+const NEST_H = 80;
+const HEADER = 29;
+const PAD = 5;
 const MAX_TILES = 9000;
 
 export type TreemapRect = { x: number; y: number; w: number; h: number };
@@ -33,11 +33,13 @@ export type TreemapTile = {
   depth: number;
   color: string;
   kind: "node" | "group" | "free";
+  delay?: number;
+  span?: number;
   isNested: boolean;
+  parentKey?: string;
+  members?:SunburstNode[];
   drill?: SunburstNode;
 };
-
-type Hue = { h0: number; h1: number; mid: number };
 
 /** Squarified treemap。areas 应从大到小，且总和等于 rect 面积。 */
 export function squarify(areas: number[], rect: TreemapRect): TreemapRect[] {
@@ -95,19 +97,6 @@ export function squarify(areas: number[], rect: TreemapRect): TreemapRect[] {
   return out;
 }
 
-function hueSpans(items: SunburstNode[], parentSize: number, h0: number, h1: number): Map<SunburstNode, Hue> {
-  const spans = new Map<SunburstNode, Hue>();
-  let acc = 0;
-  for (const item of items) {
-    const frac = (item.size || 0) / parentSize;
-    const start = h0 + (h1 - h0) * acc;
-    const end = start + (h1 - h0) * frac;
-    spans.set(item, { h0: start, h1: end, mid: (start + end) / 2 });
-    acc += frac;
-  }
-  return spans;
-}
-
 function bySizeDesc(items: SunburstNode[]): SunburstNode[] {
   return items
     .map((item, index) => ({ item, index }))
@@ -139,6 +128,7 @@ export function layoutTreemap(
   freeBytes = 0,
 ): TreemapTile[] {
   if (width < 2 || height < 2) return [];
+  if (!root.children?.[0]?.color) root = decorateTree(root, false, new Map());
   const kids = [...(root.children || [])].filter((child) => (child.size || 0) > 0);
   const used = kids.reduce((sum, child) => sum + (child.size || 0), 0) || root.size || 0;
   // 只认调用方传入的可用字节。界面不画可用空间，传入 0 时铺满已用，不回退节点上的 freeBytes。
@@ -170,8 +160,6 @@ export function layoutTreemap(
     items: SunburstNode[];
     parentSize: number;
     rect: TreemapRect;
-    h0: number;
-    h1: number;
     depth: number;
     parentPath: string;
   };
@@ -180,8 +168,6 @@ export function layoutTreemap(
       items: kids,
       parentSize: Math.max(used, 1),
       rect: content,
-      h0: 0,
-      h1: 1,
       depth: 1,
       parentPath: root.path || root.name,
     },
@@ -191,7 +177,6 @@ export function layoutTreemap(
     const frame = stack.pop()!;
     if (out.length > MAX_TILES || frame.rect.w < 2 || frame.rect.h < 2) continue;
     const areaTotal = frame.rect.w * frame.rect.h;
-    const spans = hueSpans(frame.items, frame.parentSize, frame.h0, frame.h1);
     const ordered = bySizeDesc(frame.items);
     const areas: number[] = [];
     let shown = 0;
@@ -223,6 +208,9 @@ export function layoutTreemap(
         const count = ordered.length - shown;
         out.push({
           key: `group:${frame.parentPath}:${frame.depth}`,
+          delay: ordered[shown]?.delay,
+          members: ordered.slice(shown),
+          parentKey:frame.depth>1?frame.parentPath:undefined,
           name: `其余 ${count} 项`,
           path: "",
           size: rest,
@@ -235,7 +223,6 @@ export function layoutTreemap(
         continue;
       }
       const child = ordered[k];
-      const hue = spans.get(child)!;
       const isAggregate = !!child.isAggregate;
       const canDrill =
         !!child.isDir &&
@@ -244,15 +231,16 @@ export function layoutTreemap(
         !!child.path;
       const isNested = canDrill && frame.depth < rings && rect.w >= NEST_W && rect.h >= NEST_H;
       out.push({
-        key: child.path || child.name,
+        key: child.key || child.path || child.name,
+        delay: child.delay,
+        span: child.span,
+        parentKey: frame.depth > 1 ? frame.parentPath : undefined,
         name: child.name,
         path: child.path || "",
         size: child.size || 0,
         ...rect,
         depth: frame.depth,
-        color: isAggregate
-          ? sunburstAggregateColor()
-          : sunburstSegmentColor(hue.mid, frame.depth, !child.isDir),
+        color: child.color!,
         kind: isAggregate ? "group" : "node",
         isNested,
         drill: canDrill ? child : undefined,
@@ -265,8 +253,6 @@ export function layoutTreemap(
         items: (child.children || []).filter((item) => (item.size || 0) > 0),
         parentSize: Math.max(child.size || 1, 1),
         rect: { x: rect.x + PAD, y: rect.y + HEADER, w: innerW, h: innerH },
-        h0: hue.h0,
-        h1: hue.h1,
         depth: frame.depth + 1,
         parentPath: child.path || child.name,
       });
@@ -282,4 +268,24 @@ export function hitTestTreemap(tiles: TreemapTile[], x: number, y: number): Tree
     if (x >= tile.x && x < tile.x + tile.w && y >= tile.y && y < tile.y + tile.h) return tile;
   }
   return null;
+}
+
+
+// 扫描重排时父子块的生长速度不同，将绘制范围限制在当前父框的标题下方。
+export function boundTiles<T extends TreemapTile>(tiles: T[]): T[] {
+  const visible = new Map<string, T>();
+  for (const tile of tiles) {
+    if (!tile.parentKey) {
+      visible.set(tile.key, tile);
+      continue;
+    }
+    const parent = visible.get(tile.parentKey);
+    if (!parent?.isNested) continue;
+    const x = Math.max(parent.x + PAD, tile.x);
+    const y = Math.max(parent.y + HEADER, tile.y);
+    const w = Math.min(parent.x + parent.w - PAD, tile.x + tile.w) - x;
+    const h = Math.min(parent.y + parent.h - PAD, tile.y + tile.h) - y;
+    if (w > 0 && h > 0) visible.set(tile.key, { ...tile, x, y, w, h });
+  }
+  return [...visible.values()];
 }
