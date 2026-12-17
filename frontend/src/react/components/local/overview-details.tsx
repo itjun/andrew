@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Popup } from "@/react/components/ui/popup";
 
@@ -34,7 +35,7 @@ export function OverviewDetails({ label, trigger, children, className = "", popu
       onClick={() => setIsOpen(value => !value)}>
       {trigger}
     </button>
-    <Popup open={isOpen} anchorRef={anchor} onClose={() => setIsOpen(false)} prefer="right" className={`local-summary-popup ${popupClassName}`}>
+    <Popup open={isOpen} anchorRef={anchor} onClose={() => setIsOpen(false)} prefer="right" gap={10} className={`local-summary-popup ${popupClassName}`}>
       <div ref={content} id={id} role="dialog" aria-label={label} tabIndex={-1}
         className="local-summary-details" onKeyDown={event => {
           if (event.key === "Tab") {
@@ -48,6 +49,10 @@ export function OverviewDetails({ label, trigger, children, className = "", popu
             }
           }
         }}>
+        <button type="button" className="overview-details-close" aria-label="关闭详情" onClick={() => {
+          setIsOpen(false);
+          anchor.current?.focus();
+        }}><X size={17} aria-hidden /></button>
         {children}
       </div>
     </Popup>

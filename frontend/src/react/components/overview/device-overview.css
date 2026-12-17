@@ -17,7 +17,6 @@
 .device-overview-agent-address { font-variant-numeric: tabular-nums; }
 .device-overview-actions { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .device-overview-status { display: flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: 12px; }
-.remote-summary-status { margin-top: 4px; }
 .device-overview-status-dot { width: 6px; height: 6px; flex-shrink: 0; border-radius: 50%; background: var(--meter-ok); }
 .device-overview-status[data-tone="warn"] .device-overview-status-dot { background: var(--meter-warn); }
 .device-overview-status[data-tone="danger"] .device-overview-status-dot { background: var(--meter-danger); }
@@ -57,21 +56,18 @@
   .device-overview-connections dl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 }
 
-/* 远程概览复用本机的留白、圆环、网络摘要和点击详情。 */
 .remote-summary { margin-top: 0; }
-.remote-summary-identity { flex-wrap: wrap; }
-.remote-summary-host { flex: 1 1 320px; }
-.remote-summary-host .device-overview-metadata { margin-top: 8px; }
-.remote-summary-resources { grid-template-columns: repeat(var(--resource-count, 3), minmax(0, 1fr)); }
-.remote-summary-reading { white-space: pre-line; line-height: 1.9; }
+.remote-summary-identity .local-summary-device:has([role="img"]):not(:hover, [aria-expanded="true"]) { background: transparent; }
+.remote-summary-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.remote-summary-controls { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.remote-summary-controls .device-overview-actions { margin-top: 0; }
+.remote-summary-identity .device-overview-metadata { flex-basis: 100%; margin: 0 0 0 74px; align-items: center; }
+.remote-summary-identity .device-overview-agent-address { display: inline-flex; align-items: center; font-family: var(--font-mono); }
 .remote-summary-resources [data-tone="unknown"] strong { color: var(--color-muted); }
-@container local-summary (max-width: 900px) {
-  .remote-summary-identity .device-overview-actions { margin-left: 64px; }
-  .remote-summary-host { flex-basis: 200px; }
+@container local-summary (max-width: 640px) {
+  .remote-summary-host { flex-basis: calc(100% - 74px); }
+  .remote-summary-controls { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-left: 74px; }
 }
-@container local-summary (max-width: 760px) {
-  .remote-summary-resources { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 24px; }
-}
-@container local-summary (max-width: 450px) {
-  .remote-summary-resources { grid-template-columns: 1fr; }
+@container local-summary (max-width: 540px) {
+  .remote-summary-controls, .remote-summary-identity .device-overview-metadata { margin-left: 0; }
 }

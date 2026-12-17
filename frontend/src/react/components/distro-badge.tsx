@@ -129,15 +129,15 @@ const DISTROS: DistroMeta[] = [
 
 const UBUNTU = DISTROS.find((d) => d.name === "Ubuntu")!;
 
-function matchDistro(osRelease?: string): DistroMeta {
-  if (!osRelease) return UBUNTU;
+function matchDistro(osRelease?: string): DistroMeta | undefined {
+  if (!osRelease) return undefined;
   const lower = osRelease.toLowerCase();
   for (const d of DISTROS) {
     for (const kw of d.keywords) {
       if (kw && lower.includes(kw)) return d;
     }
   }
-  return UBUNTU;
+  return undefined;
 }
 
 export function DistroBadge({
@@ -145,6 +145,7 @@ export function DistroBadge({
   size = 20,
   boxSize,
   title,
+  fallback,
   isTooltipEnabled = true,
 }: {
   osRelease?: string;
@@ -153,9 +154,13 @@ export function DistroBadge({
   /** 直接指定占位边长（紧凑列表用）；设置后忽略 size，SVG 铺满外框 */
   boxSize?: number;
   title?: string;
+  /** 未识别发行版时可指定占位图标，其他页面沿用原有默认值。 */
+  fallback?: import("react").ReactElement;
   isTooltipEnabled?: boolean;
 }) {
-  const meta = matchDistro(osRelease);
+  const distro = matchDistro(osRelease);
+  if (!distro && fallback) return fallback;
+  const meta = distro ?? UBUNTU;
   const side = boxSize ?? size;
   const label = title || meta.name;
 

@@ -74,8 +74,8 @@ export function TextViewTabs<T extends string>({ label, items, value, onChange }
   );
 }
 
-export function TextCopy({ text, label, isDisabled = false, isContent = false }: {
-  text: string; label: string; isDisabled?: boolean; isContent?: boolean;
+export function TextCopy({ text, label, children, isDisabled = false, isContent = false }: {
+  text: string; label: string; children?: ReactNode; isDisabled?: boolean; isContent?: boolean;
 }) {
   const [feedback, setFeedback] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -109,6 +109,7 @@ export function TextCopy({ text, label, isDisabled = false, isContent = false }:
     <span className={isContent ? "text-copy text-copy--content" : "text-copy"}>
       <button type="button" aria-label={label} title={label} disabled={isDisabled || !text || isBusy}
         aria-busy={isBusy} onClick={() => void copy()}>
+        {children}
         {feedback === "已复制" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
       </button>
       <span className="text-copy-feedback" role="status">{feedback}</span>

@@ -34,18 +34,38 @@ test("本机概览的圆环摘要和点击卡片保留磁盘、网络与资源�
     privateIPs: ["192.0.2.5"], defaultGateway: "192.0.2.1", primaryIface: "en0",
     interfaces: [{ name: "en0", kind: "wifi", state: "up", ipv4: "192.0.2.5/24", mac: "02:00:00:00:00:05", rxBytes: 4 * gib, txBytes: 2 * gib }],
   });
+  client.setQueryData(["local-apps"], {
+    sampledAt: 1,
+    apps: [{ key: "a", name: "demo", procs: [
+      { pid: 42, cpu: 12.5, rss: gib, cmd: "/usr/bin/demo --serve" },
+      { pid: 43, cpu: 31, rss: gib, exe: "/Applications/Code Helper.app/Contents/MacOS/Code Helper", cmd: "/Applications/Code Helper.app/Contents/MacOS/Code Helper --type=renderer" },
+    ] }],
+    warnings: [],
+  });
   try {
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(PageRefreshProvider, null, createElement(LocalOverviewPage))));
     const text = html.replace(/<[^>]+>/g, "");
     expect(html).toContain('aria-label="CPU 详情"');
+    expect(html.match(/class="overview-metric-label"/g)).toHaveLength(4);
+    expect(html).toContain('aria-label="关闭详情"');
+    expect(html).toContain('aria-label="复制 192.0.2.1"');
+    expect(html).not.toContain('aria-label="复制 192.0.2.5/24"');
     expect(html).toContain('aria-haspopup="dialog"');
     expect(text).toContain("APPLE SSD AP0512Z");
     expect(html).toContain('aria-label="复制硬盘信息（disk0）"');
-    for (const value of ["核心", "性能核", "38.0%", "能效核", "22.0%", "1 / 5 / 15 分钟", "2.10", "1.90", "可用", "92.9%", "本机磁盘", "挂载点", "/dev/disk3", "默认网关", "192.0.2.1", "出口网卡", "MAC", "02:00:00:00:00:05", "接收", "发送"]) {
+    expect(html).toContain('aria-label="复制 192.0.2.5"');
+    expect(html).toContain('aria-label="复制 203.0.113.8"');
+    for (const value of ["核心", "性能核", "38.0%", "能效核", "22.0%", "1 分钟负载2.16", "5 分钟负载2.10", "15 分钟负载1.90", "可用", "92.9%", "本机磁盘", "挂载点", "/dev/disk3", "默认网关", "192.0.2.1", "出口网卡", "MAC", "02:00:00:00:00:05", "接收", "发送"]) {
       expect(text).toContain(value);
     }
     expect(text).not.toContain("·");
-    expect(html).toContain('203.0.113.8<span title="中国 天津 天津  联通">天津 联通</span>');
+    expect(html).toContain('203.0.113.8');
+    expect(html).toContain('<span title="中国 天津 天津  联通">天津 联通</span>');
+    expect(html).toContain('aria-label="进程"');
+    expect(html).toContain(">demo<");
+    expect(html).toContain(">Code Helper<");
+    expect(html.indexOf(">demo<")).toBeLessThan(html.indexOf(">Code Helper<"));
+    expect(text).toContain("全部进程");
   } finally {
     client.clear();
   }

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ResourceRing } from "@/react/components/ui/resource-ring";
+import { OverviewRing, metricIcons } from "./overview-ring";
 import { usageTone, type UsageBands, type UsageTone } from "@/react/lib/usage-tone";
-import { OverviewDetails as DetailPopup } from "@/react/components/local/overview-details";
+import { DetailFact, OverviewDetails as DetailPopup } from "@/react/components/local/overview-details";
 import "@/react/components/local/overview-page.css";
 import "./device-overview.css";
 
@@ -11,7 +11,7 @@ export type OverviewMetric = {
   text: string;
   detail?: string;
   secondary?: string;
-  tooltip?: string;
+  facts?: [string, string][];
   percent?: number;
   isUnavailable?: boolean;
 };
@@ -21,7 +21,7 @@ const STATUS_TIE = ["disk", "memory", "cpu", "load"] as const;
 
 export type OverviewStatusTone = UsageTone | "unknown";
 
-/** 主机名下那一句。占比与圆环相同，走 usageTone（可注入该主机 bands）。 */
+/** 主机名旁的状态。占比与圆环相同，走 usageTone（可注入该主机 bands）。 */
 export function overviewStatusSentence(metrics: OverviewMetric[], options: {
   isLoading?: boolean;
   isUnavailable?: boolean;
@@ -65,6 +65,7 @@ export function OverviewResources({ metrics, isUnavailable = false, isLoading = 
     <section className="device-overview-resources" aria-label="资源状态" aria-busy={isLoading}>
       <div className="local-summary-resources remote-summary-resources" style={{ "--resource-count": ordered.length } as CSSProperties}>
         {ordered.map((metric) => {
+          const Icon = metricIcons[metric.id];
           const isMetricUnavailable = isUnavailable || !!metric.isUnavailable;
           const metricTone = !isMetricUnavailable && Number.isFinite(metric.percent) && metric.percent! >= 0
             ? usageTone(metric.percent!, bands)
@@ -72,20 +73,21 @@ export function OverviewResources({ metrics, isUnavailable = false, isLoading = 
           return (
             <article className="local-summary-resource" key={metric.id} data-metric={metric.id} data-tone={metricTone}>
               <DetailPopup label={`${metric.label}详情`} trigger={
-                <ResourceRing
+                <OverviewRing
+                  metric={metric.id}
                   value={isMetricUnavailable ? undefined : metric.percent}
                   label={metric.label}
                   valueText={metric.text}
                   tone={metricTone === "unknown" ? undefined : metricTone}
-                >
-                  <strong>{metric.text}</strong><span>{metric.label}</span>
-                </ResourceRing>
+                />
               }>
-                <h2>{metric.label}</h2>
+                <h2><Icon size={19} aria-hidden />{metric.label}</h2>
                 {isMetricUnavailable ? <p className="device-overview-reading-error">{metric.text !== "—" ? "上次读数" : "暂无有效读数"}</p> : null}
-                <p className="remote-summary-reading">{metric.tooltip || "暂无明细数据"}</p>
+                {metric.facts?.length ? (
+                  <dl>{metric.facts.map(([label, value]) => <DetailFact key={label} label={label}>{value}</DetailFact>)}</dl>
+                ) : <p>暂无明细数据</p>}
               </DetailPopup>
-              <p>{metric.detail || "暂无数据"}</p>
+              <p data-tip={isMetricUnavailable ? undefined : metric.detail} data-tip-overflow="">{metric.detail || "暂无数据"}</p>
               {metric.secondary ? <p className="local-summary-secondary">{metric.secondary}</p> : null}
               {metric.isUnavailable && !isUnavailable ? <span className="device-overview-reading-error">采集异常</span> : null}
             </article>

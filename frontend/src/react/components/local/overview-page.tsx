@@ -2,16 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Cable, Cpu, HardDrive, Laptop, MemoryStick, Network, ShieldCheck, Thermometer, Wifi } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { api } from "@/api";
-import { ResourceRing } from "@/react/components/ui/resource-ring";
-import { Tag } from "@/react/components/ui/tag";
+import { OverviewRing } from "@/react/components/overview/overview-ring";
+import { OverviewInterface, OverviewNetwork } from "@/react/components/overview/overview-network";
 import { Notice, Page } from "@/react/components/page";
+import { OverviewIpList } from "@/react/components/overview/overview-ip";
+import { HostOverviewProcesses, localAppsOverviewProcesses } from "@/react/components/overview/host-overview-processes";
 import { TextCopy } from "@/react/components/text-reader";
-import { formatBytes, formatDurationLong, formatErr, formatMemCapacity } from "@/utils/format";
-import { formatIpLocation } from "@/utils/ip-location";
+import { useSession } from "@/react/state/session";
+import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
 import { buildDiskSummaryItems, diskParentOf, formatLocalDiskInfo, summarizeDiskItems } from "./disk-utils";
+import { overviewMemory, OverviewUptime } from "@/react/components/overview/overview-identity";
 import { DetailFact, OverviewDetails } from "./overview-details";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
 import "./overview-page.css";
+
 
 const IFACE_KIND_LABEL: Record<string, string> = {
   wifi: "Wi-Fi", ethernet: "有线", thunderbolt: "雷雳 / 网桥", vpn: "VPN", other: "其它",
@@ -31,6 +35,7 @@ function validTemp(value: number | null | undefined) {
 }
 
 export function LocalOverviewPage() {
+  const session = useSession();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isRefreshPending = useRef(false);
   const { overview: data, error } = useLocalMetrics();
@@ -38,6 +43,11 @@ export function LocalOverviewPage() {
     queryKey: ["local-net"],
     queryFn: () => api.localSysNetwork(),
     refetchInterval: 20000,
+  });
+  const processes = useQuery({
+    queryKey: ["local-apps"],
+    queryFn: () => api.localAppsScan(),
+    refetchInterval: 5000,
   });
   const diskItems = useMemo(() => buildDiskSummaryItems(data?.disks || []), [data?.disks]);
   const diskSummary = useMemo(() => summarizeDiskItems(diskItems), [diskItems]);
@@ -60,14 +70,25 @@ export function LocalOverviewPage() {
   const gpuTemp = validTemp(data?.gpuTempC);
   const temperature = validTemp(data?.tempC) ?? cpuTemp ?? gpuTemp;
   const isTemperatureKnown = temperature !== undefined;
-  const publicLocation = data?.publicIP ? formatIpLocation(data.publicIPLocation) : "";
+  const temperatureDetails = [];
+  if (cpuTemp !== undefined) temperatureDetails.push(`CPU ${formatTemp(cpuTemp)}`);
+  if (gpuTemp !== undefined) temperatureDetails.push(`GPU ${formatTemp(gpuTemp)}`);
+  const processPhase = processes.isPending ? "loading" : processes.isError ? "error" : "ready";
+  const processRows = useMemo(
+    () => localAppsOverviewProcesses(processes.data?.apps),
+    [processes.data],
+  );
 
   async function refreshAll() {
     if (isRefreshPending.current) return;
     isRefreshPending.current = true;
     setIsRefreshing(true);
     try {
-      await Promise.all([refreshLocalMetrics(), network.refetch({ throwOnError: true })]);
+      await Promise.all([
+        refreshLocalMetrics(),
+        network.refetch({ throwOnError: true }),
+        processes.refetch({ throwOnError: true }),
+      ]);
       return true;
     } finally {
       isRefreshPending.current = false;
@@ -80,7 +101,7 @@ export function LocalOverviewPage() {
       {error ? <Notice tone={data ? "warning" : "error"} text={`${data ? "采集更新失败，以下为最后已知读数：" : ""}${formatErr(error)}`} /> : null}
       {data ? <>
         <header className="local-summary-identity">
-          <OverviewDetails label="本机设备详情" className="local-summary-device" trigger={<Laptop size={40} strokeWidth={1.5} aria-hidden />}>
+          <OverviewDetails label="本机设备详情" className="local-summary-device" trigger={<Laptop size={36} strokeWidth={1.7} aria-hidden />}>
             <h2><Laptop size={20} aria-hidden />本机设备</h2>
             <p>{data.hostname || "本机"}</p>
             <dl>
@@ -89,20 +110,20 @@ export function LocalOverviewPage() {
               <DetailFact label="架构">{data.arch || "—"}</DetailFact>
               <DetailFact label="机型">{data.modelName || "—"}</DetailFact>
               <DetailFact label="CPU 核心">{coresText}</DetailFact>
-              <DetailFact label="内存">{formatMemCapacity(data.memTotal || 0)}</DetailFact>
+              <DetailFact label="内存">{overviewMemory(data.memTotal || 0)}</DetailFact>
               <DetailFact label="已运行">{formatDurationLong(data.uptime)}</DetailFact>
             </dl>
           </OverviewDetails>
           <div className="local-summary-host">
             <h2>{data.hostname || "本机"}</h2>
-            <p>{osText}<span>{data.cpuModel || "—"} / {data.cpuCount} 核</span></p>
+            <p><span>{osText}</span><span>{data.cpuModel || "—"}</span><span>{data.cpuCount} 核</span><span>{overviewMemory(data.memTotal)}</span></p>
           </div>
-          <p className="local-summary-uptime">已运行 {formatDurationLong(data.uptime < 60 ? data.uptime : Math.floor(data.uptime / 60) * 60).replace(/ 0秒$/, "")}</p>
+          <OverviewUptime seconds={data.uptime} />
         </header>
 
         <section className={`local-summary-resources${isTemperatureKnown ? " has-temperature" : ""}`} aria-label="资源状态">
           <article className="local-summary-resource">
-            <OverviewDetails label="CPU 详情" trigger={<ResourceRing value={data.cpuPercent} label="CPU" valueText={percentText(data.cpuPercent)}><strong>{percentText(data.cpuPercent)}</strong><span>CPU</span></ResourceRing>}>
+            <OverviewDetails label="CPU 详情" trigger={<OverviewRing metric="cpu" value={data.cpuPercent} label="CPU" valueText={percentText(data.cpuPercent)} />}>
               <h2><Cpu size={20} aria-hidden />CPU</h2>
               <p>{data.cpuModel || "—"}</p>
               <dl>
@@ -110,29 +131,36 @@ export function LocalOverviewPage() {
                 <DetailFact label="使用率">{percentText(data.cpuPercent)}</DetailFact>
                 {data.perfCores ? <DetailFact label="性能核">{percentText(data.perfCpuPercent)}</DetailFact> : null}
                 {data.effCores ? <DetailFact label="能效核">{percentText(data.effCpuPercent)}</DetailFact> : null}
-                <DetailFact label="负载（1 / 5 / 15 分钟）">{[data.load1, data.load5, data.load15].map(value => value?.toFixed(2) ?? "—").join(" / ")}</DetailFact>
+                <DetailFact label="1 分钟负载">{data.load1?.toFixed(2) ?? "—"}</DetailFact>
+                <DetailFact label="5 分钟负载">{data.load5?.toFixed(2) ?? "—"}</DetailFact>
+                <DetailFact label="15 分钟负载">{data.load15?.toFixed(2) ?? "—"}</DetailFact>
               </dl>
             </OverviewDetails>
-            <p>{data.cpuModel || "—"} / {data.cpuCount} 核</p>
+            <p data-tip={data.cpuModel} data-tip-overflow="">{data.cpuModel || "—"} / {data.cpuCount} 核</p>
             <p className="local-summary-secondary">负载 {data.load1?.toFixed(2) ?? "—"}</p>
           </article>
           <article className="local-summary-resource">
-            <OverviewDetails label="内存详情" trigger={<ResourceRing value={data.memPercent} label="内存" valueText={percentText(data.memPercent)}><strong>{percentText(data.memPercent)}</strong><span>内存</span></ResourceRing>}>
+            <OverviewDetails label="内存详情" trigger={<OverviewRing metric="memory" value={data.memPercent} label="内存" valueText={percentText(data.memPercent)} />}>
               <h2><MemoryStick size={20} aria-hidden />内存</h2>
               <dl>
-                <DetailFact label="总量">{formatMemCapacity(data.memTotal || 0)}</DetailFact>
+                <DetailFact label="总量">{overviewMemory(data.memTotal || 0)}</DetailFact>
                 <DetailFact label="已用">{formatBytes(data.memUsed || 0)}</DetailFact>
                 <DetailFact label="可用">{formatBytes(Math.max(0, (data.memTotal || 0) - (data.memUsed || 0)))}</DetailFact>
                 <DetailFact label="Swap">{swapText}</DetailFact>
                 {data.swapTotal ? <DetailFact label="Swap 使用率">{percentText(data.swapPercent)}</DetailFact> : null}
               </dl>
             </OverviewDetails>
-            <p>{formatBytes(data.memUsed || 0)} / {formatMemCapacity(data.memTotal || 0)}</p>
+            <p>{formatBytes(data.memUsed || 0)} / {overviewMemory(data.memTotal || 0)}</p>
             <p className="local-summary-secondary">Swap {data.swapTotal ? formatBytes(data.swapUsed || 0) : "未启用"}</p>
           </article>
           <article className="local-summary-resource">
-            <OverviewDetails label="磁盘详情" trigger={<ResourceRing value={diskSummary?.percent} label="磁盘" valueText={percentText(diskSummary?.percent)}><strong>{percentText(diskSummary?.percent)}</strong><span>磁盘</span></ResourceRing>}>
+            <OverviewDetails label="磁盘详情" trigger={<OverviewRing metric="disk" value={diskSummary?.percent} label="磁盘" valueText={percentText(diskSummary?.percent)} />}>
               <h2><HardDrive size={20} aria-hidden />{diskItems.length > 1 ? "磁盘" : "本机磁盘"}</h2>
+              {diskSummary ? <dl>
+                <DetailFact label="范围">{diskLabel}</DetailFact>
+                <DetailFact label="已用 / 总量">{formatBytes(diskSummary.used)} / {formatBytes(diskSummary.total)}</DetailFact>
+                <DetailFact label="使用率">{percentText(diskSummary.percent)}</DetailFact>
+              </dl> : null}
               {!diskItems.length ? <p>暂无磁盘数据</p> : diskItems.map(item => {
                 const physical = disks.find(disk => (disk.filesystem || disk.device || disk.mount) === item.key);
                 const partitions = physical?.kind === "disk" ? mounts.filter(disk => diskParentOf(disk) === diskParentOf(physical)) : physical ? [physical] : [];
@@ -151,10 +179,10 @@ export function LocalOverviewPage() {
                 </section>;
               })}
             </OverviewDetails>
-            {diskSummary ? <><p>{diskLabel}</p><p>{formatBytes(diskSummary.used)} / {formatBytes(diskSummary.total)}</p><p className="local-summary-secondary">可用 {formatBytes(diskSummary.avail)}</p></> : <p className="local-summary-secondary">暂无磁盘数据</p>}
+            {diskSummary ? <><p title={diskLabel}>{formatBytes(diskSummary.used)} / {formatBytes(diskSummary.total)}</p><p className="local-summary-secondary">可用 {formatBytes(diskSummary.avail)}</p></> : <p className="local-summary-secondary">暂无磁盘数据</p>}
           </article>
           {isTemperatureKnown ? <article className="local-summary-resource">
-            <OverviewDetails label="温度详情" trigger={<ResourceRing value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)}><strong>{formatTemp(temperature)}</strong><span>温度</span></ResourceRing>}>
+            <OverviewDetails label="温度详情" trigger={<OverviewRing metric="temperature" value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)} />}>
               <h2><Thermometer size={20} aria-hidden />温度</h2>
               <dl>
                 {validTemp(data.tempC) !== undefined ? <DetailFact label="综合温度">{formatTemp(data.tempC)}</DetailFact> : null}
@@ -163,49 +191,52 @@ export function LocalOverviewPage() {
                 <DetailFact label="圆环刻度">0–120 °C</DetailFact>
               </dl>
             </OverviewDetails>
-            <p>{validTemp(data.tempC) !== undefined ? "综合温度" : cpuTemp !== undefined ? "CPU 温度" : "GPU 温度"}</p>
-            {cpuTemp !== undefined || gpuTemp !== undefined ? <p className="local-summary-secondary">{[cpuTemp !== undefined ? `CPU ${formatTemp(cpuTemp)}` : "", gpuTemp !== undefined ? `GPU ${formatTemp(gpuTemp)}` : ""].filter(Boolean).join(" / ")}</p> : null}
+            <p>{temperatureDetails[0] || "综合温度"}</p>
+            {temperatureDetails[1] ? <p className="local-summary-secondary">{temperatureDetails[1]}</p> : null}
           </article> : null}
         </section>
       </> : !error ? <p className="text-sm text-muted">加载中…</p> : null}
 
-      <section className="local-summary-network" aria-label="网络摘要">
-        <h2><OverviewDetails label="网络详情" className="local-summary-network-title" trigger={<><Network size={20} aria-hidden /><span>网络</span></>}>
-          <h2><Network size={20} aria-hidden />网络</h2>
+      <OverviewNetwork publicIP={data?.publicIP} location={data?.publicIPLocation}
+        notice={network.error ? <Notice tone="warning" text={`网络信息更新失败${network.data ? "，以下为最后已知读数" : ""}：${formatErr(network.error)}`} /> : null}
+        details={<>
           <dl>
-            <DetailFact label="内网 IP">{network.data?.privateIPs?.join(", ") || data?.ipAddress || "—"}</DetailFact>
-            <DetailFact label="公网 IP">{data?.publicIP || "—"}</DetailFact>
+            <DetailFact label="内网 IP"><OverviewIpList values={network.data?.privateIPs?.length ? network.data.privateIPs : data?.ipAddress} /></DetailFact>
+            <DetailFact label="公网 IP"><OverviewIpList values={data?.publicIP} /></DetailFact>
             <DetailFact label="公网归属地">{data?.publicIPLocation || "—"}</DetailFact>
-            <DetailFact label="默认网关">{network.data?.defaultGateway || "—"}</DetailFact>
+            <DetailFact label="默认网关"><OverviewIpList values={network.data?.defaultGateway} /></DetailFact>
             <DetailFact label="出口网卡">{network.data?.primaryIface || "—"}</DetailFact>
             <DetailFact label="网卡">{network.data ? `${allIfaces.filter(iface => iface.state === "up").length} 已连接 / ${allIfaces.length} 个` : "—"}</DetailFact>
           </dl>
-          {allIfaces.map(iface => <dl key={iface.name} className="local-summary-disk-details"><DetailFact label={iface.name}>{iface.ipv4 || "—"} / {iface.state === "up" ? "已连接" : iface.state === "down" ? "未连接" : "状态未知"}</DetailFact></dl>)}
-        </OverviewDetails></h2>
-        {network.error ? <Notice tone="warning" text={`网络信息更新失败${network.data ? "，以下为最后已知读数" : ""}：${formatErr(network.error)}`} /> : null}
-        {shownIfaces.length ? <div className="local-summary-interfaces">
-          {shownIfaces.map(iface => {
-            const Icon = iface.kind === "vpn" ? ShieldCheck : iface.kind === "wifi" ? Wifi : iface.kind === "ethernet" ? Cable : Network;
-            const state = iface.state === "up" ? "已连接" : iface.state === "down" ? "未连接" : "状态未知";
-            return <div key={iface.name} className="local-summary-interface">
-              <OverviewDetails label={`${iface.name} 网卡详情`} className="local-summary-network-icon" trigger={<Icon size={28} strokeWidth={1.5} aria-hidden />}>
-                <h2><Icon size={20} aria-hidden />{iface.display || iface.name}</h2>
-                <dl>
-                  <DetailFact label="接口">{iface.name}</DetailFact>
-                  <DetailFact label="类型">{IFACE_KIND_LABEL[iface.kind] || iface.kind || "—"}</DetailFact>
-                  <DetailFact label="状态">{state}</DetailFact>
-                  <DetailFact label="IPv4">{iface.ipv4 || "—"}</DetailFact>
-                  <DetailFact label="MAC">{iface.mac || "—"}</DetailFact>
-                  <DetailFact label="接收（累计）">{formatBytes(iface.rxBytes)}</DetailFact>
-                  <DetailFact label="发送（累计）">{formatBytes(iface.txBytes)}</DetailFact>
-                </dl>
-              </OverviewDetails>
-              <div className="local-summary-interface-copy"><div><strong>{IFACE_KIND_LABEL[iface.kind] || iface.kind || "网卡"}</strong><span>{iface.name}</span><Tag tone={iface.state === "up" ? "ok" : "neutral"}>{state}</Tag></div><p>{iface.ipv4 || "—"}{iface.name === network.data?.primaryIface ? "（出口）" : ""}</p></div>
-            </div>;
-          })}
-        </div> : <p className="text-sm text-muted">{network.isLoading ? "加载中…" : "暂无网卡数据"}</p>}
-        <p className="local-summary-public-ip"><span>公网 IP</span>{data?.publicIP || "—"}{publicLocation ? <span title={data?.publicIPLocation}>{publicLocation}</span> : null}</p>
-      </section>
+          {allIfaces.map(iface => <dl key={iface.name} className="local-summary-disk-details">
+            <DetailFact label={iface.name}><OverviewIpList values={iface.ipv4} /></DetailFact>
+            <DetailFact label="状态">{iface.state === "up" ? "已连接" : iface.state === "down" ? "未连接" : "状态未知"}</DetailFact>
+          </dl>)}
+        </>}>
+        {shownIfaces.length ? shownIfaces.map(iface => {
+          const Icon = iface.kind === "vpn" ? ShieldCheck : iface.kind === "wifi" ? Wifi : iface.kind === "ethernet" ? Cable : Network;
+          const state = iface.state === "up" ? "已连接" : iface.state === "down" ? "未连接" : "状态未知";
+          return (
+            <OverviewInterface key={iface.name} icon={Icon} label={IFACE_KIND_LABEL[iface.kind] || iface.kind || "网卡"}
+              name={iface.name} addresses={iface.ipv4} state={network.error ? "上次读数" : state}
+              extra={iface.name === network.data?.primaryIface ? <span>出口</span> : null}>
+              <DetailFact label="接口">{iface.display || iface.name}</DetailFact>
+              <DetailFact label="类型">{IFACE_KIND_LABEL[iface.kind] || iface.kind || "—"}</DetailFact>
+              <DetailFact label="状态">{state}</DetailFact>
+              <DetailFact label="IPv4"><OverviewIpList values={iface.ipv4} /></DetailFact>
+              <DetailFact label="MAC">{iface.mac || "—"}</DetailFact>
+              <DetailFact label="接收（累计）">{formatBytes(iface.rxBytes)}</DetailFact>
+              <DetailFact label="发送（累计）">{formatBytes(iface.txBytes)}</DetailFact>
+            </OverviewInterface>
+          );
+        }) : <p className="text-sm text-muted">{network.isLoading ? "加载中…" : data?.ipAddress ? <OverviewIpList values={data.ipAddress} /> : "暂无网卡数据"}</p>}
+      </OverviewNetwork>
+
+      <HostOverviewProcesses
+        phase={processPhase}
+        rows={processRows}
+        onOpenAll={() => session.setLocalSection("procs")}
+      />
     </div>
   </Page>;
 }

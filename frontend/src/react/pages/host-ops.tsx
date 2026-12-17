@@ -1,9 +1,10 @@
 import { collectionState } from "@/utils/collectionState";
 import { HostWorkbenchHeader } from "@/react/components/workbench/host-header";
+import { OverviewIp } from "@/react/components/overview/overview-ip";
 import { HostOverviewNetwork } from "@/react/components/overview/host-overview-network";
 import { HostWorkbenchSummary, hostOverviewMetrics } from "@/react/components/workbench/host-summary";
 import { OverviewStatus, overviewStatusSentence } from "@/react/components/overview/device-overview";
-import { HostOverviewProcesses, topOverviewProcesses } from "@/react/components/overview/host-overview-processes";
+import { HostOverviewProcesses } from "@/react/components/overview/host-overview-processes";
 import { useSession } from "@/react/state/session";
 import { HostConnectionFailure } from "@/react/components/host-connection-failure";
 import { hostConnectionError } from "@/react/lib/host-connection-error";
@@ -430,7 +431,7 @@ function OverviewPage({ host }: { host: string }) {
         <HostWorkbenchHeader host={host}
           status={<OverviewStatus text={status.text} tone={status.tone} />}
           metadata={<>
-            <span className="device-overview-agent-address">{sshUser}@{sshAddr}:{sshPort}</span>
+            <span className="device-overview-agent-address">{sshUser}@<OverviewIp value={sshAddr} suffix={`:${sshPort}`} /></span>
             <Tag tone={agentTagTone}>{agentText}</Tag>
             {overview.dataUpdatedAt > 0 ? <span>{collection.unavailable ? "上次采样" : "采样于"} {new Date(overview.dataUpdatedAt).toLocaleString("zh-CN", { hour12: false })}</span> : null}
           </>}
@@ -451,7 +452,7 @@ function OverviewPage({ host }: { host: string }) {
         {collection.unavailable ? null : (
           <HostOverviewProcesses
             phase={processPhase}
-            rows={topOverviewProcesses(processes.data || [])}
+            rows={processes.data || []}
             onOpenAll={() => session.setTool("processes")}
           />
         )}

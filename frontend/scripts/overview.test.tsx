@@ -1,12 +1,15 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { monitor } from "../src/api";
 import { OverviewResources, OverviewStatus, overviewStatusSentence, type OverviewMetric } from "../src/react/components/overview/device-overview";
-import { HostOverviewProcesses, processProgramName, topOverviewProcesses } from "../src/react/components/overview/host-overview-processes";
+import { HostOverviewProcesses, localAppsOverviewProcesses, processProgramName } from "../src/react/components/overview/host-overview-processes";
 import { ResourceRing } from "../src/react/components/ui/resource-ring";
 import { overviewTrendSeries } from "../src/react/components/overview/overview-trend-model";
 import { HostWorkbenchSummary, hostOverviewMetrics } from "../src/react/components/workbench/host-summary";
+import { HostWorkbenchHeader } from "../src/react/components/workbench/host-header";
+import { OverviewIp, OverviewIpList } from "../src/react/components/overview/overview-ip";
 import { HostOverviewNetwork } from "../src/react/components/overview/host-overview-network";
 
 // 静态渲染验证点击卡片中的数据契约；真实开关与定位另做浏览器验收。
@@ -30,6 +33,31 @@ function displayedValues(html: string): string[] {
     .map((match) => visibleText(match[1]));
 }
 
+test.each([
+  ["Ubuntu 24.04.4 LTS", "Ubuntu"],
+  ["Debian GNU/Linux 12", "Debian"],
+  ["Unknown OS", ""],
+  ["", ""],
+])("远程概览的设备详情入口按系统显示图标：%s", (osRelease, distro) => {
+  const client = new QueryClient();
+  try {
+    if (osRelease) client.setQueryData(["overview", "test-host"], { osRelease, cpuCount: 8, memTotal: 16 * 1024 ** 3, uptime: 120 });
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}><HostWorkbenchHeader host="test-host" /></QueryClientProvider>
+    );
+    const trigger = html.match(/<button[^>]*aria-label="主机设备详情"[\s\S]*?<\/button>/)?.[0] || "";
+    expect(trigger).toContain('aria-haspopup="dialog"');
+    if (distro) {
+      expect(trigger).toContain(`role="img" aria-label="${distro}"`);
+    } else {
+      expect(trigger).not.toContain('role="img"');
+      expect(trigger).toContain("lucide-server");
+    }
+  } finally {
+    client.clear();
+  }
+});
+
 describe("概览资源展示", () => {
   test("四项读数固定并排，以连续圆环显示资源状态", () => {
     const html = renderToStaticMarkup(createElement(OverviewResources, { metrics: metrics() }));
@@ -38,8 +66,13 @@ describe("概览资源展示", () => {
     expect(visibleText(html)).not.toContain("资源状态");
     expect(displayedValues(html)).toEqual(["2.16", "28.3%", "42.1%", "38.2%"]);
     expect((html.match(/role="meter"/g) || []).length).toBe(4);
-    expect(html).not.toContain("<rect");
-    expect((html.match(/<circle /g) || []).length).toBe(8);
+    const rings = html.match(/<svg viewBox="0 0 128 128"[\s\S]*?<\/svg>/g) || [];
+    expect(rings).toHaveLength(4);
+    for (const ring of rings) {
+      expect(ring).not.toContain("<rect");
+      expect(ring.match(/<circle /g)).toHaveLength(2);
+    }
+    expect(html.match(/class="overview-metric-label"/g)).toHaveLength(4);
     expect(visibleText(html)).not.toContain("运行正常");
     expect(overviewStatusSentence(metrics())).toEqual({ text: "运行正常", tone: "ok" });
   });
@@ -57,7 +90,7 @@ describe("概览资源展示", () => {
   });
 
   test("采集失败保留缓存读数与位置，同时撤下有效数值仪表", () => {
-    const cached = metrics(90, 42.1).map(metric => ({ ...metric, tooltip: `${metric.label}原有明细` }));
+    const cached = metrics(90, 42.1).map(metric => ({ ...metric, facts: [[metric.label, "原有明细"]] as [string, string][] }));
     const html = renderToStaticMarkup(createElement(OverviewResources, {
       metrics: cached,
       isUnavailable: true,
@@ -113,7 +146,8 @@ test("远程磁盘汇总较低时，危险分区仍告警并标明挂载点", ()
   expect(html).toContain('aria-label="CPU详情"');
   expect(html).toContain('aria-haspopup="dialog"');
   for (const value of ["型号：Test CPU", "核心数：4 核", "5 分钟：0.30", "15 分钟：0.20", "系统容量：8 GB", "Swap：未启用", "挂载点：/", "设备：/dev/vda1", "可用：2 GB"]) {
-    expect(html).toContain(value);
+    const [label, reading] = value.split("：");
+    expect(html).toContain(`<dt>${label}</dt><dd>${reading}</dd>`);
   }
   const highLoad = renderToStaticMarkup(createElement(HostWorkbenchSummary, {
     data: { ...data, load1: 4 }, disks: [], isUnavailable: false, isDiskUnavailable: false,
@@ -121,6 +155,17 @@ test("远程磁盘汇总较低时，危险分区仍告警并标明挂载点", ()
   expect(overviewStatusSentence(hostOverviewMetrics({ ...data, load1: 4 }, [], false)).text).toBe("负载很高");
   expect(displayedValues(highLoad)).toEqual(["4.00", "20.0%", "30.0%", "—"]);
   expect(visibleText(highLoad)).toContain("1 分钟 / 4 核");
+});
+
+test("概览地址逐个复制，保留显示后缀，缺失时不显示复制按钮", () => {
+  const html = renderToStaticMarkup(<OverviewIpList values="192.0.2.10/24, 192.0.2.21（出口）" />);
+  expect(html.match(/aria-label="复制 [^"]+"/g)).toEqual(['aria-label="复制 192.0.2.10"', 'aria-label="复制 192.0.2.21"']);
+  expect(visibleText(html)).toContain("192.0.2.10/24");
+  expect(visibleText(html)).toContain("192.0.2.21（出口）");
+  const ssh = renderToStaticMarkup(<OverviewIp value="192.0.2.10" suffix=":22" />);
+  expect(ssh).toContain('aria-label="复制 192.0.2.10"');
+  expect(visibleText(ssh)).toContain("192.0.2.10:22");
+  expect(renderToStaticMarkup(<OverviewIp value="—" />)).not.toContain("<button");
 });
 
 test("远程网络摘要优先展示物理网卡，详情保留全部网卡，失败时不暗示实时连接", () => {
@@ -137,7 +182,10 @@ test("远程网络摘要优先展示物理网卡，详情保留全部网卡，�
     network, privateIP: network.privateIPs.join(", "), publicIP: network.egressPublicIP, isUnavailable, isLoading: false,
   }));
   const html = render(false);
-  expect(html).toContain('203.0.113.10<span title="中国 浙江 杭州  电信">杭州 电信</span>');
+  expect(html).toContain("203.0.113.10");
+  expect(html).toContain('<span title="中国 浙江 杭州  电信">杭州 电信</span>');
+  expect(html).toContain('aria-label="复制 203.0.113.10"');
+  expect(html).toContain('aria-label="复制 192.0.2.13"');
   expect(html.indexOf('aria-label="eth0 网卡详情"')).toBeLessThan(html.indexOf('aria-label="docker0 网卡详情"'));
   expect(visibleText(html)).toContain("veth0");
   for (const value of ["192.0.2.1", "203.0.113.10", "02:00:00:00:00:01", "接收（累计）", "发送（累计）"]) expect(visibleText(html)).toContain(value);
@@ -159,7 +207,7 @@ test("圆环的零、满格、超量与未知值不会误报占比", () => {
 });
 
 test("单项采集失败只撤下该项仪表，不把缓存当成健康读数", () => {
-  const items = metrics().map(metric => ({ ...metric, tooltip: `${metric.label}原有明细`, isUnavailable: metric.id === "disk" }));
+  const items = metrics().map(metric => ({ ...metric, facts: [[metric.label, "原有明细"]] as [string, string][], isUnavailable: metric.id === "disk" }));
   const html = renderToStaticMarkup(createElement(OverviewResources, { metrics: items }));
   expect((html.match(/role="meter"/g) || []).length).toBe(3);
   expect(visibleText(html)).not.toContain("部分采集异常");
@@ -183,12 +231,16 @@ test("状态句按圆环占比排序，失败和读不全时不说高低", () =>
   expect(mark).toContain("运行正常");
 });
 
-test("概览进程取 CPU 前五，失败和读取中不给入口", () => {
+test("概览进程保持采集顺序，只取前五，失败和读取中不给入口", () => {
   expect(processProgramName("/usr/bin/java -jar app.jar")).toBe("java");
   expect(processProgramName("nginx: master process")).toBe("nginx:");
   expect(processProgramName("[kworker/u32:0-flush-8:0]")).toBe("kworker");
   expect(processProgramName("  ")).toBe("");
-  const ranked = topOverviewProcesses([
+  expect(localAppsOverviewProcesses([
+    { procs: [{ pid: 1, cpu: 3, rss: 10, cmd: "one" }, { pid: 1, cpu: 9, rss: 1, cmd: "dup" }] },
+    { procs: [{ pid: 2, cpu: 5, rss: 20, args: ["/bin/two"] }] },
+  ]).map((row) => row.pid)).toEqual([1, 2]);
+  const rows = [
     { pid: 1, cpu: 10, rss: 1, cmd: "low" },
     { pid: 2, cpu: 40, rss: 1, cmd: "/usr/bin/a" },
     { pid: 3, cpu: 40, rss: 9, cmd: "/usr/bin/b" },
@@ -196,12 +248,15 @@ test("概览进程取 CPU 前五，失败和读取中不给入口", () => {
     { pid: 5, cpu: 30, rss: 1, cmd: "d" },
     { pid: 6, cpu: 20, rss: 1, cmd: "e" },
     { pid: 7, cpu: 1, rss: 1, cmd: "f" },
-  ]);
-  expect(ranked.map(row => row.pid)).toEqual([2, 3, 5, 6, 1]);
-  const ready = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "ready", rows: ranked, onOpenAll: () => {} }));
+  ];
+  const ready = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "ready", rows, onOpenAll: () => {} }));
   expect(ready).toContain(">a<");
   expect(ready).toContain('data-tip="/usr/bin/a"');
-  expect(visibleText(ready)).toContain("40.0");
+  expect(visibleText(ready)).toContain("40.0%");
+  expect(ready.indexOf(">low<")).toBeLessThan(ready.indexOf(">a<"));
+  expect(ready).not.toContain(">e<");
+  expect(ready).not.toContain("aria-sort");
+  expect(ready.match(/<thead[\s\S]*?<\/thead>/)?.[0]).not.toContain("<button");
   expect(visibleText(ready)).toContain("全部进程");
   expect(ready).not.toContain("结束进程");
   const body = ready.match(/<tbody>[\s\S]*<\/tbody>/)?.[0] || "";
@@ -209,7 +264,7 @@ test("概览进程取 CPU 前五，失败和读取中不给入口", () => {
   const empty = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "ready", rows: [], onOpenAll: () => {} }));
   expect(visibleText(empty)).toContain("没有进程");
   expect(visibleText(empty)).toContain("全部进程");
-  const failed = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "error", rows: ranked, onOpenAll: () => {} }));
+  const failed = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "error", rows, onOpenAll: () => {} }));
   expect(visibleText(failed)).toContain("进程暂时读不到");
   expect(visibleText(failed)).not.toContain("全部进程");
   const loading = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "loading", rows: [], onOpenAll: () => {} }));
