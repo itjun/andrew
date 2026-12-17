@@ -1,5 +1,5 @@
 /**
- * 应用商店组件品牌图标。
+ * 组件监测组件品牌图标。
  * 多数取自 Simple Icons（path + 品牌色实心剪影）；
  * Java 取自 Devicons 经典咖啡杯（Simple Icons 已下架 java，OpenJDK 图标像房子，易误认）。
  * 属彩色识别图标，见 docs/design/specification.md §6 / §9。

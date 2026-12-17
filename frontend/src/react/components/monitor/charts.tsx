@@ -114,7 +114,7 @@ export function binaryAxis(values: number[], minExp: number): { max: number; int
 
 export type LineSeries = {
   name: string;
-  data: number[];
+  data: (number | null)[];
   /** 占用类指标按 §4.7 三档分段着色（--meter-ok / warn / danger）。 */
   bands?: UsageBands;
   /** 陪衬曲线（如交换）：muted 细实线，不与分段色抢语义 */

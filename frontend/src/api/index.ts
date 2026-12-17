@@ -270,42 +270,16 @@ const apiImpl = {
   },
   collectPackages: (host: string) => arr(Monitor.CollectPackages(host)),
 
-  // ============ 应用商店（SSH 直装） ============
+  // ============ 组件监测（只读） ============
   listAppStoreItems: (host: string): Promise<main.AppStoreListResult> =>
     must(AppStore.ListItems(host)),
-  previewAppStoreInstall: (
-    host: string,
-    itemID: string,
-    methodID: string,
-    versionID = "",
-  ): Promise<main.AppStorePreview> =>
-    must(AppStore.PreviewInstall(host, itemID, methodID, versionID)),
-  previewAppStoreUninstall: (
-    host: string,
-    itemID: string,
-    methodID: string,
-    versionID = "",
-  ): Promise<main.AppStorePreview> =>
-    must(AppStore.PreviewUninstall(host, itemID, methodID, versionID)),
-  startAppStoreInstall: async (
-    host: string,
-    itemID: string,
-    methodID: string,
-    versionID = "",
-  ): Promise<void> => {
-    await AppStore.StartInstall(host, itemID, methodID, versionID);
-  },
-  startAppStoreUninstall: async (
-    host: string,
-    itemID: string,
-    methodID: string,
-    versionID = "",
-  ): Promise<void> => {
-    await AppStore.StartUninstall(host, itemID, methodID, versionID);
-  },
-  cancelAppStoreInstall: async (host: string): Promise<void> => {
-    await AppStore.CancelInstall(host);
-  },
+  componentSnapshot: (host: string): Promise<main.ComponentSnapshot> =>
+    must(AppStore.Snapshot(host)),
+  javaFrames: (host: string, key = "", seconds = 0) => arr(AppStore.JavaFrames(host, key, seconds)),
+  componentDetail: (host: string, target: main.ComponentTarget): Promise<main.ComponentDetail> =>
+    must(AppStore.Detail(host, target)),
+  componentLog: (host: string, target: main.ComponentTarget, lines: number): Promise<main.AppLogResult> =>
+    must(AppStore.ReadLog(host, target, lines)),
   collectPackageDepends: (host: string, pkgName: string) =>
     arr(Monitor.CollectPackageDepends(host, pkgName)),
   collectLargestFiles: (host: string, root: string, limit = 10) =>

@@ -22,6 +22,7 @@ import (
 	"andrew/internal/groups"
 	"andrew/internal/hosticon"
 	"andrew/internal/hostmeta"
+	"andrew/internal/javaproc"
 	"andrew/internal/macui"
 	"andrew/internal/monitor"
 	"andrew/internal/notifysubs"
@@ -50,6 +51,7 @@ const macInvisibleTitleBarHeight = 0
 type App struct {
 	resources               Resources
 	sshMgr                  *sshd.Manager
+	javaConfigs             javaproc.Cache
 	collector               *monitor.Collector
 	agentPool               *agentcli.Pool
 	installer               *agentinstall.Installer
@@ -75,8 +77,6 @@ type App struct {
 	zshSetups               map[string]*ZshSetupTask
 	agentOperationMu        sync.Mutex
 	agentOperations         map[string]bool
-	appstoreMu              sync.Mutex
-	appstoreJobs            map[string]*appstoreJob
 
 	app        *application.App
 	mainWindow *application.WebviewWindow

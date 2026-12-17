@@ -402,7 +402,7 @@ const SERVICE_COLORS = [
   "var(--meter-warn)", "var(--color-category-yellow)", "var(--color-category-pink)",
 ];
 
-function serviceNameColors(rows: { service: string }[]): Map<string, string> {
+export function serviceNameColors(rows: { service: string }[]): Map<string, string> {
   const names = [...new Set(rows.map((row) => row.service).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "en"),
   );
@@ -419,6 +419,7 @@ function AppsTable({
   latestByService,
   nameColors,
   subscribed,
+  migrated,
   onToggleSubscribe,
   onRowContextMenu,
   onShutdown,
@@ -427,6 +428,7 @@ function AppsTable({
   rows: InstRow[];
   latestByService: Map<string, string>;
   nameColors: Map<string, string>;
+  migrated: (service: string) => boolean;
   subscribed: (service: string) => boolean;
   onToggleSubscribe: (service: string, on: boolean) => void;
   onRowContextMenu: (row: InstRow, event: MouseEvent<HTMLTableRowElement>) => void;
@@ -583,7 +585,8 @@ function AppsTable({
                     {canSubscribeNotify(row.service) ? (
                       <Checkbox
                         aria-label="通知订阅"
-                        data-tip="写入通知订阅设置"
+                        data-tip={migrated(row.service) ? "已迁移到 Java 组件" : "写入通知订阅设置"}
+                        disabled={migrated(row.service)}
                         checked={subscribed(row.service)}
                         onChange={(checked) => onToggleSubscribe(row.service, checked)}
                       />
@@ -617,18 +620,22 @@ function AppsTable({
 
 type AppMenuTarget = { row: InstRow; x: number; y: number };
 
-function AppMenu({
+export function AppMenu({
   target,
+  name,
   onClose,
   onOpen,
   onOpenProcess,
   onOpenLogs,
+  extra,
 }: {
-  target: AppMenuTarget;
+  extra?: ReactNode;
+  target: { x: number; y: number };
+  name: string;
   onClose: () => void;
-  onOpen: (row: InstRow) => void;
-  onOpenProcess: (row: InstRow) => void;
-  onOpenLogs: (row: InstRow) => void;
+  onOpen?: () => void;
+  onOpenProcess?: () => void;
+  onOpenLogs?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -638,6 +645,13 @@ function AppMenu({
     const pos = clampContextMenuPos(target.x, target.y, el.offsetWidth, el.offsetHeight);
     el.style.left = `${pos.x}px`;
     el.style.top = `${pos.y}px`;
+    const previous = document.activeElement;
+    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && el.contains(document.activeElement)) {
+        previous.focus({ preventScroll: true });
+      }
+    };
   }, [target]);
 
   useEffect(() => {
@@ -660,21 +674,30 @@ function AppMenu({
     <div
       ref={ref}
       role="menu"
-      aria-label={`${target.row.service} 应用操作`}
+      aria-label={`${name} 应用操作`}
       className="motion-menu-panel fixed z-[60] min-w-[180px] rounded-panel border border-line bg-surface py-1 text-sm text-ink"
       data-open="true"
       style={{ left: target.x, top: target.y }}
+      onKeyDown={(event) => {
+        if (event.key === "Tab") onClose();
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        event.preventDefault();
+        const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        if (!items.length) return;
+        const index = items.indexOf(document.activeElement as HTMLButtonElement);
+        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      }}
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >
       <button
         type="button"
         role="menuitem"
-        disabled={!canOpenProcess(target.row)}
+        disabled={!onOpenProcess}
         className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
         onClick={() => {
           onClose();
-          onOpenProcess(target.row);
+          onOpenProcess?.();
         }}
       >
         进程信息
@@ -682,11 +705,11 @@ function AppMenu({
       <button
         type="button"
         role="menuitem"
-        disabled={!canOpenLogs(target.row)}
+        disabled={!onOpenLogs}
         className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
         onClick={() => {
           onClose();
-          onOpenLogs(target.row);
+          onOpenLogs?.();
         }}
       >
         应用日志
@@ -694,15 +717,16 @@ function AppMenu({
       <button
         type="button"
         role="menuitem"
-        disabled={!canOpenCharts(target.row)}
+        disabled={!onOpen}
         className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
         onClick={() => {
           onClose();
-          onOpen(target.row);
+          onOpen?.();
         }}
       >
         监控曲线
       </button>
+      {extra}
     </div>,
     document.body,
   );
@@ -733,16 +757,11 @@ export function AppsPage({ host }: { host: string }) {
   const [shutdownTarget, setShutdownTarget] = useState<InstRow | null>(null);
   const [shutdownBusy, setShutdownBusy] = useState(false);
 
-  const [chartsOpen, setChartsOpen] = useState(false);
   const [chartMenu, setChartMenu] = useState<AppMenuTarget | null>(null);
   const [logTarget, setLogTarget] = useState<{ host: string; row: InstRow } | null>(null);
   const [processCard, setProcessCard] = useState<AppProcessCard | null>(null);
   const [processBusy, setProcessBusy] = useState(false);
   const [selectedService, setSelectedService] = useState("");
-  const [jarPts, setJarPts] = useState<agentapi.JarRangePoint[]>([]);
-  const [hostPts, setHostPts] = useState<agentapi.RangePoint[]>([]);
-  const [events, setEvents] = useState<agentcli.WatchEventRow[]>([]);
-  const [detailBusy, setDetailBusy] = useState(false);
 
   const instances = useQuery({
     queryKey: ["apps", host],
@@ -806,116 +825,6 @@ export function AppsPage({ host }: { host: string }) {
     const st = (status.data || []).find((s) => s.service === selectedService);
     return st?.runtime === "bun";
   }, [tableRows, status.data, selectedService]);
-
-  const marks = useMemo(() => {
-    const xs = new Set(jarPts.map((p) => timeLabel(p.ts)));
-    const out: AppChartMark[] = [];
-    for (const e of events) {
-      if (!e.ts) continue;
-      const x = timeLabel(e.ts);
-      if (!xs.has(x)) continue;
-      out.push({ name: `${e.layer}/${e.kind}`, x, down: e.kind === "down" });
-    }
-    return out.slice(0, 20);
-  }, [jarPts, events]);
-
-  const jarX = useMemo(() => jarPts.map((p) => timeLabel(p.ts)), [jarPts]);
-  const hostX = useMemo(() => hostPts.map((p) => timeLabel(p.ts)), [hostPts]);
-
-  const chartTheme = useThemeSignature();
-  const heapOption = useMemo(() => {
-    if (!chartsOpen) return {};
-    return lineOption({
-      xData: jarX,
-      series: [
-        { name: "堆已用", data: jarPts.map((p) => p.heapUsed || 0) },
-        { name: "RSS", tone: "comparison", data: jarPts.map((p) => p.rss || 0) },
-      ],
-      unit: "bytes",
-      markLines: marks,
-    });
-  }, [chartsOpen, jarX, jarPts, marks, chartTheme]);
-
-  const rssOption = useMemo(() => {
-    if (!chartsOpen) return {};
-    return lineOption({
-      xData: jarX,
-      series: [{ name: "RSS", tone: "comparison", data: jarPts.map((p) => p.rss || 0) }],
-      unit: "bytes",
-      markLines: marks,
-    });
-  }, [chartsOpen, jarX, jarPts, marks, chartTheme]);
-
-  const gcOption = useMemo(() => {
-    if (!chartsOpen) return {};
-    return lineOption({
-      xData: jarX,
-      series: [
-        { name: "GC pause", tone: "gc", data: jarPts.map((p) => p.gcPauseMs || 0) },
-        { name: "进程 CPU%", data: jarPts.map((p) => p.cpuPercent || 0) },
-      ],
-      formatStr: "ms / %",
-      unit: "raw",
-    });
-  }, [chartsOpen, jarX, jarPts, chartTheme]);
-
-  const cpuOption = useMemo(() => {
-    if (!chartsOpen) return {};
-    return lineOption({
-      xData: jarX,
-      series: [{ name: "进程 CPU%", data: jarPts.map((p) => p.cpuPercent || 0) }],
-      formatStr: "%",
-      unit: "raw",
-    });
-  }, [chartsOpen, jarX, jarPts, chartTheme]);
-
-  const hostOption = useMemo(() => {
-    if (!chartsOpen) return {};
-    return lineOption({
-      xData: hostX,
-      series: [
-        { name: "主机 CPU%", data: hostPts.map((p) => p.cpuPercent || 0) },
-        {
-          name: "主机内存",
-          tone: "comparison",
-          data: hostPts.map((p) => p.memUsed || 0),
-          yAxisIndex: 1,
-        },
-      ],
-      formatStr: "%",
-      unit: "raw",
-      dualBytesOnRight: true,
-    });
-  }, [chartsOpen, hostX, hostPts, chartTheme]);
-
-  async function loadDetail(service: string) {
-    if (!service) return;
-    setDetailBusy(true);
-    const to = Math.floor(Date.now() / 1000);
-    const from = to - 3600;
-    try {
-      const [jr, hr, ev] = await Promise.all([
-        api.agentWatchRange(host, service, from, to),
-        api.agentRange(host, from, to, "raw"),
-        api.agentWatchEvents(host, service, from, to),
-      ]);
-      setJarPts(jr.points || []);
-      setHostPts(hr.points || []);
-      setEvents(ev || []);
-    } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setDetailBusy(false);
-    }
-  }
-
-  function openCharts(row: InstRow) {
-    if (!canOpenCharts(row)) return;
-    const service = row.service;
-    setSelectedService(service);
-    setChartsOpen(true);
-    void loadDetail(service);
-  }
 
   async function openProcess(row: InstRow) {
     if (!canOpenProcess(row) || processBusy) return;
@@ -1039,13 +948,9 @@ export function AppsPage({ host }: { host: string }) {
 
   useEffect(() => {
     setSelectedService("");
-    setChartsOpen(false);
     setChartMenu(null);
     setLogTarget(null);
     setProcessCard(null);
-    setJarPts([]);
-    setHostPts([]);
-    setEvents([]);
   }, [host]);
 
   return (
@@ -1078,6 +983,7 @@ export function AppsPage({ host }: { host: string }) {
             latestByService={latestByService}
             nameColors={nameColors}
             subscribed={isSubscribed}
+            migrated={(name) => settings.javaSubscriptions.some((r) => r.host === host && r.legacy === name)}
             onToggleSubscribe={toggleSubscribe}
             onRowContextMenu={(row, event) => {
               event.preventDefault();
@@ -1093,13 +999,10 @@ export function AppsPage({ host }: { host: string }) {
         <AppMenu
           target={chartMenu}
           onClose={() => setChartMenu(null)}
-          onOpen={openCharts}
-          onOpenProcess={(row) => {
-            void openProcess(row);
-          }}
-          onOpenLogs={(row) => {
-            if (canOpenLogs(row)) setLogTarget({ host, row });
-          }}
+          name={chartMenu.row.service}
+          onOpen={canOpenCharts(chartMenu.row) ? () => setSelectedService(chartMenu.row.service) : undefined}
+          onOpenProcess={canOpenProcess(chartMenu.row) ? () => void openProcess(chartMenu.row) : undefined}
+          onOpenLogs={canOpenLogs(chartMenu.row) ? () => setLogTarget({ host, row: chartMenu.row }) : undefined}
         />
       ) : null}
 
@@ -1205,61 +1108,9 @@ export function AppsPage({ host }: { host: string }) {
         </Dialog>
       ) : null}
 
-      <Dialog
-        open={chartsOpen}
-        onOpenChange={(v) => {
-          if (!v) setChartsOpen(false);
-        }}
-      >
-        <DialogContent className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col overflow-hidden px-6 py-5">
-          <DialogTitle className="shrink-0">
-            {selectedService ? `${selectedService} · 对照（近 1 小时）` : "曲线"}
-          </DialogTitle>
-          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
-            <div className="flex min-h-0 flex-[1.25] flex-col">
-              {isBun ? (
-                <ChartHost option={rssOption} className="h-full flex-1" />
-              ) : (
-                <ChartHost option={heapOption} className="h-full flex-1" />
-              )}
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col">
-              {isBun ? (
-                <ChartHost option={cpuOption} className="h-full flex-1" />
-              ) : (
-                <ChartHost option={gcOption} className="h-full flex-1" />
-              )}
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col">
-              <ChartHost option={hostOption} className="h-full flex-1" />
-            </div>
-            {events.length ? (
-              <div className="surface-float max-h-[22%] shrink-0 overflow-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-                    <tr className="h-table-head border-b border-line">
-                      <th className="px-3 font-semibold">序</th>
-                      <th className="px-3 font-semibold">层</th>
-                      <th className="px-3 font-semibold">类型</th>
-                      <th className="px-3 font-semibold">说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {events.map((e, i) => (
-                      <tr key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
-                        <td className="px-3 text-center">{i + 1}</td>
-                        <td className="px-3">{e.layer || "—"}</td>
-                        <td className="px-3">{e.kind || "—"}</td>
-                        <td className="px-3">{e.msg || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {selectedService && (
+        <AppChartsDialog host={host} selectedService={selectedService} isBun={isBun} onClose={() => setSelectedService("")} />
+      )}
 
       <Dialog open={cfgOpen} onOpenChange={(v) => !v && setCfgOpen(false)}>
         <DialogContent className="w-[min(720px,calc(100%-32px))]">
@@ -1318,5 +1169,166 @@ function Kv({ label, value }: { label: string; value: string }) {
       <span className="text-muted">{label}</span>
       <b className="break-all font-mono text-xs font-semibold">{value}</b>
     </div>
+  );
+}
+
+export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }: {
+  endAt?: number;
+  host: string;
+  selectedService: string;
+  isBun: boolean;
+  onClose: () => void;
+}) {
+  const query = useQuery({
+    queryKey: ["app-charts", host, selectedService, endAt],
+    queryFn: async () => {
+      const to = endAt ?? Math.floor(Date.now() / 1000);
+      const from = to - 3600;
+      const [jar, machine, events] = await Promise.all([
+        api.agentWatchRange(host, selectedService, from, to),
+        api.agentRange(host, from, to, "raw"),
+        api.agentWatchEvents(host, selectedService, from, to),
+      ]);
+      return { jar, machine, events };
+    },
+    retry: false,
+    gcTime: 0,
+  });
+  const jarPts = query.data?.jar.points ?? [];
+  const hostPts = query.data?.machine.points ?? [];
+  const events = query.data?.events ?? [];
+  const marks = useMemo(() => {
+    const xs = new Set(jarPts.map((p) => timeLabel(p.ts)));
+    const out: AppChartMark[] = [];
+    for (const e of events) {
+      if (!e.ts) continue;
+      const x = timeLabel(e.ts);
+      if (!xs.has(x)) continue;
+      out.push({ name: `${e.layer}/${e.kind}`, x, down: e.kind === "down" });
+    }
+    return out.slice(0, 20);
+  }, [jarPts, events]);
+
+  const jarX = useMemo(() => jarPts.map((p) => timeLabel(p.ts)), [jarPts]);
+  const hostX = useMemo(() => hostPts.map((p) => timeLabel(p.ts)), [hostPts]);
+
+  const chartTheme = useThemeSignature();
+  const heapOption = useMemo(() => {
+    return lineOption({
+      xData: jarX,
+      series: [
+        { name: "堆已用", data: jarPts.map((p) => p.heapUsed || 0) },
+        { name: "RSS", tone: "comparison", data: jarPts.map((p) => p.rss || 0) },
+      ],
+      unit: "bytes",
+      markLines: marks,
+    });
+  }, [jarX, jarPts, marks, chartTheme]);
+
+  const rssOption = useMemo(() => {
+    return lineOption({
+      xData: jarX,
+      series: [{ name: "RSS", tone: "comparison", data: jarPts.map((p) => p.rss || 0) }],
+      unit: "bytes",
+      markLines: marks,
+    });
+  }, [jarX, jarPts, marks, chartTheme]);
+
+  const gcOption = useMemo(() => {
+    return lineOption({
+      xData: jarX,
+      series: [
+        { name: "GC pause", tone: "gc", data: jarPts.map((p) => p.gcPauseMs || 0) },
+        { name: "进程 CPU%", data: jarPts.map((p) => p.cpuPercent || 0) },
+      ],
+      formatStr: "ms / %",
+      unit: "raw",
+    });
+  }, [jarX, jarPts, chartTheme]);
+
+  const cpuOption = useMemo(() => {
+    return lineOption({
+      xData: jarX,
+      series: [{ name: "进程 CPU%", data: jarPts.map((p) => p.cpuPercent || 0) }],
+      formatStr: "%",
+      unit: "raw",
+    });
+  }, [jarX, jarPts, chartTheme]);
+
+  const hostOption = useMemo(() => {
+    return lineOption({
+      xData: hostX,
+      series: [
+        { name: "主机 CPU%", data: hostPts.map((p) => p.cpuPercent || 0) },
+        {
+          name: "主机内存",
+          tone: "comparison",
+          data: hostPts.map((p) => p.memUsed || 0),
+          yAxisIndex: 1,
+        },
+      ],
+      formatStr: "%",
+      unit: "raw",
+      dualBytesOnRight: true,
+    });
+  }, [hostX, hostPts, chartTheme]);
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent aria-describedby={undefined} className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col overflow-hidden px-6 py-5">
+        <div className="flex shrink-0 items-center justify-between">
+          <DialogTitle>{selectedService} 对照（{endAt ? "迁移前 1 小时" : "近 1 小时"}）</DialogTitle>
+          <Button size="sm" variant="ghost" onClick={onClose}>关闭</Button>
+        </div>
+        {query.error && <Notice text={formatErr(query.error)} />}
+        {query.isLoading && <p role="status" className="py-6 text-sm text-muted">正在读取监控曲线…</p>}
+        {query.data && (
+          <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3">
+            {!jarPts.length && <p className="text-sm text-muted">近 1 小时暂无应用采样</p>}
+            <div className="flex min-h-0 flex-[1.25] flex-col">
+              {isBun ? (
+                <ChartHost option={rssOption} className="h-full flex-1" />
+              ) : (
+                <ChartHost option={heapOption} className="h-full flex-1" />
+              )}
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col">
+              {isBun ? (
+                <ChartHost option={cpuOption} className="h-full flex-1" />
+              ) : (
+                <ChartHost option={gcOption} className="h-full flex-1" />
+              )}
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col">
+              <ChartHost option={hostOption} className="h-full flex-1" />
+            </div>
+            {events.length ? (
+              <div className="surface-float max-h-[22%] shrink-0 overflow-auto">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+                    <tr className="h-table-head border-b border-line">
+                      <th className="px-3 font-semibold">序</th>
+                      <th className="px-3 font-semibold">层</th>
+                      <th className="px-3 font-semibold">类型</th>
+                      <th className="px-3 font-semibold">说明</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {events.map((e, i) => (
+                      <tr key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
+                        <td className="px-3 text-center">{i + 1}</td>
+                        <td className="px-3">{e.layer || "—"}</td>
+                        <td className="px-3">{e.kind || "—"}</td>
+                        <td className="px-3">{e.msg || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

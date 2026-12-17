@@ -13,6 +13,8 @@ export type {
     HostInfo,
     JarRangePoint,
     JavaAppInstance,
+    JavaFrame,
+    JavaProcess,
     RangePoint,
     RangeResponse,
     SummaryRange,

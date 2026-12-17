@@ -1,5 +1,6 @@
 import type { agentcli } from "@/api";
 import { api } from "@/api";
+import { pollJavaAlerts } from "./javaAlerts";
 import { settingsAccess } from "@/utils/settingsAccess";
 import {
   appendAndNotifyDesktop,
@@ -175,15 +176,12 @@ async function tick(): Promise<void> {
     const settings = settingsAccess();
     // 只打已订阅主机；空名单绝不 listHosts / 扫全集
     const hosts = settings.hostsWithAppNotifySubs();
-    if (hosts.length === 0) {
-      prevOk.clear();
-      return;
-    }
+    if (hosts.length === 0) prevOk.clear();
     const active = new Set(hosts);
     for (const h of [...prevOk.keys()]) {
       if (!active.has(h)) prevOk.delete(h);
     }
-    await Promise.all(hosts.map((h) => pollHost(h)));
+    await Promise.all([pollJavaAlerts(now), ...hosts.map((h) => pollHost(h))]);
   } finally {
     ticking = false;
   }

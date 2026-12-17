@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { api, type agentapi } from "@/api";
+import { api, type agentapi, type main } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
 import { Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
@@ -22,7 +22,7 @@ export function AppLogDialog({
   onClose,
 }: {
   host: string;
-  row: agentapi.JavaAppInstance;
+  row: agentapi.JavaAppInstance | main.ComponentInstance;
   onClose: () => void;
 }) {
   const [lines, setLines] = useState(500);
@@ -30,9 +30,13 @@ export function AppLogDialog({
   const [selectedLevel, setSelectedLevel] = useState<AppLogLevel | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const processStart = useRef("");
+  const isComponent = "component" in row;
   const query = useQuery({
-    queryKey: ["app-log", host, row.pid, row.jarPath, row.port, row.screen, lines],
+    queryKey: isComponent
+      ? ["component-log", host, row.pid, row.start, lines]
+      : ["app-log", host, row.pid, row.jarPath, row.port, row.screen, lines],
     queryFn: async () => {
+      if (isComponent) return api.componentLog(host, { pid: row.pid, start: row.start }, lines);
       const result = await api.readAppLog(host, {
         pid: row.pid,
         jarPath: row.jarPath,
@@ -61,11 +65,12 @@ export function AppLogDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col gap-3 overflow-hidden px-6 py-5">
         <div className="flex shrink-0 items-center justify-between gap-3">
-          <DialogTitle>{row.service} · 进程日志</DialogTitle>
+          <DialogTitle>{isComponent ? row.name : row.service} 进程日志</DialogTitle>
           <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
         </div>
         <DialogDescription className="m-0 shrink-0 text-sm text-muted">
-          {host} · PID {row.pid} · 端口 {row.port || "—"} · 会话 {row.screen || "—"}
+          {host}　PID {row.pid}　端口 {isComponent ? row.ports?.join("、") || "—" : row.port || "—"}
+          {isComponent ? "　" + row.launch : "　会话 " + (row.screen || "—")}
         </DialogDescription>
         <div className="flex shrink-0 flex-wrap items-center gap-3">
           <Select<number>

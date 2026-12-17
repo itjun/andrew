@@ -117,7 +117,6 @@ export interface AppStoreItemView {
     "category": string;
     "summary": string;
     "description"?: string;
-    "features"?: string[] | null;
     "license"?: string;
     "website"?: string;
 
@@ -135,7 +134,6 @@ export interface AppStoreItemView {
      * 优先展示的已装版本摘要
      */
     "installedVersion"?: string;
-    "methods": AppStoreMethodView[] | null;
 }
 
 /**
@@ -149,71 +147,6 @@ export interface AppStoreListResult {
     "unsupported"?: string;
     "categories": AppStoreCategory[] | null;
     "items": AppStoreItemView[] | null;
-}
-
-/**
- * AppStoreMethodView 对前端暴露的安装方式（含探测结果）。
- */
-export interface AppStoreMethodView {
-    "id": string;
-    "label": string;
-    "needsRoot": boolean;
-    "note"?: string;
-    "requires"?: string[] | null;
-    "channel"?: string;
-    "packages"?: string;
-    "installPath"?: string;
-    "targetVersion"?: string;
-
-    /**
-     * 主机探测到的已装版本摘要
-     */
-    "version"?: string;
-    "available": boolean;
-
-    /**
-     * installed | missing | unknown
-     */
-    "installed": string;
-    "canUninstall": boolean;
-    "versions"?: AppStoreVersionView[] | null;
-}
-
-/**
- * AppStorePreview 安装 / 卸载预览。
- */
-export interface AppStorePreview {
-    "host": string;
-    "itemId": string;
-    "itemName": string;
-    "methodId": string;
-    "methodLabel": string;
-    "versionId"?: string;
-    "versionLabel"?: string;
-
-    /**
-     * install | uninstall
-     */
-    "action": string;
-    "needsRoot": boolean;
-    "command": string;
-    "note"?: string;
-}
-
-/**
- * AppStoreVersionView 可选版本（含探测结果）。
- */
-export interface AppStoreVersionView {
-    "id": string;
-    "label": string;
-    "package"?: string;
-    "default"?: boolean;
-
-    /**
-     * installed | missing | unknown
-     */
-    "installed": string;
-    "version"?: string;
 }
 
 /**
@@ -300,6 +233,54 @@ export interface CertPairCheck {
      */
     "daysLeft": number;
     "selfSigned": boolean;
+}
+
+export interface ComponentDetail {
+    "command": string;
+    "executable": string;
+    "workDir": string;
+    "heap": string;
+    "io": string;
+    "logKind": string;
+    "source": string;
+}
+
+export interface ComponentInstance {
+    "javaKey"?: string;
+    "bootId"?: string;
+    "component": string;
+    "project": string;
+    "name": string;
+    "status": string;
+    "pid": number;
+    "start": string;
+    "startedAt": number;
+    "elapsed": number;
+    "user": string;
+    "cpu": number;
+    "rss": number;
+    "ports": string[] | null;
+    "launch": string;
+    "entry": string;
+    "workDir": string;
+    "containerId": string;
+    "image": string;
+}
+
+export interface ComponentSnapshot {
+    "instances": ComponentInstance[] | null;
+    "dockerState": string;
+    "goError": string;
+    "javaError"?: string;
+    "warnings": string[] | null;
+}
+
+/**
+ * 只接受进程身份；日志路径、容器 ID 和 systemd 单元均从主机重新解析。
+ */
+export interface ComponentTarget {
+    "pid": number;
+    "start": string;
 }
 
 /**

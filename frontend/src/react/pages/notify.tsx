@@ -171,7 +171,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
   const [focus, setFocus] = useState(() => subscriptionFocus(source));
   const [bandsHost, setBandsHost] = useState<string | undefined>();
   const tableRef = useRef<HTMLDivElement>(null);
-  const lastBandsHostRef = useRef<string | undefined>();
+  const lastBandsHostRef = useRef<string | undefined>(undefined);
   const groupFilter = focus ? "all" : view.groupFilter;
   function setGroupFilter(groupFilter: string) {
     setFocus(undefined);
@@ -351,7 +351,9 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       ))}
                     </>
                   ) : (
-                    WATCH_SERVICE_ORDER.map((svc) => (
+                    <>
+                    <th className={cn("relative px-3 font-semibold", TH_STICKY_LINE)}>Java 组件</th>
+                    {WATCH_SERVICE_ORDER.map((svc) => (
                       <th
                         key={svc}
                         className={cn(
@@ -361,7 +363,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       >
                         {serviceLabel(svc)}
                       </th>
-                    ))
+                    ))}
+                    </>
                   )}
                   {kind === "metricSubs" ? (
                     <th
@@ -383,7 +386,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       colSpan={
                         kind === "metricSubs"
                           ? ALERT_RULES.length + 4
-                          : WATCH_SERVICE_ORDER.length + 3
+                          : WATCH_SERVICE_ORDER.length + 4
                       }
                     >
                       没有匹配的主机
@@ -483,11 +486,16 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                             </td>
                           </>
                         ) : (
-                          WATCH_SERVICE_ORDER.map((svc) => (
+                          <>
+                          <td className="max-w-72 px-3 text-xs" title="在组件监测的 Java 应用详情中管理">
+                            {settings.javaSubscriptions.filter((r) => r.host === host).map((r) => r.name + " ≥ " + r.minimum).join("、") || "—"}
+                          </td>
+                          {WATCH_SERVICE_ORDER.map((svc) => (
                             <td key={svc} className="p-0">
                               <Checkbox
                                 className="sub-check"
                                 aria-label={`${host} ${svc}`}
+                                disabled={settings.javaSubscriptions.some((r) => r.host === host && r.legacy === svc)}
                                 checked={(
                                   settings.hostAppNotifySubs[host] || []
                                 ).includes(svc)}
@@ -501,7 +509,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                 }
                               />
                             </td>
-                          ))
+                          ))}
+                          </>
                         )}
                       </tr>
                     );

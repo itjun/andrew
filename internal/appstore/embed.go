@@ -2,5 +2,5 @@ package appstore
 
 import "embed"
 
-//go:embed catalog/items.yaml catalog/scripts
+//go:embed catalog/items.yaml
 var catalogFS embed.FS

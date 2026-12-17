@@ -61,7 +61,6 @@ import { DiskPage } from "@/react/pages/host-disk";
 import { SunburstPage } from "@/react/pages/host-sunburst";
 import { NetworkPage } from "@/react/pages/host-network";
 import { PackagesPage } from "@/react/pages/host-packages";
-import { AppStorePage } from "@/react/pages/host-appstore";
 import type { Tool } from "@/react/state/session";
 import {
   bytesToKBps,
@@ -82,7 +81,6 @@ export function HostToolPage({ host, tool }: { host: string; tool: Tool }) {
   if (tool === "disk") return <DiskPage host={host} />;
   if (tool === "sunburst") return <SunburstPage host={host} />;
   if (tool === "apps") return <AppsPage host={host} />;
-  if (tool === "appstore") return <AppStorePage host={host} />;
   if (tool === "certs") return <CertsPage host={host} />;
   if (tool === "processes") return <ProcessesPage host={host} />;
   if (tool === "network") return <NetworkPage host={host} />;

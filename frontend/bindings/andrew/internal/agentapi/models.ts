@@ -219,6 +219,24 @@ export interface JavaAppInstance {
 }
 
 /**
+ * JavaFrame 同一次成功枚举的所有 JVM。空列表表示没有进程，采集失败则单独记录。
+ */
+export interface JavaFrame {
+    "ts": number;
+    "bootId": string;
+    "error"?: string;
+    "processes": JavaProcess[] | null;
+}
+
+export interface JavaProcess {
+    "key": string;
+    "pid": number;
+    "start": string;
+    "cpu": number | null;
+    "rss": number;
+}
+
+/**
  * RangePoint 历史序列统一数据点（raw 与 agg 两种来源都折算成它）
  */
 export interface RangePoint {

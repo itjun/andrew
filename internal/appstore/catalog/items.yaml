@@ -1,762 +1,223 @@
 categories:
-  - id: platform
-    label: 平台
-  - id: database
-    label: 数据库
-  - id: mq
-    label: 消息队列
-  - id: search
-    label: 搜索
-  - id: runtime
-    label: 运行时
-  - id: frontend
-    label: 前端工具
+- id: platform
+  label: 平台
+
+- id: database
+  label: 数据库
+
+- id: mq
+  label: 消息队列
+
+- id: search
+  label: 搜索
+
+- id: runtime
+  label: 运行时
+
+- id: frontend
+  label: 前端工具
 
 items:
-  - id: docker
-    name: Docker
-    category: platform
-    summary: 容器引擎，用于运行其他组件的 Docker 安装方式
-    description: >-
-      Docker 是业界常用的容器运行时，把应用及其依赖打成镜像，在隔离环境中启动。本商店用它给 Redis、MySQL 等组件提供 Docker 安装通道，也可单独安装引擎本身。官方 CE 通道须先选择大版本。
-    features:
-      - 镜像构建与运行
-      - 官方 CE 可选大版本（26 / 27 / 28 / 29）
-      - 配合商店内其他组件的 Docker 安装方式
-    license: Apache-2.0
-    website: https://docs.docker.com/engine/install/
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed'
-        versionCmd: docker --version 2>/dev/null | head -n1
-        channel: download.docker.com（Docker CE）
-        packages: docker-ce={version}.* 及相关组件
-        installPath: /usr/bin/docker
-        targetVersion: 由用户选择（26 / 27 / 28 / 29）
-        script: scripts/docker/official.sh
-        uninstall: scripts/docker/uninstall-official.sh
-        note: Docker CE 官方 apt 源，安装前请选择大版本
-        versions:
-          - id: "26"
-            label: "26"
-            package: docker-ce
-            detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed' && dpkg-query -W -f='${Version}' docker-ce 2>/dev/null | grep -Eq '(^|:)26\.'
-          - id: "27"
-            label: "27"
-            package: docker-ce
-            detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed' && dpkg-query -W -f='${Version}' docker-ce 2>/dev/null | grep -Eq '(^|:)27\.'
-          - id: "28"
-            label: "28"
-            package: docker-ce
-            detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed' && dpkg-query -W -f='${Version}' docker-ce 2>/dev/null | grep -Eq '(^|:)28\.'
-            default: true
-          - id: "29"
-            label: "29"
-            package: docker-ce
-            detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed' && dpkg-query -W -f='${Version}' docker-ce 2>/dev/null | grep -Eq '(^|:)29\.'
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q 'install ok installed'
-        versionCmd: docker --version 2>/dev/null | head -n1
-        channel: 发行版 APT（docker.io）
-        packages: docker.io
-        installPath: /usr/bin/docker
-        targetVersion: 发行版仓库版本（可能偏旧）
-        script: scripts/docker/apt.sh
-        uninstall: scripts/docker/uninstall-apt.sh
-        note: 发行版 docker.io，版本跟随发行版仓库，不提供多版本选择
+- id: docker
+  name: Docker
+  category: platform
+  summary: 容器引擎，管理镜像和容器
+  description: Docker 是业界常用的容器运行时，把应用及其依赖打成镜像，在隔离环境中启动。
+  license: Apache-2.0
+  website: https://docs.docker.com/engine/install/
+  methods:
+  - label: 官方源
+    detect: dpkg-query -W -f='${Status}' docker-ce 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Version}' docker-ce 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' docker.io 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Version}' docker.io 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v docker >/dev/null 2>&1
+    versionCmd: docker --version 2>/dev/null
 
-  - id: redis
-    name: Redis
-    category: database
-    summary: 内存键值存储，常用作缓存与消息队列
-    description: >-
-      Redis 是高性能内存数据结构存储，常用作缓存、会话、排行榜和轻量消息队列。支持字符串、哈希、列表、集合等结构，并提供持久化与主从复制能力。
-    features:
-      - 内存 KV 与多种数据结构
-      - 可选 RDB / AOF 持久化
-      - 可作为缓存或轻量 MQ
-    license: BSD-3-Clause
-    website: https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: command -v redis-server >/dev/null 2>&1 && grep -qR packages.redis.io /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: redis-server --version 2>/dev/null | head -n1
-        channel: packages.redis.io 官方源
-        packages: redis-server redis-tools
-        installPath: /usr/bin/redis-server
-        targetVersion: 官方源当前稳定版
-        script: scripts/redis/official.sh
-        uninstall: scripts/redis/uninstall-official.sh
-        note: packages.redis.io 官方源
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' redis-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR packages.redis.io /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: redis-server --version 2>/dev/null | head -n1
-        channel: 发行版 APT
-        packages: redis-server
-        installPath: /usr/bin/redis-server
-        targetVersion: 发行版仓库版本
-        script: scripts/redis/apt.sh
-        uninstall: scripts/redis/uninstall-apt.sh
-        note: 发行版 redis-server
-      - id: docker
-        label: Docker
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        requires: [docker]
-        detect: docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 1panel-redis
-        versionCmd: docker inspect --format={{.Config.Image}} 1panel-redis 2>/dev/null
-        channel: Docker Hub（redis 镜像）
-        packages: 容器名 1panel-redis，镜像 redis:{version}
-        installPath: Docker 容器 1panel-redis（端口 6379）
-        targetVersion: 由用户选择（6 / 7）
-        script: scripts/redis/docker.sh
-        uninstall: scripts/redis/uninstall-docker.sh
-        note: 安装前请选择镜像大版本；已有容器版本不符需先卸载
-        versions:
-          - id: "6"
-            label: "6"
-            package: redis:6
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-redis 2>/dev/null | grep -Eq '(^|/)redis:6($|[^0-9])'
-          - id: "7"
-            label: "7"
-            package: redis:7
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-redis 2>/dev/null | grep -Eq '(^|/)redis:7($|[^0-9])'
-            default: true
+- id: redis
+  name: Redis
+  category: database
+  summary: 内存键值存储，常用作缓存与消息队列
+  description: Redis 是高性能内存数据结构存储，常用作缓存、会话、排行榜和轻量消息队列。支持字符串、哈希、列表、集合等结构，并提供持久化与主从复制能力。
+  license: BSD-3-Clause
+  website: https://redis.io/docs/latest/operate/oss_and_stack/install/install-redis/
+  methods:
+  - label: 官方源
+    detect: command -v redis-server >/dev/null 2>&1 && grep -qR packages.redis.io /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: dpkg-query -W -f='${Version}' redis-server 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' redis-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR packages.redis.io /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: dpkg-query -W -f='${Version}' redis-server 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v redis-server >/dev/null 2>&1
+    versionCmd: redis-server --version 2>/dev/null
 
-  - id: mysql
-    name: MySQL
-    category: database
-    summary: 关系型数据库（安装前选择 8.0 / 8.4）
-    description: >-
-      MySQL 是广泛使用的开源关系型数据库，适合业务库、后台系统与中小型 OLTP 场景。官方与 Docker 通道须先选择 8.0 或 8.4，也可使用发行版包。
-    features:
-      - SQL 关系型存储
-      - 事务与索引
-      - 官方 / 发行版 / Docker 可选；官方与 Docker 须选大版本
-    license: GPL-2.0（Community）
-    website: https://dev.mysql.com/doc/refman/8.4/en/linux-installation-apt-repo.html
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: (dpkg-query -W -f='${Status}' mysql-community-server 2>/dev/null | grep -q 'install ok installed') || (command -v mysqld >/dev/null 2>&1 && grep -qR 'repo.mysql.com\|mysql.list' /etc/apt/sources.list.d/ 2>/dev/null)
-        versionCmd: mysqld --version 2>/dev/null | head -n1
-        channel: repo.mysql.com 官方源
-        packages: mysql-community-server 及相关客户端
-        installPath: /usr/sbin/mysqld
-        targetVersion: 由用户选择（8.0 / 8.4）
-        script: scripts/mysql/official.sh
-        uninstall: scripts/mysql/uninstall-official.sh
-        note: MySQL 官方 apt 源，安装前请选择大版本
-        versions:
-          - id: "8.0"
-            label: "8.0"
-            package: mysql-community-server
-            detect: (mysqld --version 2>/dev/null || mysql --version 2>/dev/null) | grep -Eq 'Ver 8\.0\.|Distrib 8\.0\.'
-          - id: "8.4"
-            label: "8.4 LTS"
-            package: mysql-community-server
-            detect: (mysqld --version 2>/dev/null || mysql --version 2>/dev/null) | grep -Eq 'Ver 8\.4\.|Distrib 8\.4\.'
-            default: true
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' mysql-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR 'repo.mysql.com' /etc/apt/sources.list.d/ 2>/dev/null && ! dpkg-query -W mysql-community-server >/dev/null 2>&1
-        versionCmd: mysqld --version 2>/dev/null | head -n1
-        channel: 发行版 APT
-        packages: mysql-server
-        installPath: /usr/sbin/mysqld
-        targetVersion: 发行版仓库版本
-        script: scripts/mysql/apt.sh
-        uninstall: scripts/mysql/uninstall-apt.sh
-        note: 发行版 mysql-server
-      - id: docker
-        label: Docker
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        requires: [docker]
-        detect: docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 1panel-mysql
-        versionCmd: docker inspect --format={{.Config.Image}} 1panel-mysql 2>/dev/null
-        channel: Docker Hub（mysql 镜像）
-        packages: 容器名 1panel-mysql，镜像 mysql:{version}
-        installPath: Docker 容器 1panel-mysql
-        targetVersion: 由用户选择（8.0 / 8.4）
-        script: scripts/mysql/docker.sh
-        uninstall: scripts/mysql/uninstall-docker.sh
-        note: 安装前请选择镜像标签；已有容器版本不符需先卸载
-        versions:
-          - id: "8.0"
-            label: "8.0"
-            package: mysql:8.0
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-mysql 2>/dev/null | grep -Eq '(^|/)mysql:8\.0($|[^0-9])'
-          - id: "8.4"
-            label: "8.4"
-            package: mysql:8.4
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-mysql 2>/dev/null | grep -Eq '(^|/)mysql:8\.4($|[^0-9])'
-            default: true
+- id: mysql
+  name: MySQL
+  category: database
+  summary: 关系型数据库
+  description: MySQL 是广泛使用的开源关系型数据库，适合业务库、后台系统与中小型 OLTP 场景。
+  license: GPL-2.0（Community）
+  website: https://dev.mysql.com/doc/refman/8.4/en/linux-installation-apt-repo.html
+  methods:
+  - label: 官方源
+    detect: (dpkg-query -W -f='${Status}' mysql-community-server 2>/dev/null | grep -q 'install ok installed') || (command -v mysqld >/dev/null 2>&1 && grep -qR 'repo.mysql.com\|mysql.list' /etc/apt/sources.list.d/ 2>/dev/null)
+    versionCmd: dpkg-query -W -f='${Version}' mysql-community-server 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' mysql-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR 'repo.mysql.com' /etc/apt/sources.list.d/ 2>/dev/null && ! dpkg-query -W mysql-community-server >/dev/null 2>&1
+    versionCmd: dpkg-query -W -f='${Version}' mysql-server 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v mysqld >/dev/null 2>&1
+    versionCmd: mysqld --version 2>/dev/null
 
-  - id: rabbitmq
-    name: RabbitMQ
-    category: mq
-    summary: AMQP 消息中间件
-    description: >-
-      RabbitMQ 是基于 AMQP 的消息中间件，用于服务解耦、异步任务与削峰填谷。支持多协议插件，运维侧可配合 Erlang 官方源获得较新版本。
-    features:
-      - AMQP 消息队列
-      - 交换机 / 队列路由
-      - 管理插件与多协议扩展
-    license: MPL-2.0
-    website: https://www.rabbitmq.com/docs/install-debian
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' rabbitmq-server 2>/dev/null | grep -q 'install ok installed' && grep -qR 'deb1.rabbitmq.com\|deb2.rabbitmq.com' /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: rabbitmqctl version 2>/dev/null | head -n1
-        channel: RabbitMQ / Erlang 官方 apt 源
-        packages: rabbitmq-server
-        installPath: /usr/sbin/rabbitmq-server
-        targetVersion: 官方源当前稳定版
-        script: scripts/rabbitmq/official.sh
-        uninstall: scripts/rabbitmq/uninstall-official.sh
-        note: RabbitMQ + Erlang 官方 apt 源
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' rabbitmq-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR 'deb1.rabbitmq.com\|deb2.rabbitmq.com' /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: rabbitmqctl version 2>/dev/null | head -n1
-        channel: 发行版 APT
-        packages: rabbitmq-server
-        installPath: /usr/sbin/rabbitmq-server
-        targetVersion: 发行版仓库版本
-        script: scripts/rabbitmq/apt.sh
-        uninstall: scripts/rabbitmq/uninstall-apt.sh
-      - id: docker
-        label: Docker
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        requires: [docker]
-        detect: docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 1panel-rabbitmq
-        versionCmd: docker inspect --format={{.Config.Image}} 1panel-rabbitmq 2>/dev/null
-        channel: Docker Hub
-        packages: 容器名 1panel-rabbitmq，镜像 rabbitmq:{version}-management
-        installPath: Docker 容器 1panel-rabbitmq
-        targetVersion: 由用户选择（3 / 4）
-        script: scripts/rabbitmq/docker.sh
-        uninstall: scripts/rabbitmq/uninstall-docker.sh
-        note: 安装前请选择大版本；已有容器版本不符需先卸载
-        versions:
-          - id: "3"
-            label: "3（management）"
-            package: rabbitmq:3-management
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-rabbitmq 2>/dev/null | grep -Eq '(^|/)rabbitmq:3-management'
-            default: true
-          - id: "4"
-            label: "4（management）"
-            package: rabbitmq:4-management
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-rabbitmq 2>/dev/null | grep -Eq '(^|/)rabbitmq:4-management'
+- id: rabbitmq
+  name: RabbitMQ
+  category: mq
+  summary: AMQP 消息中间件
+  description: RabbitMQ 是基于 AMQP 的消息中间件，用于服务解耦、异步任务与削峰填谷。支持多协议插件，运维侧可配合 Erlang 官方源获得较新版本。
+  license: MPL-2.0
+  website: https://www.rabbitmq.com/docs/install-debian
+  methods:
+  - label: 官方源
+    detect: dpkg-query -W -f='${Status}' rabbitmq-server 2>/dev/null | grep -q 'install ok installed' && grep -qR 'deb1.rabbitmq.com\|deb2.rabbitmq.com' /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: dpkg-query -W -f='${Version}' rabbitmq-server 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' rabbitmq-server 2>/dev/null | grep -q 'install ok installed' && ! grep -qR 'deb1.rabbitmq.com\|deb2.rabbitmq.com' /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: dpkg-query -W -f='${Version}' rabbitmq-server 2>/dev/null
 
-  - id: emqx
-    name: EMQX
-    category: mq
-    summary: MQTT 消息中间件
-    description: >-
-      EMQX 是面向物联网与实时消息场景的 MQTT Broker，支持大规模并发连接、规则引擎与多协议接入，适合设备上报与消息分发。
-    features:
-      - MQTT Broker
-      - 高并发连接
-      - 规则引擎与扩展插件
-    license: Apache-2.0（开源版）
-    website: https://docs.emqx.com/en/emqx/latest/deploy/install-debian.html
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: command -v emqx >/dev/null 2>&1 || dpkg-query -W -f='${Status}' emqx 2>/dev/null | grep -q 'install ok installed'
-        versionCmd: emqx_ctl status 2>/dev/null | head -n1 || emqx version 2>/dev/null | head -n1
-        channel: EMQX 官方 apt 源
-        packages: emqx
-        installPath: /usr/bin/emqx
-        targetVersion: 官方源当前稳定版
-        script: scripts/emqx/official.sh
-        uninstall: scripts/emqx/uninstall-official.sh
-        note: EMQX 官方 apt 源
-      - id: docker
-        label: Docker
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        requires: [docker]
-        detect: docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 1panel-emqx
-        versionCmd: docker inspect --format={{.Config.Image}} 1panel-emqx 2>/dev/null
-        channel: Docker Hub
-        packages: 容器名 1panel-emqx，镜像 emqx/emqx:{version}
-        installPath: Docker 容器 1panel-emqx
-        targetVersion: 由用户选择（5.7 / 5.8）
-        script: scripts/emqx/docker.sh
-        uninstall: scripts/emqx/uninstall-docker.sh
-        note: 安装前请选择镜像小版本；已有容器版本不符需先卸载
-        versions:
-          - id: "5.7.2"
-            label: "5.7.2"
-            package: emqx/emqx:5.7.2
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-emqx 2>/dev/null | grep -Eq '(^|/)emqx/emqx:5\.7\.2$'
-          - id: "5.8.3"
-            label: "5.8.3"
-            package: emqx/emqx:5.8.3
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-emqx 2>/dev/null | grep -Eq '(^|/)emqx/emqx:5\.8\.3$'
-            default: true
+- id: emqx
+  name: EMQX
+  category: mq
+  summary: MQTT 消息中间件
+  description: EMQX 是面向物联网与实时消息场景的 MQTT Broker，支持大规模并发连接、规则引擎与多协议接入，适合设备上报与消息分发。
+  license: Apache-2.0（开源版）
+  website: https://docs.emqx.com/en/emqx/latest/deploy/install-debian.html
+  methods:
+  - label: 官方源
+    detect: command -v emqx >/dev/null 2>&1 || dpkg-query -W -f='${Status}' emqx 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Version}' emqx 2>/dev/null
 
-  - id: elasticsearch
-    name: Elasticsearch
-    category: search
-    summary: 分布式搜索与分析引擎
-    description: >-
-      Elasticsearch 用于全文检索、日志分析与近实时聚合查询。官方 deb 包体较大、弱网易超时；弱网环境可优先使用 Docker 方式。
-    features:
-      - 全文检索
-      - 分布式分片与副本
-      - 日志与指标分析
-    license: Elastic License / Server Side Public License（以发行版为准）
-    website: https://www.elastic.co/guide/en/elasticsearch/reference/current/deb.html
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' elasticsearch 2>/dev/null | grep -q 'install ok installed'
-        versionCmd: dpkg-query -W -f='${Version}' elasticsearch 2>/dev/null
-        channel: Elastic 官方 apt 源
-        packages: elasticsearch
-        installPath: /usr/share/elasticsearch
-        targetVersion: 官方源当前版本（包较大）
-        script: scripts/elasticsearch/official.sh
-        uninstall: scripts/elasticsearch/uninstall-official.sh
-        note: Elastic 官方 apt 源（包较大，弱网易超时，可改用 Docker）
-      - id: docker
-        label: Docker
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        requires: [docker]
-        detect: docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 1panel-elasticsearch
-        versionCmd: docker inspect --format={{.Config.Image}} 1panel-elasticsearch 2>/dev/null
-        channel: Docker Hub
-        packages: 容器名 1panel-elasticsearch
-        installPath: Docker 容器 1panel-elasticsearch
-        targetVersion: 由用户选择（7.17 / 8.15 / 8.17）
-        script: scripts/elasticsearch/docker.sh
-        uninstall: scripts/elasticsearch/uninstall-docker.sh
-        note: 安装前请选择镜像版本；已有容器版本不符需先卸载
-        versions:
-          - id: "7.17.24"
-            label: "7.17.24"
-            package: docker.elastic.co/elasticsearch/elasticsearch:7.17.24
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-elasticsearch 2>/dev/null | grep -Fq 'elasticsearch:7.17.24'
-          - id: "8.15.0"
-            label: "8.15.0"
-            package: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-elasticsearch 2>/dev/null | grep -Fq 'elasticsearch:8.15.0'
-            default: true
-          - id: "8.17.0"
-            label: "8.17.0"
-            package: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
-            detect: docker inspect --format='{{.Config.Image}}' 1panel-elasticsearch 2>/dev/null | grep -Fq 'elasticsearch:8.17.0'
+- id: elasticsearch
+  name: Elasticsearch
+  category: search
+  summary: 分布式搜索与分析引擎
+  description: Elasticsearch 用于全文检索、日志分析与近实时聚合查询。
+  license: Elastic License / Server Side Public License（以发行版为准）
+  website: https://www.elastic.co/guide/en/elasticsearch/reference/current/deb.html
+  methods:
+  - label: 官方源
+    detect: dpkg-query -W -f='${Status}' elasticsearch 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Version}' elasticsearch 2>/dev/null
 
-  - id: java
-    name: Java
-    category: runtime
-    summary: OpenJDK 开发与运行环境
-    description: >-
-      提供 Java 运行时与 JDK 工具链，用于编译和运行 JVM 应用。官方通道安装 Adoptium Temurin；APT 通道安装发行版 OpenJDK。安装前须选择具体大版本（8 / 11 / 17 / 21）。
-    features:
-      - 可选 LTS：8 / 11 / 17 / 21
-      - javac / java 运行时
-      - Temurin 或发行版 OpenJDK 可选
-    license: GPL-2.0 with Classpath Exception
-    website: https://openjdk.org/
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W 'temurin-*-jdk' 2>/dev/null | grep -q .
-        versionCmd: java -version 2>&1 | head -n1
-        channel: Adoptium Temurin apt 源
-        packages: temurin-{version}-jdk
-        installPath: /usr/lib/jvm/temurin-{version}-jdk*
-        targetVersion: 由用户选择（8 / 11 / 17 / 21）
-        script: scripts/java/official.sh
-        uninstall: scripts/java/uninstall-official.sh
-        note: Adoptium Temurin，安装前请选择版本
-        versions:
-          - id: "8"
-            label: "8 (LTS)"
-            package: temurin-8-jdk
-          - id: "11"
-            label: "11 (LTS)"
-            package: temurin-11-jdk
-          - id: "17"
-            label: "17 (LTS)"
-            package: temurin-17-jdk
-            default: true
-          - id: "21"
-            label: "21 (LTS)"
-            package: temurin-21-jdk
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W 'openjdk-*-jdk' 2>/dev/null | grep -q .
-        versionCmd: java -version 2>&1 | head -n1
-        channel: 发行版 APT
-        packages: openjdk-{version}-jdk
-        installPath: /usr/lib/jvm/java-{version}-openjdk*
-        targetVersion: 由用户选择（8 / 11 / 17 / 21）
-        script: scripts/java/apt.sh
-        uninstall: scripts/java/uninstall-apt.sh
-        note: 发行版 OpenJDK，安装前请选择版本；部分发行版可能缺少个别版本包
-        versions:
-          - id: "8"
-            label: "8 (LTS)"
-            package: openjdk-8-jdk
-          - id: "11"
-            label: "11 (LTS)"
-            package: openjdk-11-jdk
-          - id: "17"
-            label: "17 (LTS)"
-            package: openjdk-17-jdk
-            default: true
-          - id: "21"
-            label: "21 (LTS)"
-            package: openjdk-21-jdk
+- id: java
+  name: Java
+  category: runtime
+  summary: OpenJDK 开发与运行环境
+  description: 提供 Java 运行时与 JDK 工具链，用于编译和运行 JVM 应用。
+  license: GPL-2.0 with Classpath Exception
+  website: https://openjdk.org/
+  methods:
+  - label: 官方源
+    detect: dpkg-query -W -f='${Status}\n' 'temurin-*-jdk' 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Status} ${Version}\n' 'temurin-*-jdk' 2>/dev/null | awk '$3=="installed" {print $4}' | sort -Vu | paste -sd, -
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}\n' 'openjdk-*-jdk*' 'openjdk-*-jre*' 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: dpkg-query -W -f='${Status} ${Version}\n' 'openjdk-*-jdk*' 'openjdk-*-jre*' 2>/dev/null | awk '$3=="installed" {print $4}' | sort -Vu | paste -sd, -
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v java >/dev/null 2>&1
+    versionCmd: java -version 2>&1 | head -n1
 
-  - id: go
-    name: Go
-    category: runtime
-    summary: Go 语言工具链
-    description: >-
-      Go 官方编译器与标准工具链（go / gofmt 等）。官方方式安装到 /usr/local/go，安装前须选择具体版本；APT 方式使用发行版 golang-go，版本通常更旧。
-    features:
-      - go 编译与模块管理
-      - 官方通道可选多个稳定版 tarball
-      - 发行版包可选
-    license: BSD-3-Clause
-    website: https://go.dev/doc/install
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: test -x /usr/local/go/bin/go
-        versionCmd: /usr/local/go/bin/go version 2>/dev/null
-        channel: go.dev 官方 tarball
-        packages: 解压至 /usr/local/go（go{version}.linux-*.tar.gz）
-        installPath: /usr/local/go/bin/go
-        targetVersion: 由用户选择
-        script: scripts/go/official.sh
-        uninstall: scripts/go/uninstall-official.sh
-        note: go.dev 官方 tarball，安装前请选择版本（会覆盖 /usr/local/go）
-        versions:
-          - id: "1.24.13"
-            label: "1.24.13"
-            package: go1.24.13
-            detect: test -x /usr/local/go/bin/go && /usr/local/go/bin/go version 2>/dev/null | grep -Fq 'go1.24.13'
-          - id: "1.25.14"
-            label: "1.25.14"
-            package: go1.25.14
-            detect: test -x /usr/local/go/bin/go && /usr/local/go/bin/go version 2>/dev/null | grep -Fq 'go1.25.14'
-          - id: "1.26.12"
-            label: "1.26.12"
-            package: go1.26.12
-            detect: test -x /usr/local/go/bin/go && /usr/local/go/bin/go version 2>/dev/null | grep -Fq 'go1.26.12'
-          - id: "1.27.5"
-            label: "1.27.5"
-            package: go1.27.5
-            detect: test -x /usr/local/go/bin/go && /usr/local/go/bin/go version 2>/dev/null | grep -Fq 'go1.27.5'
-            default: true
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' golang-go 2>/dev/null | grep -q 'install ok installed' && ! test -x /usr/local/go/bin/go
-        versionCmd: go version 2>/dev/null
-        channel: 发行版 APT
-        packages: golang-go
-        installPath: /usr/bin/go
-        targetVersion: 发行版仓库版本
-        script: scripts/go/apt.sh
-        uninstall: scripts/go/uninstall-apt.sh
-        note: 发行版 golang-go，版本可能偏旧
+- id: go
+  name: Go
+  category: runtime
+  summary: Go 语言工具链
+  description: Go 官方编译器与标准工具链（go / gofmt 等）。
+  license: BSD-3-Clause
+  website: https://go.dev/doc/install
+  methods:
+  - label: 独立安装
+    detect: test -x /usr/local/go/bin/go
+    versionCmd: GOTOOLCHAIN=local /usr/local/go/bin/go version 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' golang-go 2>/dev/null | grep -q 'install ok installed' && ! test -x /usr/local/go/bin/go
+    versionCmd: GOTOOLCHAIN=local go version 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v go >/dev/null 2>&1
+    versionCmd: GOTOOLCHAIN=local go version 2>/dev/null
 
-  - id: python
-    name: Python
-    category: runtime
-    summary: Python 3 与 pip
-    description: >-
-      Python 是通用脚本与后端开发语言。APT 方式安装系统 python3 / pip / venv；官方通道在 Ubuntu 上通过 deadsnakes 提供多版本，安装前须选择。系统自带的 python3 不建议整包卸载。
-    features:
-      - 官方通道可选 3.10 / 3.11 / 3.12 / 3.13
-      - pip 包管理
-      - venv 虚拟环境
-    license: PSF License
-    website: https://www.python.org/
-    methods:
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' python3 2>/dev/null | grep -q 'install ok installed' && ! dpkg-query -W python3.12 >/dev/null 2>&1
-        versionCmd: python3 --version 2>/dev/null
-        channel: 发行版 APT
-        packages: python3 python3-pip python3-venv
-        installPath: /usr/bin/python3
-        targetVersion: 发行版 Python 3
-        script: scripts/python/apt.sh
-        uninstall: scripts/python/uninstall-apt.sh
-        note: python3 + python3-pip + venv
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' python3.12 2>/dev/null | grep -q 'install ok installed' || grep -qR deadsnakes /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: python3.12 --version 2>/dev/null || python3 --version 2>/dev/null
-        channel: deadsnakes PPA / 官方推荐通道
-        packages: python{version} python{version}-venv python{version}-dev（Ubuntu）
-        installPath: /usr/bin/python{version}
-        targetVersion: 由用户选择（3.10 / 3.11 / 3.12 / 3.13）
-        script: scripts/python/official.sh
-        uninstall: scripts/python/uninstall-official.sh
-        note: Ubuntu 用 deadsnakes，安装前请选择版本；纯 Debian 仅支持系统 python3
-        versions:
-          - id: "3.10"
-            label: "3.10"
-            package: python3.10
-          - id: "3.11"
-            label: "3.11"
-            package: python3.11
-          - id: "3.12"
-            label: "3.12"
-            package: python3.12
-            default: true
-          - id: "3.13"
-            label: "3.13"
-            package: python3.13
+- id: python
+  name: Python
+  category: runtime
+  summary: Python 3 与 pip
+  description: Python 是通用脚本与后端开发语言。
+  license: PSF License
+  website: https://www.python.org/
+  methods:
+  - label: APT 源
+    detect: command -v python3 >/dev/null && dpkg-query -W -f='${Status}' python3 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: python3 --version 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v python3 >/dev/null 2>&1
+    versionCmd: python3 --version 2>/dev/null
 
-  - id: rust
-    name: Rust
-    category: runtime
-    summary: Rust 工具链（rustup）
-    description: >-
-      Rust 编译器与 Cargo 包管理器。推荐官方 rustup 安装到当前用户目录；也可使用发行版 rustc / cargo，但版本更新通常更慢。
-    features:
-      - rustc 编译器
-      - cargo 包与工程管理
-      - rustup 工具链切换
-    license: MIT / Apache-2.0
-    website: https://www.rust-lang.org/tools/install
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: false
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: test -x "$HOME/.cargo/bin/rustc" || (command -v rustup >/dev/null 2>&1)
-        versionCmd: export PATH="$HOME/.cargo/bin:$PATH"; rustc --version 2>/dev/null
-        channel: rustup 官方安装脚本
-        packages: rustup → rustc / cargo（用户目录）
-        installPath: ~/.cargo/bin/rustc
-        targetVersion: 由用户选择（stable / beta / nightly）
-        script: scripts/rust/official.sh
-        uninstall: scripts/rust/uninstall-official.sh
-        note: rustup 官方安装脚本，安装前请选择默认工具链
-        versions:
-          - id: stable
-            label: stable
-            package: rustup-stable
-            detect: export PATH="$HOME/.cargo/bin:$PATH"; rustup show active-toolchain 2>/dev/null | grep -q '^stable'
-            default: true
-          - id: beta
-            label: beta
-            package: rustup-beta
-            detect: export PATH="$HOME/.cargo/bin:$PATH"; rustup show active-toolchain 2>/dev/null | grep -q '^beta'
-          - id: nightly
-            label: nightly
-            package: rustup-nightly
-            detect: export PATH="$HOME/.cargo/bin:$PATH"; rustup show active-toolchain 2>/dev/null | grep -q '^nightly'
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' rustc 2>/dev/null | grep -q 'install ok installed' && ! test -x "$HOME/.cargo/bin/rustc"
-        versionCmd: rustc --version 2>/dev/null
-        channel: 发行版 APT
-        packages: rustc cargo
-        installPath: /usr/bin/rustc
-        targetVersion: 发行版仓库版本
-        script: scripts/rust/apt.sh
-        uninstall: scripts/rust/uninstall-apt.sh
-        note: 发行版 rustc / cargo
+- id: rust
+  name: Rust
+  category: runtime
+  summary: Rust 工具链（rustup）
+  description: Rust 编译器与 Cargo 包管理器。推荐官方 rustup 安装到当前用户目录；也可使用发行版 rustc / cargo，但版本更新通常更慢。
+  license: MIT / Apache-2.0
+  website: https://www.rust-lang.org/tools/install
+  methods:
+  - label: 独立安装
+    detect: test -x "$HOME/.cargo/bin/rustc" || (command -v rustup >/dev/null 2>&1)
+    versionCmd: for exe in "$HOME"/.rustup/toolchains/*/bin/rustc; do if test -x "$exe"; then "$exe" --version; fi; done | head -n1
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' rustc 2>/dev/null | grep -q 'install ok installed' && ! test -x "$HOME/.cargo/bin/rustc"
+    versionCmd: rustc --version 2>/dev/null
 
-  - id: cpp
-    name: C/C++
-    category: runtime
-    summary: GCC/G++ 与常用构建工具
-    description: >-
-      通过发行版 build-essential 安装 GCC/G++、make 等 C/C++ 基础构建工具，并附带 gdb、cmake、pkg-config，适合编译本地原生项目。
-    features:
-      - gcc / g++
-      - make 构建
-      - gdb / cmake / pkg-config
-    license: GPL-3.0（GCC）
-    website: https://gcc.gnu.org/
-    methods:
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' build-essential 2>/dev/null | grep -q 'install ok installed'
-        versionCmd: g++ --version 2>/dev/null | head -n1
-        channel: 发行版 APT
-        packages: build-essential gdb cmake pkg-config
-        installPath: /usr/bin/g++
-        targetVersion: 发行版 GCC/G++
-        script: scripts/cpp/apt.sh
-        uninstall: scripts/cpp/uninstall-apt.sh
-        note: build-essential
+- id: cpp
+  name: C/C++
+  category: runtime
+  summary: GCC/G++ 与常用构建工具
+  description: 通过发行版 build-essential 安装 GCC/G++、make 等 C/C++ 基础构建工具，并附带 gdb、cmake、pkg-config，适合编译本地原生项目。
+  license: GPL-3.0（GCC）
+  website: https://gcc.gnu.org/
+  methods:
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' build-essential 2>/dev/null | grep -q 'install ok installed'
+    versionCmd: g++ --version 2>/dev/null | head -n1
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v gcc >/dev/null 2>&1
+    versionCmd: gcc --version 2>/dev/null | head -n1
 
-  - id: bun
-    name: Bun
-    category: frontend
-    summary: JavaScript 运行时与包管理器
-    description: >-
-      Bun 是面向前端与全栈 JS 的运行时，内置打包、测试与包管理，安装到用户目录 ~/.bun，默认不需要 root。
-    features:
-      - JS/TS 运行时
-      - 内置包管理
-      - 打包与测试能力
-    license: MIT
-    website: https://bun.sh/docs/installation
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: false
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: command -v bun >/dev/null 2>&1 || test -x "$HOME/.bun/bin/bun"
-        versionCmd: export PATH="$HOME/.bun/bin:$PATH"; bun --version 2>/dev/null
-        channel: bun.sh 官方二进制
-        packages: bun 二进制
-        installPath: ~/.bun/bin/bun
-        targetVersion: 由用户选择
-        script: scripts/bun/official.sh
-        uninstall: scripts/bun/uninstall-official.sh
-        note: 安装前请选择版本
-        versions:
-          - id: "1.1.45"
-            label: "1.1.45"
-            package: bun-v1.1.45
-            detect: export PATH="$HOME/.bun/bin:$PATH"; bun --version 2>/dev/null | grep -Fxq '1.1.45'
-          - id: "1.2.5"
-            label: "1.2.5"
-            package: bun-v1.2.5
-            detect: export PATH="$HOME/.bun/bin:$PATH"; bun --version 2>/dev/null | grep -Fxq '1.2.5'
-            default: true
-          - id: "1.2.21"
-            label: "1.2.21"
-            package: bun-v1.2.21
-            detect: export PATH="$HOME/.bun/bin:$PATH"; bun --version 2>/dev/null | grep -Fxq '1.2.21'
+- id: bun
+  name: Bun
+  category: frontend
+  summary: JavaScript 运行时与包管理器
+  description: Bun 是面向前端与全栈 JS 的运行时，内置打包、测试与包管理，安装到用户目录 ~/.bun，默认不需要 root。
+  license: MIT
+  website: https://bun.sh/docs/installation
+  methods:
+  - label: 独立安装
+    detect: command -v bun >/dev/null 2>&1 || test -x "$HOME/.bun/bin/bun"
+    versionCmd: export PATH="$HOME/.bun/bin:$PATH"; bun --version 2>/dev/null
 
-  - id: node
-    name: Node.js / NPM
-    category: frontend
-    summary: Node.js 运行时（含 npm）
-    description: >-
-      Node.js 用于服务端 JavaScript 与前端工具链。官方通道使用 NodeSource，安装前须选择大版本；APT 通道使用发行版 nodejs / npm。
-    features:
-      - Node.js 运行时
-      - npm 包管理
-      - NodeSource 可选 18 / 20 / 22 LTS
-    license: MIT
-    website: https://nodejs.org/en/download/package-manager
-    methods:
-      - id: official
-        label: 官方安装
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: command -v node >/dev/null 2>&1 && grep -qR nodesource /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: node --version 2>/dev/null
-        channel: NodeSource 官方 apt 源
-        packages: nodejs（NodeSource {version}.x）
-        installPath: /usr/bin/node
-        targetVersion: 由用户选择（18 / 20 / 22）
-        script: scripts/node/official.sh
-        uninstall: scripts/node/uninstall-official.sh
-        note: NodeSource 官方 apt 源，安装前请选择大版本
-        versions:
-          - id: "18"
-            label: "18 (LTS)"
-            package: nodejs-18
-            detect: command -v node >/dev/null 2>&1 && node --version 2>/dev/null | grep -Eq '^v18\.'
-          - id: "20"
-            label: "20 (LTS)"
-            package: nodejs-20
-            detect: command -v node >/dev/null 2>&1 && node --version 2>/dev/null | grep -Eq '^v20\.'
-            default: true
-          - id: "22"
-            label: "22 (LTS)"
-            package: nodejs-22
-            detect: command -v node >/dev/null 2>&1 && node --version 2>/dev/null | grep -Eq '^v22\.'
-      - id: apt
-        label: APT 源
-        needsRoot: true
-        os: [debian, ubuntu]
-        arch: [amd64, arm64, x86_64, aarch64]
-        detect: dpkg-query -W -f='${Status}' nodejs 2>/dev/null | grep -q 'install ok installed' && ! grep -qR nodesource /etc/apt/sources.list.d/ 2>/dev/null
-        versionCmd: node --version 2>/dev/null
-        channel: 发行版 APT
-        packages: nodejs npm
-        installPath: /usr/bin/node
-        targetVersion: 发行版仓库版本
-        script: scripts/node/apt.sh
-        uninstall: scripts/node/uninstall-apt.sh
-        note: 发行版 nodejs / npm
+- id: node
+  name: Node.js / NPM
+  category: frontend
+  summary: Node.js 运行时（含 npm）
+  description: Node.js 用于服务端 JavaScript 与前端工具链。
+  license: MIT
+  website: https://nodejs.org/en/download/package-manager
+  methods:
+  - label: 官方源
+    detect: command -v node >/dev/null 2>&1 && grep -qR nodesource /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: node --version 2>/dev/null
+  - label: APT 源
+    detect: dpkg-query -W -f='${Status}' nodejs 2>/dev/null | grep -q 'install ok installed' && ! grep -qR nodesource /etc/apt/sources.list.d/ 2>/dev/null
+    versionCmd: node --version 2>/dev/null
+  - label: 其他来源
+    detect: test "$found" = 0 && command -v node >/dev/null 2>&1
+    versionCmd: node --version 2>/dev/null

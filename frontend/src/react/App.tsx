@@ -36,6 +36,9 @@ const HostFilePage = lazy(() =>
 const HostToolPage = lazy(() =>
   import("@/react/pages/host-ops").then((m) => ({ default: m.HostToolPage })),
 );
+const AppStorePage = lazy(() =>
+  import("@/react/pages/host-appstore").then((m) => ({ default: m.AppStorePage })),
+);
 const LocalPage = lazy(() =>
   import("@/react/pages/local").then((m) => ({ default: m.LocalPage })),
 );
@@ -348,6 +351,8 @@ function HostWorkspace() {
           <div className="py-8 text-center text-sm text-muted" role="status">
             加载中…
           </div>
+        ) : tool === "appstore" ? (
+          <AppStorePage host={host} />
         ) : fileTool ? (
           <HostFilePage host={host} tool={tool} />
         ) : (

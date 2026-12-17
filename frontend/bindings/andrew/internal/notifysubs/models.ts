@@ -39,6 +39,7 @@ export interface Data {
     "notifyContentFields": string[] | null;
     "hostResourceNotifySubs": { [_ in string]?: string[] | null } | null;
     "hostAppNotifySubs": { [_ in string]?: string[] | null } | null;
+    "javaSubscriptions": JavaSubscription[] | null;
 
     /**
      * HostResourceAlertBands 仅存已覆盖阈值的主机；缺省键 = 用全局默认。
@@ -59,4 +60,21 @@ export interface HostAlertBands {
     "danger": number;
     "diskAvailWarnGb": number;
     "diskAvailDangerGb": number;
+}
+
+/**
+ * JavaSubscription 主机内按应用匹配，不保存 PID、端口或启动版本。
+ */
+export interface JavaSubscription {
+    "host": string;
+    "key": string;
+    "name": string;
+    "minimum": number;
+    "grace": number;
+    "shortage": boolean;
+    "offline": boolean;
+    "recover": boolean;
+    "restart": boolean;
+    "legacy": string;
+    "cutover": number;
 }

@@ -3,5 +3,6 @@
 
 export type {
     Data,
-    HostAlertBands
+    HostAlertBands,
+    JavaSubscription
 } from "./models.js";

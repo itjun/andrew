@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api } from "@/api";
+import { api, type notifysubs } from "@/api";
 import { applyColorPalette } from "@/react/lib/color-palettes";
 import { USAGE_DANGER, USAGE_WARN } from "@/react/lib/usage-tone";
 import {
@@ -74,6 +74,7 @@ export type AppSettings = {
   alertDiskAvailDangerGb: number;
   notifyContentFields: NotifyContentField[];
   hostResourceNotifySubs: Record<string, ResourceAlertKind[]>;
+  javaSubscriptions: notifysubs.JavaSubscription[];
   hostAppNotifySubs: Record<string, string[]>;
   /** 仅存已覆盖阈值的主机；缺省键 = 用全局默认 */
   hostResourceAlertBands: Record<string, HostResourceAlertBands>;
@@ -117,6 +118,7 @@ export const SETTINGS_DEFAULTS: AppSettings = {
   alertDiskAvailDangerGb: 5,
   notifyContentFields: ["hostName", "metric", "threshold", "value", "service"],
   hostResourceNotifySubs: {},
+  javaSubscriptions: [],
   hostAppNotifySubs: {},
   hostResourceAlertBands: {},
   hostHomeRows: [],
@@ -270,6 +272,7 @@ function loadSettings(): AppSettings {
       ...parseAlertPercents(parsed.alertWarnPercent, parsed.alertDangerPercent),
       ...parseDiskAvailGb(parsed.alertDiskAvailWarnGb, parsed.alertDiskAvailDangerGb),
       hostResourceNotifySubs: parsed.hostResourceNotifySubs || {},
+      javaSubscriptions: Array.isArray(parsed.javaSubscriptions) ? parsed.javaSubscriptions : [],
       hostAppNotifySubs: parsed.hostAppNotifySubs || {},
       hostResourceAlertBands: parseHostResourceAlertBands(parsed.hostResourceAlertBands),
       hostHomeRows: parseHostHomeRows(parsed.hostHomeRows),
@@ -428,6 +431,7 @@ function notifySubsPayload() {
     alertDiskAvailDangerGb: current.alertDiskAvailDangerGb,
     notifyContentFields: current.notifyContentFields,
     hostResourceNotifySubs: current.hostResourceNotifySubs,
+    javaSubscriptions: current.javaSubscriptions,
     hostAppNotifySubs: current.hostAppNotifySubs,
     hostResourceAlertBands: current.hostResourceAlertBands,
     certKindMigrated: true,
@@ -477,6 +481,7 @@ function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySu
     hostResourceNotifySubs: hostStringMap(
       disk.hostResourceNotifySubs,
     ) as AppSettings["hostResourceNotifySubs"],
+    javaSubscriptions: disk.javaSubscriptions || [],
     hostAppNotifySubs: hostStringMap(disk.hostAppNotifySubs),
     hostResourceAlertBands: parseHostResourceAlertBands(disk.hostResourceAlertBands),
   };
@@ -495,6 +500,34 @@ export async function hydrateNotifySettings() {
     await api.setNotifySubs(notifySubsPayload());
   } catch {
     // 桥未就绪或读盘失败时沿用 localStorage，不阻断启动
+  }
+}
+
+// 订阅和旧服务的通知来源在一次本机保存中切换。写盘失败时保留原订阅。
+let savingJava = false;
+export async function saveJavaSubscription(rule: notifysubs.JavaSubscription, remove = false) {
+  if (savingJava) throw new Error("订阅正在保存，请稍后再试");
+  savingJava = true;
+  try {
+    const before = current;
+    const javaSubscriptions = before.javaSubscriptions.filter((r) => r.host !== rule.host || r.key !== rule.key);
+    const hostAppNotifySubs = { ...before.hostAppNotifySubs };
+    if (!remove) {
+      javaSubscriptions.push(rule);
+      if (rule.legacy) {
+        hostAppNotifySubs[rule.host] = (hostAppNotifySubs[rule.host] || []).filter((name) => name !== rule.legacy);
+      }
+    }
+    await api.setNotifySubs({ ...notifySubsPayload(), javaSubscriptions, hostAppNotifySubs });
+    if (current !== before) {
+      await api.setNotifySubs(notifySubsPayload());
+      throw new Error("通知设置已改变，请重新保存");
+    }
+    current = { ...current, javaSubscriptions, hostAppNotifySubs };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+    listeners.forEach((listener) => listener());
+  } finally {
+    savingJava = false;
   }
 }
 

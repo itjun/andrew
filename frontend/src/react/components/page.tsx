@@ -35,7 +35,7 @@ export function Page({
   heading?: string | false;
   /** 可选的可聚焦滚动区域，让长文档支持 PageUp / PageDown 等原生键盘滚动。 */
   scrollLabel?: string;
-  /** 页内工具行底部分隔线；应用商店等卡片网格页可关 */
+  /** 页内工具行底部分隔线；组件监测等卡片网格页可关 */
   toolsDivider?: boolean;
 }) {
   useRegisterPageRefresh(onRefresh, refreshing);
