@@ -128,7 +128,7 @@ func TestReadRejectsPlainZip(t *testing.T) {
 func TestReadRejectsTraversal(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "evil.zip")
 	writeZip(t, dst, map[string]string{
-		"manifest.json": `{"format":"1panel-portable","version":2}`,
+		"manifest.json": `{"format":"andrew-portable","version":2}`,
 		"../evil":       "x",
 	})
 	if _, err := Read(dst); err == nil || !strings.Contains(err.Error(), "非法路径") {

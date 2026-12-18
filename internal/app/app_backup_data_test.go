@@ -213,7 +213,7 @@ func TestApplicationSnapshotIncludesExternalReferencedKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(s.Manifest.Relocations[outside], "1panel-keys") {
+	if !strings.Contains(s.Manifest.Relocations[outside], "andrew-keys") {
 		t.Fatalf("relocations=%v", s.Manifest.Relocations)
 	}
 	if s.Manifest.Relocations[outside+"-cert.pub"] != s.Manifest.Relocations[outside]+"-cert.pub" {
@@ -233,7 +233,7 @@ func TestApplicationSnapshotIncludesExternalReferencedKey(t *testing.T) {
 		t.Fatalf("external key not restored: %s %v", b, err)
 	}
 	panel, err := os.ReadFile(a.panelStore.Path())
-	if err != nil || strings.Contains(string(panel), outside) || !strings.Contains(string(panel), "1panel-keys") {
+	if err != nil || strings.Contains(string(panel), outside) || !strings.Contains(string(panel), "andrew-keys") {
 		t.Fatalf("key reference not remapped: %s %v", panel, err)
 	}
 }
@@ -297,7 +297,7 @@ func TestDeleteApplicationBackupOnlyRemovesLocalZip(t *testing.T) {
 	service := (*Backup)(a)
 	root := filepath.Dir(a.panelStore.Path())
 	dir := filepath.Join(root, "application-backups")
-	target := filepath.Join(dir, "1panel-data-test.zip")
+	target := filepath.Join(dir, "andrew-data-test.zip")
 	outside := filepath.Join(root, "keep.zip")
 	nested := filepath.Join(dir, "nested", "escape.zip")
 	writeTestFile(t, target, "zip", 0600)

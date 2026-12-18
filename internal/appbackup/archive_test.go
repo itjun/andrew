@@ -146,7 +146,7 @@ func TestRestoreRewritesForeignPaths(t *testing.T) {
 			"ipannel.settings.v1": `{"directory":"C:\\Users\\alice\\AppData\\Roaming\\Andrew\\work","note":"keep\\slash"}`,
 		},
 		Relocations: map[string]string{
-			`D:\keys\deploy.key`: `C:\Users\alice\.ssh\1panel-keys\abc-deploy.key`,
+			`D:\keys\deploy.key`: `C:\Users\alice\.ssh\andrew-keys\abc-deploy.key`,
 		},
 	}}
 	panel := `{"version":1,"hosts":[{"alias":"web","hostName":"192.0.2.10","identityFiles":["c:\\users\\alice\\.ssh\\id_work","~\\.ssh\\id_ed25519"],"extraOptions":[{"key":"UseKeychain","value":"yes"},{"key":"ControlMaster","value":"auto"}],"identityAgent":"~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"}],"groups":[]}`
@@ -157,7 +157,7 @@ func TestRestoreRewritesForeignPaths(t *testing.T) {
 	if err := s.Add("ssh/config", []byte(ssh), 0600, true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Add("ssh/1panel-keys/abc-deploy.key", []byte("EXTERNAL"), 0600, false); err != nil {
+	if err := s.Add("ssh/andrew-keys/abc-deploy.key", []byte("EXTERNAL"), 0600, false); err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
@@ -207,10 +207,10 @@ func TestRestoreRewritesForeignPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(cfg)
-	if strings.Contains(text, "\r") || strings.Contains(strings.ToLower(text), `users/alice`) || strings.Contains(text, "UseKeychain") || strings.Contains(text, "IdentityAgent") || !strings.Contains(text, "ControlMaster") || !strings.Contains(text, "/.ssh/id_work") || !strings.Contains(text, "/.ssh/1panel-keys/abc-deploy.key") || !strings.Contains(text, "~/.ssh/id_ed25519") || !strings.Contains(text, "# 1PANNEL-GENERATED") {
+	if strings.Contains(text, "\r") || strings.Contains(strings.ToLower(text), `users/alice`) || strings.Contains(text, "UseKeychain") || strings.Contains(text, "IdentityAgent") || !strings.Contains(text, "ControlMaster") || !strings.Contains(text, "/.ssh/id_work") || !strings.Contains(text, "/.ssh/andrew-keys/abc-deploy.key") || !strings.Contains(text, "~/.ssh/id_ed25519") || !strings.Contains(text, "# 1PANNEL-GENERATED") {
 		t.Fatalf("ssh config: %q", text)
 	}
-	key, err := os.ReadFile(filepath.Join(home, ".ssh", "1panel-keys", "abc-deploy.key"))
+	key, err := os.ReadFile(filepath.Join(home, ".ssh", "andrew-keys", "abc-deploy.key"))
 	if err != nil || string(key) != "EXTERNAL" {
 		t.Fatalf("external key: %s %v", key, err)
 	}

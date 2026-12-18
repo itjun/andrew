@@ -18,7 +18,9 @@ import (
 
 const (
 	// Format manifest.json 中的格式标识，用于区分普通 zip
-	Format = "1panel-portable"
+	Format = "andrew-portable"
+	// legacyFormat 旧版迁移包仍可导入
+	legacyFormat = "1panel-portable"
 	// Version 当前迁移包版本；v1 为旧版单 JSON 备份
 	Version = 2
 
@@ -30,6 +32,10 @@ const (
 	maxEntrySize = 32 << 20
 	maxTotalSize = 128 << 20
 )
+
+func knownFormat(format string) bool {
+	return format == Format || format == legacyFormat
+}
 
 // ErrNotPortable zip 中没有可识别的 Andrew manifest
 var ErrNotPortable = errors.New("不是 Andrew 备份文件")
@@ -143,7 +149,7 @@ func Write(dst string, a *Archive) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0700); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".1panel-backup-*.zip")
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".andrew-backup-*.zip")
 	if err != nil {
 		return fmt.Errorf("创建临时文件失败: %w", err)
 	}
@@ -226,7 +232,7 @@ func readZip(zr *zip.Reader) (*Archive, error) {
 		return nil, ErrNotPortable
 	}
 	var m Manifest
-	if err := json.Unmarshal(raw, &m); err != nil || m.Format != Format {
+	if err := json.Unmarshal(raw, &m); err != nil || !knownFormat(m.Format) {
 		return nil, ErrNotPortable
 	}
 	if m.Version > Version {

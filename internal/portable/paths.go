@@ -9,7 +9,7 @@ import (
 )
 
 // ExternalKeyDir 位于用户目录之外的私钥，迁移后统一落到此目录（相对 home）
-const ExternalKeyDir = ".ssh/1panel-keys"
+const ExternalKeyDir = ".ssh/andrew-keys"
 
 // NormalizePath 把 IdentityFile 一类路径改写为与平台无关的 `~/` 形式。
 //

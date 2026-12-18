@@ -147,7 +147,7 @@ func collectApplicationSnapshot(root, home string, preferences map[string]string
 			if text {
 				return fmt.Errorf("SSH 引用文件不在 ~/.ssh 内，无法生成可完整恢复的备份：%s", p)
 			}
-			folder := "1panel-keys"
+			folder := "andrew-keys"
 			rel = filepath.Join(folder, appbackup.Hash([]byte(p))[:12]+"-"+filepath.Base(p))
 			if _, exists := s.Manifest.Relocations[p]; !exists {
 				s.Manifest.Relocations[p] = filepath.Join(home, ".ssh", rel)
@@ -271,7 +271,7 @@ func (s *Backup) PickAndBackupApplicationData(preferences map[string]string) (*A
 	if err != nil {
 		return nil, err
 	}
-	filename := "1panel-data-" + time.Now().Format("20060102-150405") + ".zip"
+	filename := "andrew-data-" + time.Now().Format("20060102-150405") + ".zip"
 	d := s.app.Dialog.SaveFile().SetMessage("选择应用数据备份的保存位置").SetDirectory(home).SetFilename(filename).SetButtonText("备份").CanCreateDirectories(true).AddFilter("Andrew 应用数据备份 (*.zip)", "*.zip")
 	if s.mainWindow != nil {
 		d.AttachToWindow(s.mainWindow)
@@ -302,7 +302,7 @@ func (s *Backup) BackupApplicationData(dst string, preferences map[string]string
 	if err := appbackup.Write(dst, snap); err != nil {
 		return nil, err
 	}
-	local, err := saveApplicationSnapshot(root, "1panel-data-", snap)
+	local, err := saveApplicationSnapshot(root, "andrew-data-", snap)
 	if err != nil {
 		return nil, fmt.Errorf("已保存到 %s，但无法保存本地副本: %w", dst, err)
 	}

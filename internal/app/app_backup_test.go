@@ -36,10 +36,10 @@ func writeTestFile(t *testing.T, path, content string, perm os.FileMode) {
 
 func TestDefaultMigrationFilename(t *testing.T) {
 	name := defaultMigrationFilename()
-	if !strings.HasPrefix(name, "1panel-backup-") || !strings.HasSuffix(name, ".zip") {
+	if !strings.HasPrefix(name, "andrew-backup-") || !strings.HasSuffix(name, ".zip") {
 		t.Fatalf("filename = %q", name)
 	}
-	stamp := strings.TrimSuffix(strings.TrimPrefix(name, "1panel-backup-"), ".zip")
+	stamp := strings.TrimSuffix(strings.TrimPrefix(name, "andrew-backup-"), ".zip")
 	if _, err := time.Parse("20060102-1504", stamp); err != nil {
 		t.Fatalf("stamp %q: %v", stamp, err)
 	}
@@ -64,12 +64,12 @@ func TestBuildPortableArchiveNormalizesKeys(t *testing.T) {
 		t.Fatalf("git host should be excluded: %+v", arc.Manifest.Hosts)
 	}
 	got := arc.Manifest.Hosts[0]
-	want := []string{"~/.ssh/id_work", "~/.ssh/1panel-keys/deploy.pem", "~/.ssh/missing"}
+	want := []string{"~/.ssh/id_work", "~/.ssh/andrew-keys/deploy.pem", "~/.ssh/missing"}
 	if strings.Join(got.IdentityFiles, ",") != strings.Join(want, ",") || got.Password != "pw" {
 		t.Fatalf("identity files=%v password=%q", got.IdentityFiles, got.Password)
 	}
 	if string(arc.Keys["keys/.ssh/id_work"]) != "WORK" || string(arc.Keys["keys/.ssh/id_work.pub"]) != "WORK.pub" ||
-		string(arc.Keys["keys/.ssh/1panel-keys/deploy.pem"]) != "DEPLOY" {
+		string(arc.Keys["keys/.ssh/andrew-keys/deploy.pem"]) != "DEPLOY" {
 		t.Fatalf("keys not packed: %v", arc.Manifest.Keys)
 	}
 }
@@ -92,7 +92,7 @@ func TestPlanRestoreRenamesConflictingKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := plan.hosts[0].IdentityFiles[0]
-	if !strings.HasPrefix(identity, "~/.ssh/id_work.1panel-") {
+	if !strings.HasPrefix(identity, "~/.ssh/id_work.andrew-") {
 		t.Fatalf("identity not renamed: %s", identity)
 	}
 	if len(plan.keys) != 2 || plan.keys[1].display != identity+".pub" {
@@ -190,7 +190,7 @@ func TestBackupRoundTripAcrossHomes(t *testing.T) {
 		t.Fatalf("restored host: %+v", host)
 	}
 	rel, ok := portable.RelFromTilde(host.IdentityFiles[0])
-	if !ok || !strings.HasPrefix(rel, ".ssh/id_work.1panel-") {
+	if !ok || !strings.HasPrefix(rel, ".ssh/id_work.andrew-") {
 		t.Fatalf("identity: %v", host.IdentityFiles)
 	}
 	if b, err := os.ReadFile(filepath.Join(dstHome, filepath.FromSlash(rel))); err != nil || string(b) != "WORK-KEY" {

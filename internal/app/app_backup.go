@@ -95,7 +95,7 @@ func (s *Backup) PickAndExportBackup() (string, error) {
 
 // defaultMigrationFilename 建议的迁移包文件名，用户可在保存框里改名。
 func defaultMigrationFilename() string {
-	return "1panel-backup-" + time.Now().Format("20060102-1504") + ".zip"
+	return "andrew-backup-" + time.Now().Format("20060102-1504") + ".zip"
 }
 
 // ExportBackup 导出迁移包到 path（无 .zip 后缀时自动补上），返回摘要文案
@@ -432,7 +432,7 @@ func planRestore(arc *portable.Archive, home, targetOS string) (*restorePlan, er
 				// 私钥未改名时保留本机公钥，公钥不影响连接
 				continue
 			}
-			newRel := rel + ".1panel-" + panelstore.SHA256(content)[:8]
+			newRel := rel + ".andrew-" + panelstore.SHA256(content)[:8]
 			renamed[entry.RelPath] = newRel
 			plan.renames = append(plan.renames, fmt.Sprintf("~/%s -> ~/%s", rel, newRel))
 			rel = newRel

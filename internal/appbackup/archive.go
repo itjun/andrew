@@ -18,9 +18,14 @@ import (
 	"andrew/internal/panelstore"
 )
 
-const Format = "1panel-application-data"
+const Format = "andrew-application-data"
+const legacyFormat = "1panel-application-data"
 const maxFile = 128 << 20
 const maxTotal = 512 << 20
+
+func knownFormat(format string) bool {
+	return format == Format || format == legacyFormat
+}
 
 type Entry struct {
 	Path   string `json:"path"`
@@ -84,7 +89,7 @@ func (s *Snapshot) Add(p string, b []byte, mode os.FileMode, text bool) error {
 
 func (s *Snapshot) Validate() error {
 	m := s.Manifest
-	if m.Format != Format || m.Version != 1 || m.Preferences == nil {
+	if !knownFormat(m.Format) || m.Version != 1 || m.Preferences == nil {
 		return fmt.Errorf("这不是完整的应用数据备份，请选择新版“备份应用数据”生成的文件")
 	}
 	if _, ok := s.Files["data/panel.json"]; !ok {
@@ -152,7 +157,7 @@ func Inspect(src string) (*Snapshot, error) {
 		if err := json.Unmarshal(b, &m); err != nil {
 			return nil, err
 		}
-		if m.Format != Format || m.Version != 1 {
+		if !knownFormat(m.Format) || m.Version != 1 {
 			return nil, fmt.Errorf("不是完整的应用数据备份")
 		}
 		return &Snapshot{Manifest: m}, nil
