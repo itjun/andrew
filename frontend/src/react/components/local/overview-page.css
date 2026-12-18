@@ -31,6 +31,7 @@
 .overview-section-heading { margin-bottom: var(--gap-card); }
 .overview-section-heading h2, .overview-section-heading button { display: flex; align-items: center; gap: 9px; min-height: 24px; font-size: 17px; font-weight: 600; }
 .overview-section-heading h2 svg { color: var(--color-muted); }
+html.malt .overview-section-heading h2 svg { color: var(--color-nav-selected-icon); }
 .overview-details-close:hover { background: var(--color-item-hover); }
 .local-summary-interfaces, .overview-system-info, .remote-agent-info {
   min-width: 0;
@@ -38,7 +39,7 @@
   padding: clamp(13px, 1.35cqw, 19px) clamp(18px, 2cqw, 28px);
   background: var(--color-sidebar);
 }
-.overview-system-info, .remote-agent-info { font-size: 14px; line-height: 1.55; font-variant-numeric: tabular-nums; }
+.overview-system-info, .remote-agent-info { background: var(--color-panel, var(--color-sidebar)); font-size: 14px; line-height: 1.55; font-variant-numeric: tabular-nums; }
 :is(.overview-system-info, .remote-agent-info) dt { color: var(--color-muted); }
 :is(.overview-system-info, .remote-agent-info) dd { min-width: 0; overflow-wrap: anywhere; }
 .overview-system-info {
@@ -85,7 +86,7 @@
 .local-summary-ip .text-copy button svg { flex-shrink: 0; color: var(--color-muted); }
 .local-summary-ip .text-copy button:hover svg { color: var(--color-info); }
 
-.overview-processes thead { background: var(--color-sidebar); font-size: 13px; }
+.overview-processes thead { background: var(--color-panel, var(--color-sidebar)); font-size: 13px; }
 .overview-processes tbody tr { height: 42px; }
 .overview-processes :is(th, td):is(:nth-child(2), :nth-child(3)) { text-align: right; white-space: nowrap; }
 .overview-processes td:last-child { font: 13px var(--font-mono); color: var(--color-muted); }

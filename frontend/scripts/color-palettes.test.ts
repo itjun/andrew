@@ -96,3 +96,69 @@ for (const mode of ["light", "dark"] as const) {
     expect(Object.values(colors).every((color) => /^#[0-9a-f]{6}$|^rgba\(/.test(color))).toBe(true);
   });
 }
+
+test("麦芽黄样式和色板一致，白蓝默认值不变", () => {
+  const light = css.match(/html\.malt \{([^}]+)}/)![1];
+  const dark = css.match(/html\.dark\.malt,\s*html\.board-http\.malt,\s*html\.malt \.board-mode,\s*html\.malt \.board-dialog \{([^}]+)}/)![1];
+  for (const [mode, source] of [["light", light], ["dark", dark]] as const) {
+    const definitions = Object.fromEntries(Array.from(source.matchAll(/^  (--[\w-]+): ([^;]+);/gm), match => [match[1], match[2]]));
+    expect(definitions).toMatchObject(paletteTokens(mode, "malt"));
+  }
+  expect(paletteTokens("light", "malt")).toMatchObject({
+    "--color-canvas": "#fffefa",
+    "--color-surface": "#fffefa",
+    "--color-toolbar": "#fffefa",
+    "--color-rail": "#f7f6ee",
+    "--color-sidebar": "#fafaf7",
+    "--color-panel": "#fef8ec",
+    "--color-item-selected": "#fef3dc",
+    "--color-nav-selected": "#fef3dc",
+    "--color-tab-selected": "#fef3dc",
+    "--color-item-selected-text": "#915b09",
+    "--color-nav-selected-text": "#915b09",
+    "--color-rail-selected-text": "#e8971c",
+    "--color-nav-selected-icon": "#e8971c",
+    "--meter-off": "#f2ecde",
+    "--color-link": "#9a6310",
+    "--color-ink": "#20201c",
+    "--color-muted": "#66655b",
+    "--color-line": "#e9e7da",
+    "--color-primary": "#fcc96b",
+    "--color-on-accent": "#31230c",
+    "--meter-ok": "#2ba471",
+  });
+  expect(paletteTokens("light")).toMatchObject({ "--color-primary": "#3373da", "--color-nav-selected": "#4576e3" });
+  expect(paletteTokens("dark", "malt")["--color-primary"]).toBe("#fcc96b");
+  expect(paletteTokens("dark", "malt")["--meter-ok"]).toBe("#059465");
+  expect(paletteTokens("dark", "malt")["--color-graphite"]).toBe("#181818");
+});
+
+for (const mode of ["light", "dark"] as const) {
+  test(`malt ${mode}: readable text and confirmed accent`, () => {
+    const colors = paletteTokens(mode, "malt");
+    const surfaces = ["--color-rail", "--color-canvas", "--color-toolbar", "--color-surface", "--color-raised", "--color-item-hover", "--color-item-selected"];
+    const check = (foreground: string, background: string, minimum: number) => {
+      expect(contrastRatio(colors[foreground as `--${string}`], colors[background as `--${string}`]), `${foreground} on ${background}`).toBeGreaterThanOrEqual(minimum);
+    };
+    for (const surface of surfaces) {
+      for (const foreground of ["--color-ink", "--color-muted", "--color-link", "--color-success-text", "--color-warn", "--color-danger", "--color-info"]) check(foreground, surface, 4.5);
+      check("--color-accent-focus", surface, 3);
+    }
+    check("--color-on-accent", "--color-primary", 4.5);
+    check("--color-on-accent-hover", mode === "light" ? "--color-primary" : "--color-primary-hover", 4.5);
+    check("--color-on-accent", "--color-primary-active", 4.5);
+    check("--color-nav-selected-text", "--color-nav-selected", 3);
+    // 确认稿的选中图标 #e8971c 落在浅奶油底上，比白蓝图标的 2.5 略低。
+    check("--color-rail-selected-text", "--color-rail-selected", mode === "light" ? 2 : 2.5);
+    check("--color-on-danger", "--color-danger-fill", 4.5);
+    check("--color-info", "--color-accent-soft", 4.5);
+    check("--color-item-selected-text", "--color-item-selected", 4.5);
+    expect(contrastRatio(mode === "dark" ? "#ffffff" : colors["--color-ink"], colors["--color-selection"]), `${mode} selection text`).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(colors["--color-selection"], colors["--color-surface"]), `${mode} selection on surface`).toBeGreaterThanOrEqual(mode === "dark" ? 3 : 1.5);
+    expect(colors["--color-card-track"]).toBe(colors["--meter-off"]);
+    const levels = ["--meter-ok", "--meter-warn", "--meter-danger"] as const;
+    expect(levels.map(key => colors[key])).toEqual(levels.map(key => paletteTokens(mode)[key]));
+    expect(new Set(levels.map(key => colors[key])).size).toBe(3);
+    for (const key of levels) check(key, "--color-surface", 3);
+  });
+}

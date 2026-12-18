@@ -55,7 +55,7 @@ import { Tag } from "@/react/components/ui/tag";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { usageBands } from "@/react/lib/usage-tone";
 import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
 import { AppsPage } from "@/react/pages/host-apps";
@@ -809,7 +809,7 @@ function MonitorPage({ host }: { host: string }) {
   const loadWord =
     loadPct < 30 ? "运行流畅" : loadPct < 70 ? "运行正常" : loadPct < 80 ? "运行缓慢" : "运行堵塞";
 
-  const themeMode = useThemeSignature();
+  const themeMode = useThemeKey();
   const memAxis = useMemo(() => {
     if (isLive) return binaryAxis(memSeries.map((p) => p.value), 0);
     return binaryAxis(history.map((p) => p.memUsed), 0);

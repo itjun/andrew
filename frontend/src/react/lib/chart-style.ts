@@ -1,6 +1,6 @@
 import * as echarts from "echarts";
 import { paletteTokens, type ColorTokens, type PaletteMode } from "./color-palettes";
-import { readThemeSignature } from "./use-theme-mode";
+import { readColorTheme, readThemeSignature } from "./use-theme-mode";
 import { bandTone, type UsageBands } from "./usage-tone";
 import { readThemeColor } from "./utils";
 
@@ -9,8 +9,9 @@ export const TREND_DOT = [2, 4]; // 应用事件的竖向参考线。
 
 /** DESGIN.md：所有趋势图共用的笔触、面积填充与浮层。每次构建 option 时重读主题。 */
 export function chartPalette(mode?: PaletteMode) {
-  const fallback = paletteTokens(mode ?? readThemeSignature());
-  const color = (name: keyof ColorTokens) => readThemeColor(name, fallback[name], mode);
+  const resolved = mode ?? readThemeSignature();
+  const fallback = paletteTokens(resolved, readColorTheme());
+  const color = (name: keyof ColorTokens) => readThemeColor(name, fallback[name], resolved);
   return {
     surface: color("--color-surface"),
     raised: color("--color-raised"),

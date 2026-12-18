@@ -4,7 +4,7 @@ import { ChartHost, lineOption } from "@/react/components/monitor/charts";
 import { Button } from "@/react/components/ui/button";
 import { trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
 import { readThemeColor } from "@/react/lib/utils";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { usageBands, usageTone } from "@/react/lib/usage-tone";
 import { boardHistorySeries, type BoardChartPoint, type BoardHistory } from "@/utils/boardHistory";
 import type { BoardHostCard } from "@/utils/boardModel";
@@ -79,7 +79,7 @@ const TrendPanel = memo(function TrendPanel({ label, host, value, detail, data, 
     observer.observe(container);
     return () => observer.disconnect();
   }, [compact]);
-  const theme = useThemeSignature();
+  const theme = useThemeKey();
   const option = useMemo(() => trendOption(data, label, from, to, fontSize, compact), [data, label, from, to, fontSize, compact, theme]);
   const hasData = data.some((p) => p[1] !== null);
   return (

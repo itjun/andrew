@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { speedtest } from "@/api";
 import { ChartHost, lineOption, TrendDirectionSwatch, type LineSeries } from "@/react/components/monitor/charts";
 import type { TrendDirection } from "@/react/lib/chart-style";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { formatBps, formatMs, pickBpsScale } from "./format";
 
 /**
@@ -17,7 +17,7 @@ export function LiveChart({
   streams?: boolean;
   height?: number;
 }) {
-  const theme = useThemeSignature();
+  const theme = useThemeKey();
   const option = useMemo(() => {
     // -O 预热段结束后 iperf3 从 0 重新计时，预热点与正式点混画会出现重复时刻
     const live = all.filter((s) => !s.omitted);

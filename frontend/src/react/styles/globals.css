@@ -235,6 +235,216 @@ html.board-http,
   --color-shell-accent: #cfe3ff;
 }
 
+/* 麦芽黄。白蓝仍走上面的默认值；这里只在 html.malt 时覆盖。 */
+html.malt {
+  --color-rail: #f7f6ee;
+  --color-sidebar: #fafaf7;
+  --color-canvas: #fffefa;
+  --color-surface: #fffefa;
+  --color-toolbar: #fffefa;
+  --color-raised: #fef8ec;
+  --color-item-hover: #f6f4ea;
+  --color-line: #e9e7da;
+  --color-rail-line: #e9e7da;
+  --color-line-veil: #e9e7da;
+  --meter-off: #f2ecde;
+  --color-card-track: #f2ecde;
+  --color-line-strong: #d4d0bc;
+  --color-ink: #20201c;
+  --color-nav-label: #20201c;
+  --color-item-selected-text: #915b09;
+  --color-nav-selected-text: #915b09;
+  --color-tab-selected-text: #915b09;
+  --color-rail-selected-label: #915b09;
+  --color-muted: #66655b;
+  --color-rail-label: #66655b;
+  --color-rail-icon: #66655b;
+  --color-nav-icon: #66655b;
+  --color-placeholder: rgba(32, 32, 28, 0.4);
+  --color-disabled: rgba(32, 32, 28, 0.26);
+  --color-item-selected: #fef3dc;
+  --color-rail-selected: #fef3dc;
+  --color-nav-selected: #fef3dc;
+  --color-tab-selected: #fef3dc;
+  --color-accent-soft: #fef3dc;
+  --color-accent-tint: #fef3dc;
+  --color-accent-veil: #fef3dc;
+  --color-info-soft: #fef3dc;
+  --color-nav-selected-gradient: linear-gradient(90deg, #fef3dc 0%, #fef3dc 100%);
+  --color-info-soft-hover: #faf0d4;
+  --color-info-track: #f6e7c0;
+  --color-selection: #e7c36a;
+  --color-rail-selected-text: #e8971c;
+  --color-nav-selected-icon: #e8971c;
+  --color-chart-1: #e8971c;
+  --color-accent: #fcc96b;
+  --color-primary: #fcc96b;
+  --color-accent-hover: #e8b04a;
+  --color-primary-hover: #e8b04a;
+  --color-accent-active: #d9a03a;
+  --color-primary-active: #d9a03a;
+  --color-link: #9a6310;
+  --color-info: #9a6310;
+  --color-accent-focus: #915b09;
+  --color-on-accent: #31230c;
+  --color-on-accent-hover: #31230c;
+  --color-on-danger: #ffffff;
+  --color-danger-fill: #ad352f;
+  --color-success: #2ba471;
+  --meter-ok: #2ba471;
+  --color-success-text: #006c45;
+  --color-success-soft: #e3f9e9;
+  --meter-warn: #e37318;
+  --color-warn: #954500;
+  --color-warn-soft: #fff1e9;
+  --color-warn-soft-hover: #ffe6d6;
+  --color-warn-track: #f3d9c8;
+  --meter-danger: #d54941;
+  --color-danger: #ad352f;
+  --color-danger-soft: #fff0ed;
+  --color-danger-soft-hover: #ffe3de;
+  --color-danger-track: #f5d5d0;
+  --color-heat-low: #fef8ec;
+  --color-heat-mid: #f6e0b0;
+  --color-heat-high: #e8c56a;
+  --color-io-read: #0080b0;
+  --color-chart-2: #0080b0;
+  --color-chart-gc: #0080b0;
+  --color-io-write: #c43695;
+  --color-chart-3: #c43695;
+  --color-chart-comparison: #8e56dd;
+  --color-category-yellow: #b38500;
+  --color-category-pink: #c43695;
+  --color-scrim: rgba(0, 0, 0, 0.6);
+  --color-tooltip: #2a241c;
+  --color-tooltip-text: #fffefa;
+  --color-graphite: #181818;
+  --color-graphite-text: #e8e8e8;
+  --color-rail-translucent: rgba(247, 246, 238, 0.6);
+  --color-shell-muted: #20201c;
+  --color-shell-accent: #2a1c08;
+  --color-panel: #fef8ec;
+}
+
+html.dark.malt,
+html.board-http.malt,
+html.malt .board-mode,
+html.malt .board-dialog {
+  --color-rail: #221f1a;
+  --color-sidebar: #2b2721;
+  --color-canvas: #161410;
+  --color-surface: #24201b;
+  --color-toolbar: #2e2a24;
+  --color-raised: #322e27;
+  --color-item-hover: #3a342c;
+  --color-line: #4a443b;
+  --color-rail-line: #4a443b;
+  --color-line-veil: #4a443b;
+  --meter-off: #3f392f;
+  --color-card-track: #3f392f;
+  --color-line-strong: #6e675c;
+  --color-ink: #f4efe6;
+  --color-nav-label: #f4efe6;
+  --color-item-selected-text: #f6d48a;
+  --color-nav-selected-text: #f6d48a;
+  --color-tab-selected-text: #f6d48a;
+  --color-rail-selected-label: #f6d48a;
+  --color-muted: #cbbfa8;
+  --color-rail-label: #cbbfa8;
+  --color-rail-icon: #cbbfa8;
+  --color-nav-icon: #cbbfa8;
+  --color-placeholder: rgba(244, 239, 230, 0.4);
+  --color-disabled: rgba(244, 239, 230, 0.26);
+  --color-item-selected: #3a3018;
+  --color-rail-selected: #3a3018;
+  --color-nav-selected: #3a3018;
+  --color-tab-selected: #3a3018;
+  --color-accent-soft: #3a3018;
+  --color-accent-tint: #3a3018;
+  --color-accent-veil: #3a3018;
+  --color-info-soft: #3a3018;
+  --color-nav-selected-gradient: linear-gradient(90deg, #3a3018 0%, #3a3018 100%);
+  --color-info-soft-hover: #463a22;
+  --color-info-track: #5c4a28;
+  --color-selection: #a06a20;
+  --color-rail-selected-text: #e8971c;
+  --color-nav-selected-icon: #e8971c;
+  --color-chart-1: #e8971c;
+  --color-accent: #fcc96b;
+  --color-primary: #fcc96b;
+  --color-accent-hover: #e8b04a;
+  --color-primary-hover: #e8b04a;
+  --color-accent-active: #f8dc9a;
+  --color-primary-active: #f8dc9a;
+  --color-link: #f0c36a;
+  --color-info: #f0c36a;
+  --color-accent-focus: #f0c36a;
+  --color-on-accent: #31230c;
+  --color-on-accent-hover: #31230c;
+  --color-on-danger: #ffffff;
+  --color-danger-fill: #a03f46;
+  --color-success: #059465;
+  --meter-ok: #059465;
+  --color-success-text: #46bf96;
+  --color-success-soft: #193a2a;
+  --meter-warn: #cf6e2d;
+  --color-warn: #e8935c;
+  --color-warn-soft: #4f2a1d;
+  --color-warn-soft-hover: #562f21;
+  --color-warn-track: #70402e;
+  --meter-danger: #c64751;
+  --color-danger: #ec888e;
+  --color-danger-soft: #472324;
+  --color-danger-soft-hover: #4f2729;
+  --color-danger-track: #683638;
+  --color-heat-low: #3a3018;
+  --color-heat-mid: #5c4520;
+  --color-heat-high: #7a5a28;
+  --color-io-read: #41b8f2;
+  --color-chart-2: #41b8f2;
+  --color-chart-gc: #41b8f2;
+  --color-io-write: #ff79cd;
+  --color-chart-3: #ff79cd;
+  --color-chart-comparison: #c69cff;
+  --color-category-yellow: #ffd36d;
+  --color-category-pink: #ff79cd;
+  --color-scrim: rgba(0, 0, 0, 0.4);
+  --color-tooltip: #f4efe6;
+  --color-tooltip-text: #241c12;
+  --color-graphite: #181818;
+  --color-graphite-text: #e8e8e8;
+  --color-rail-translucent: rgba(34, 31, 26, 0.72);
+  --color-shell-muted: #f4efe6;
+  --color-shell-accent: #ffe7b0;
+  --color-panel: #322c22;
+}
+
+/* 麦芽黄 --color-accent 只做填充。浅底文字改链接色，焦点环用 accent-focus。白蓝不进这里。 */
+html.malt :is(.text-accent, .hover\:text-accent:hover, .hover\:text-accent-hover:hover) {
+  color: var(--color-link);
+}
+html.malt .bg-on-accent .text-accent {
+  color: var(--color-accent);
+}
+html.malt .host-rack-new-row[data-active="true"],
+html.malt .host-card:not([data-host-tone]).is-selected .host-card-name,
+html.malt .host-card-selection,
+html.malt .config-data-safety,
+html.malt .config-data-backup-location-action,
+html.malt .config-data-backup-action,
+html.malt .board-host__trend,
+html.malt .board-app-list .board-app-list__more:not(.is-critical, .is-unknown),
+html.malt .host-home-scroll-hint {
+  color: var(--color-link);
+}
+html.malt .host-home-scroll-hint:hover {
+  color: var(--color-ink);
+}
+html.malt :focus-visible,
+html.malt .settings-appearance input:focus-visible + .settings-appearance-frame {
+  outline-color: var(--color-accent-focus);
+}
+
 @layer base {
   html,
   body,
@@ -390,6 +600,10 @@ pre,
   background-color: var(--color-sidebar);
 }
 
+html.malt .shell-app-toolbar {
+  background-color: var(--color-toolbar);
+}
+
 /* Only the native controller can enable this attribute; browser/HTTP surfaces stay solid. */
 html:is([data-window-material="mica"], [data-window-material="translucent"], [data-window-material="sidebar"]),
 html:is([data-window-material="mica"], [data-window-material="translucent"], [data-window-material="sidebar"]) body,
@@ -435,12 +649,12 @@ html:not(.dark) .workspace-sidebar :is(.rail-item, .notify-navigation h3, .notif
   color: var(--color-nav-icon);
 }
 html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"]) svg {
-  color: var(--color-nav-selected-text);
+  color: var(--color-nav-selected-icon, var(--color-nav-selected-text));
 }
 
 /* 系统提高对比度时，加深 B 选中蓝与实体按钮；A 仍无蓝底。 */
 @media (prefers-contrast: more) {
-  html:not(.dark) body {
+  html:not(.dark):not(.malt) body {
     --color-nav-selected: #2b66c7;
     --color-nav-selected-gradient: linear-gradient(90deg, #2b66c7 0%, #3a72d4 50%, #4576e3 100%);
     --color-rail-label: #393939;
@@ -845,7 +1059,7 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
 .module-rail .module-rail-item[aria-current="page"] {
   transition-property: color;
   background-color: var(--color-rail-selected);
-  color: var(--color-rail-selected-text);
+  color: var(--color-rail-selected-label, var(--color-rail-selected-text));
   font-weight: 600;
 }
 .module-rail .module-rail-item[aria-current="page"] > svg {
@@ -868,7 +1082,7 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
   font-weight: 600;
 }
 .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"], .settings-navigation button[aria-current="page"], .notify-nav-entry[aria-current="page"]) svg {
-  color: var(--color-nav-selected-text);
+  color: var(--color-nav-selected-icon, var(--color-nav-selected-text));
 }
 
 /* 滑动时只绘制一份选中底，悬停底色不能挡住它。 */

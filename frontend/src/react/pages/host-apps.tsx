@@ -23,7 +23,7 @@ import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { ChartHost } from "@/react/components/monitor/charts";
 import { chartPalette, TREND_DOT, trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { readThemeColor } from "@/react/lib/utils";
 import { updateSettings, useSettings } from "@/react/state/settings";
 import { clampContextMenuPos } from "@/utils/contextMenuPos";
@@ -1212,7 +1212,7 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }
   const jarX = useMemo(() => jarPts.map((p) => timeLabel(p.ts)), [jarPts]);
   const hostX = useMemo(() => hostPts.map((p) => timeLabel(p.ts)), [hostPts]);
 
-  const chartTheme = useThemeSignature();
+  const chartTheme = useThemeKey();
   const heapOption = useMemo(() => {
     return lineOption({
       xData: jarX,

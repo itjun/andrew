@@ -112,22 +112,66 @@
         background: #242424;
         box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08);
       }
+      /* 麦芽黄首屏：class 在下面的脚本里加上，先于 globals.css */
+      html.malt,
+      html.malt body,
+      html.malt #app,
+      html.malt .boot-skel,
+      html.malt .boot-tb-r,
+      html.malt .boot-main,
+      html.malt .boot-card,
+      html.malt .boot-tile {
+        background: #fffefa;
+        background-color: #fffefa;
+      }
+      html.malt .boot-tb-l,
+      html.malt .boot-side {
+        background: #f7f6ee;
+        box-shadow: inset 72px 0 0 #fafaf7;
+      }
+      html.malt .boot-card,
+      html.malt .boot-tile { box-shadow: 0 0 0 1px #e9e7da; }
+      html.dark.malt,
+      html.dark.malt body,
+      html.dark.malt #app,
+      html.dark.malt .boot-skel {
+        background: #161410;
+        background-color: #161410;
+      }
+      html.dark.malt .boot-tb-r { background: #2e2a24; }
+      html.dark.malt .boot-tb-l,
+      html.dark.malt .boot-side {
+        background: #221f1a;
+        box-shadow: inset 72px 0 0 #2b2721;
+      }
+      html.dark.malt .boot-main,
+      html.dark.malt .boot-card,
+      html.dark.malt .boot-tile {
+        background: #24201b;
+        box-shadow: 0 0 0 1px rgba(244, 239, 230, 0.12);
+      }
     </style>
     <script>
       (function () {
         // 颜色模式默认「跟随系统」；读取已存偏好后在首屏就铺对深浅色，避免先白后黑闪烁
         var pref = "";
+        var theme = "";
         try {
           var raw = localStorage.getItem("ipannel.settings.v1");
-          if (raw) pref = (JSON.parse(raw) || {}).appearance || "";
+          if (raw) {
+            var stored = JSON.parse(raw) || {};
+            pref = stored.appearance || "";
+            theme = stored.colorTheme || "";
+          }
         } catch (e) {}
         if (pref !== "light" && pref !== "dark" && pref !== "system") pref = "system";
+        if (theme !== "malt") theme = "classic";
         var dark =
           pref === "dark" ||
           (pref === "system" &&
             !!window.matchMedia &&
             window.matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.className = dark ? "dark" : "light";
+        document.documentElement.className = (dark ? "dark" : "light") + (theme === "malt" ? " malt" : "");
         document.documentElement.style.colorScheme = dark ? "dark" : "light";
         try {
           var n = Number(localStorage.getItem("ipannel.sidebarWidth"));

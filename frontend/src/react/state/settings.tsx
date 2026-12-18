@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { api, type notifysubs } from "@/api";
-import { applyColorPalette } from "@/react/lib/color-palettes";
+import { applyColorPalette, type ColorTheme } from "@/react/lib/color-palettes";
 import { USAGE_DANGER, USAGE_WARN } from "@/react/lib/usage-tone";
 import {
   ALL_ALERT_KINDS,
@@ -45,6 +45,8 @@ export type NotifyContentField =
 
 export type AppSettings = {
   appearance: AppearancePref;
+  /** 白蓝 classic / 麦芽黄 malt，与明暗模式分开存 */
+  colorTheme: ColorTheme;
   /** 界面字体：菜单、侧栏、按钮、主机名、表格普通文字等；空串 = 系统默认 */
   fontFamily: string;
   /** 等宽字体：IP、版本号、数值、路径、日志、配置编辑器；空串 = 系统默认 */
@@ -92,6 +94,7 @@ export type AppSettings = {
 
 export const SETTINGS_DEFAULTS: AppSettings = {
   appearance: "system",
+  colorTheme: "classic",
   fontFamily: "",
   monoFontFamily: "",
   fontSize: 14,
@@ -143,6 +146,10 @@ function parseAppearance(value: unknown): AppearancePref {
     return value;
   }
   return SETTINGS_DEFAULTS.appearance;
+}
+
+function parseColorTheme(value: unknown): ColorTheme {
+  return value === "malt" || value === "classic" ? value : "classic";
 }
 
 function parseDiskChart(value: unknown): DiskChart {
@@ -257,6 +264,7 @@ function loadSettings(): AppSettings {
       fontFamily,
       monoFontFamily,
       appearance: parseAppearance(parsed.appearance),
+      colorTheme: parseColorTheme(parsed.colorTheme),
       alertContentKinds:
         parsed.alertContentKinds || SETTINGS_DEFAULTS.alertContentKinds,
       notifyContentFields:
@@ -313,6 +321,7 @@ export function applyAppearanceToDocument(
   fontSize?: number,
   monoFontFamily?: string,
   forcedResolved?: ResolvedAppearance,
+  colorTheme: ColorTheme = "classic",
 ) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -320,7 +329,7 @@ export function applyAppearanceToDocument(
   root.classList.remove("light", "dark");
   root.classList.add(resolved);
   root.style.colorScheme = resolved;
-  applyColorPalette(root, resolved);
+  applyColorPalette(root, resolved, colorTheme);
   root.style.background = root.dataset.windowMaterial && root.dataset.windowMaterial !== "classic" ? "transparent" : "var(--color-canvas)";
   if (typeof fontFamily === "string") {
     if (fontFamily) {
@@ -366,6 +375,8 @@ function syncSystemAppearanceWatch(pref: AppearancePref) {
       current.fontFamily,
       current.fontSize,
       current.monoFontFamily,
+      undefined,
+      current.colorTheme,
     );
   };
   mediaQuery.addEventListener("change", mediaListener);
@@ -377,6 +388,8 @@ function applySettings(settings: AppSettings) {
     settings.fontFamily,
     settings.fontSize,
     settings.monoFontFamily,
+    undefined,
+    settings.colorTheme,
   );
   syncSystemAppearanceWatch(settings.appearance);
 }
@@ -392,6 +405,7 @@ export function applySystemAppearanceHint(dark: boolean) {
     current.fontSize,
     current.monoFontFamily,
     dark ? "dark" : "light",
+    current.colorTheme,
   );
 }
 
@@ -407,6 +421,8 @@ function syncNativeAppearance() {
         current.fontFamily,
         current.fontSize,
         current.monoFontFamily,
+        undefined,
+        current.colorTheme,
       ),
     )
     .catch(() => {});
@@ -544,6 +560,9 @@ export function updateSettings(patch: Partial<AppSettings>) {
   if (patch.hostHomeRacks !== undefined) current.hostHomeRows = hostRackRows(patch.hostHomeRacks);
   if (patch.appearance !== undefined) {
     current.appearance = parseAppearance(patch.appearance);
+  }
+  if (patch.colorTheme !== undefined) {
+    current.colorTheme = parseColorTheme(patch.colorTheme);
   }
   if (
     patch.alertWarnPercent !== undefined ||

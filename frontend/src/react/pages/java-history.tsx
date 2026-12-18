@@ -6,7 +6,7 @@ import { Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog";
 import { Select } from "@/react/components/ui/select";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { instanceKey, type Instance, type ProcessSample } from "@/utils/componentMonitor";
 import { javaRun, javaSeries, type JavaGroup } from "@/utils/javaMonitor";
 import { formatBytes } from "@/utils/format";
@@ -25,7 +25,8 @@ type Props = {
 };
 
 export function JavaHistory({ group, child, host, history, onClose }: Props) {
-  const colorMode = useThemeSignature();
+  const themeKey = useThemeKey();
+  const colorMode = themeKey.startsWith("dark") ? "dark" : "light";
   const isApp = !!group.rule || group.key.startsWith("spring:");
   const selected = child ?? (!isApp ? group.rows[0] : undefined);
   const [run, setRun] = useState(selected ? javaRun(selected.bootId || "", selected) : "");

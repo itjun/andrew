@@ -213,6 +213,17 @@ test("远程网络摘要优先展示物理网卡，详情保留全部网卡，�
   expect(stale).not.toContain('bg-success-soft');
 });
 
+test("概览圆环直接使用健康分级色，显式温度分档优先于满格百分比", () => {
+  for (const [value, expected] of [[32.5, "ok"], [74.6, "ok"], [82.6, "ok"], [85, "warn"], [94.9, "warn"], [95, "danger"]] as const) {
+    const html = renderToStaticMarkup(createElement(ResourceRing, { value, label: "CPU", valueText: `${value}%`, children: "CPU" }));
+    expect(html).toContain(`stroke:var(--meter-${expected})`);
+  }
+  const temperature = renderToStaticMarkup(createElement(ResourceRing, {
+    value: 88, max: 120, tone: "danger", label: "温度", valueText: "88°C", children: "温度",
+  }));
+  expect(temperature).toContain("stroke:var(--meter-danger)");
+});
+
 test("圆环的零、满格、超量与未知值不会误报占比", () => {
   for (const value of [0, 0.1, 50, 100, 150, undefined, NaN]) {
     const html = renderToStaticMarkup(createElement(ResourceRing, { value, label: "CPU", valueText: String(value), children: "CPU" }));

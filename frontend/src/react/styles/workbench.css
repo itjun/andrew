@@ -44,10 +44,10 @@
 }
 .workbench-tab-selection,
 .workbench-tabs:not([data-moving]) .workbench-tab.is-active {
-  background-color: var(--color-surface);
+  background-color: var(--color-tab-selected, var(--color-surface));
 }
 .workbench-tab.is-active {
-  color: var(--color-info);
+  color: var(--color-tab-selected-text, var(--color-info));
 }
 .workbench-more[aria-expanded="true"] {
   background-color: var(--color-item-selected);

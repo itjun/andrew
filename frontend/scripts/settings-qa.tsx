@@ -56,14 +56,14 @@ const { SidebarProvider } = await import("@/react/state/sidebar");
 const { PageRefreshProvider } = await import("@/react/state/page-refresh");
 const { WorkspaceLayout } = await import("@/react/components/workspace-layout");
 const { SettingsPage } = await import("@/react/pages/settings-page");
-const { useThemeSignature } = await import("@/react/lib/use-theme-mode");
+const { useThemeKey } = await import("@/react/lib/use-theme-mode");
 const { ChartHost, lineOption } = await import("@/react/components/monitor/charts");
 const { ResourceRing } = await import("@/react/components/ui/resource-ring");
 const { Meter } = await import("@/react/components/ui/meter");
 await import("@/react/components/board/board.css");
 
 function PaletteMonitorFixture() {
-  const theme = useThemeSignature();
+  const theme = useThemeKey();
   const option = React.useMemo(() => lineOption(["12:00", "12:05", "12:10", "12:15", "12:20", "12:25"], [
     { name: "接收", direction: "read", data: [80, 160, 130, 210, 170, 220] },
     { name: "发送", direction: "write", data: [35, 70, 50, 95, 65, 110] },

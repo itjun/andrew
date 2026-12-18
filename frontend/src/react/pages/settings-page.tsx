@@ -36,7 +36,7 @@ import { formatErr } from "@/utils/format";
 
 import { detectAppOs } from "@/react/lib/platform";
 import { SETTINGS_SECTIONS, settingsShortcuts } from "@/react/lib/settings-model";
-import { AppearancePreviews } from "@/react/components/settings-appearance";
+import { AppearancePreviews, ThemePreviews } from "@/react/components/settings-appearance";
 import type { SettingsSection } from "@/react/state/session";
 import "@/react/styles/settings.css";
 
@@ -109,6 +109,7 @@ export function SettingsPage() {
 
   const changed =
     settings.appearance !== SETTINGS_DEFAULTS.appearance ||
+    settings.colorTheme !== SETTINGS_DEFAULTS.colorTheme ||
     settings.fontFamily !== SETTINGS_DEFAULTS.fontFamily ||
     settings.monoFontFamily !== SETTINGS_DEFAULTS.monoFontFamily ||
     settings.fontSize !== SETTINGS_DEFAULTS.fontSize ||
@@ -148,8 +149,11 @@ export function SettingsPage() {
         />
 
         {session.settingsSection === "look" ? <SettingsSectionBlock id="look" actions={resetButton}>
+            <SettingRow label="主题">
+              <ThemePreviews value={settings.colorTheme} onChange={(colorTheme) => updateSettings({ colorTheme })} />
+            </SettingRow>
             <SettingRow label="明暗模式">
-              <AppearancePreviews os={os} value={settings.appearance} onChange={(appearance) => updateSettings({ appearance })} />
+              <AppearancePreviews os={os} colorTheme={settings.colorTheme} value={settings.appearance} onChange={(appearance) => updateSettings({ appearance })} />
             </SettingRow>
             <FontSettingRow
               label="界面字体"

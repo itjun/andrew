@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { applyColorPalette, paletteTokens, type PaletteMode } from "./color-palettes";
+import { applyColorPalette, paletteTokens, type ColorTheme, type PaletteMode } from "./color-palettes";
+import { readColorTheme } from "./use-theme-mode";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -10,7 +11,7 @@ export function cn(...inputs: ClassValue[]) {
 export function readThemeColor(varName: string, fallback: string, mode?: PaletteMode): string {
   if (typeof document === "undefined") return fallback;
   if (mode && !document.documentElement.classList.contains("board-http")) {
-    const color = paletteTokens(mode)[varName as `--${string}`];
+    const color = paletteTokens(mode, readColorTheme())[varName as `--${string}`];
     if (color) return color;
   }
   const value = getComputedStyle(document.documentElement)
@@ -37,6 +38,7 @@ export function applySavedFont(isBoard = false) {
     parsed.appearance === "system"
       ? parsed.appearance
       : "system";
+  const colorTheme: ColorTheme = parsed.colorTheme === "malt" ? "malt" : "classic";
   const root = document.documentElement;
   const resolved = isBoard ? "dark" :
     appearance === "system"
@@ -47,7 +49,7 @@ export function applySavedFont(isBoard = false) {
   root.classList.remove("light", "dark");
   root.classList.add(resolved);
   root.style.colorScheme = resolved;
-  applyColorPalette(root, resolved);
+  applyColorPalette(root, resolved, colorTheme);
   root.style.background = "var(--color-canvas)";
   if (typeof parsed.fontFamily === "string" && parsed.fontFamily) {
     root.style.setProperty("--app-font-family", parsed.fontFamily);
