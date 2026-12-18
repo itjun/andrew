@@ -61,7 +61,7 @@ for deb in "${debs[@]}"; do
     echo "跳过 $deb（Package: $pkg，Architecture: $arch）" >&2
     continue
   fi
-  cp "$deb" "$out_dir/pool/main/1panel_${ver}_amd64.deb"
+  cp "$deb" "$out_dir/pool/main/andrew_${ver}_amd64.deb"
   kept=$((kept + 1))
 done
 if [[ "$kept" -eq 0 ]]; then

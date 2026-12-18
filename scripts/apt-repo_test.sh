@@ -83,9 +83,9 @@ Architecture: amd64
 Maintainer: test <test@example.com>
 Description: test package
 EOF
-dpkg-deb --root-owner-group --build "$work/pkg" "$work/1panel_0.0.1-1_amd64.deb" >/dev/null
+dpkg-deb --root-owner-group --build "$work/pkg" "$work/andrew_0.0.1-1_amd64.deb" >/dev/null
 mkdir -p "$work/debs"
-cp "$work/1panel_0.0.1-1_amd64.deb" "$work/debs/"
+cp "$work/andrew_0.0.1-1_amd64.deb" "$work/debs/"
 
 bash scripts/apt-repo.sh --debs "$work/debs" --out "$work/repo" --key "$work/secret.asc"
 
@@ -99,7 +99,7 @@ grep -q '^Package: andrew$' "$work/repo/dists/stable/main/binary-amd64/Packages"
 grep -q '^Version: 0.0.1-1$' "$work/repo/dists/stable/main/binary-amd64/Packages" || fail "Packages 缺少版本"
 pkg_hash=$(openssl dgst -sha256 "$work/repo/dists/stable/main/binary-amd64/Packages" | awk '{print $NF}')
 grep -q "$pkg_hash" "$work/repo/dists/stable/Release" || fail "Release 的 SHA256 与 Packages 不一致"
-grep -q 'pool/main/1panel_0.0.1-1_amd64.deb' "$work/repo/dists/stable/main/binary-amd64/Packages" || fail "Packages 缺少文件路径"
+grep -q 'pool/main/andrew_0.0.1-1_amd64.deb' "$work/repo/dists/stable/main/binary-amd64/Packages" || fail "Packages 缺少文件路径"
 [[ -f "$work/repo/dists/stable/Release.gpg" ]] || fail "缺少 Release.gpg"
 
 mkdir -p "$work/old/DEBIAN"
