@@ -289,7 +289,7 @@ func TestExportWithRealWorker(t *testing.T) {
 	if _, err := archive.Next(); err != io.EOF {
 		t.Fatalf("unexpected historical archive: %v", err)
 	}
-	entries, _ := filepath.Glob(filepath.Join(remoteTemp, "1panel-nginx-*"))
+	entries, _ := filepath.Glob(filepath.Join(remoteTemp, "andrew-nginx-*"))
 	if len(entries) != 0 {
 		t.Fatalf("remote archive was not removed: %v", entries)
 	}

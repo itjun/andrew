@@ -149,7 +149,7 @@ class WorkerTests(unittest.TestCase):
         with patch.object(worker, "check_environment"), patch.object(worker.shutil, "disk_usage", return_value=ENOUGH), patch.object(worker, "compress", side_effect=RuntimeError("test failure")), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "test failure"):
                 worker.run(str(self.root), str(self.archive_dir), str(self.archive_dir))
-        self.assertFalse(list(self.archive_dir.glob("1panel-nginx-*")))
+        self.assertFalse(list(self.archive_dir.glob("andrew-nginx-*")))
         os.close(worker.acquire_lock(str(self.archive_dir)))
 
     def test_local_preflight_must_acknowledge_before_compression(self):
@@ -157,7 +157,7 @@ class WorkerTests(unittest.TestCase):
         with patch.object(worker, "check_environment"), patch.object(worker.shutil, "disk_usage", return_value=ENOUGH), patch.object(worker.LOCAL_READY, "wait", return_value=False), contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(RuntimeError, "未开始压缩"):
                 worker.run(str(self.root), str(self.archive_dir), str(self.archive_dir))
-        self.assertFalse(list(self.archive_dir.glob("1panel-nginx-*")))
+        self.assertFalse(list(self.archive_dir.glob("andrew-nginx-*")))
 
     def test_memory_filesystem_is_rejected(self):
         with patch.object(worker.sys, "platform", "linux"), patch.object(worker.subprocess, "check_output", return_value=b"tmpfs"):
@@ -200,7 +200,7 @@ class WorkerTests(unittest.TestCase):
         self.assertNotEqual(process.wait(timeout=5), 0)
         with self.assertRaises(ProcessLookupError):
             os.kill(int(child_pid.read_text()), 0)
-        self.assertFalse(list(self.archive_dir.glob("1panel-nginx-*")))
+        self.assertFalse(list(self.archive_dir.glob("andrew-nginx-*")))
         self.assertEqual(process.stdout.read(), b"")
         process.stdout.close()
         process.stderr.close()
@@ -295,7 +295,7 @@ class WorkerTests(unittest.TestCase):
                 worker.run(str(self.root), str(self.archive_dir), str(self.archive_dir))
         self.assertEqual(len(children), 1)
         self.assertEqual(children[0].returncode, 42)
-        self.assertFalse(list(self.archive_dir.glob("1panel-nginx-*")))
+        self.assertFalse(list(self.archive_dir.glob("andrew-nginx-*")))
 
     def test_disk_drop_terminates_stalled_compressor_and_removes_archive(self):
         (self.root / "access.log").write_bytes(self.today_line() * 16384)
@@ -317,7 +317,7 @@ class WorkerTests(unittest.TestCase):
         self.assertIsNotNone(children[0].returncode)
         with self.assertRaises(ProcessLookupError):
             os.kill(children[0].pid, 0)
-        self.assertFalse(list(self.archive_dir.glob("1panel-nginx-*")))
+        self.assertFalse(list(self.archive_dir.glob("andrew-nginx-*")))
 
     def test_compressor_setup_failure_still_reaps_started_child(self):
         popen, children = subprocess.Popen, []

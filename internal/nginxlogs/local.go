@@ -165,7 +165,7 @@ func ExportLocal(ctx context.Context, root, temporaryDir, destination string, pr
 		}
 	}
 	emit()
-	archive, err := os.CreateTemp(temporaryDir, ".1panel-nginx-*.tar.zst")
+	archive, err := os.CreateTemp(temporaryDir, ".andrew-nginx-*.tar.zst")
 	if err != nil {
 		return err
 	}
@@ -244,7 +244,7 @@ func ExportLocal(ctx context.Context, root, temporaryDir, destination string, pr
 	if _, err = archive.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	output, err := os.CreateTemp(filepath.Dir(destination), ".1panel-nginx-*.part")
+	output, err := os.CreateTemp(filepath.Dir(destination), ".andrew-nginx-*.part")
 	if err != nil {
 		return err
 	}

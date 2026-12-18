@@ -214,7 +214,7 @@ def compress(files, directory, progress):
 
 
 def acquire_lock(parent):
-    name = os.path.join(parent, ".1panel-nginx-export-%d.lock" % os.getuid())
+    name = os.path.join(parent, ".andrew-nginx-export-%d.lock" % os.getuid())
     fd = os.open(name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     try:
         info = os.fstat(fd)
@@ -281,7 +281,7 @@ def run(root, parent, lock_parent="/tmp"):
              available=usage.free, required=budget, reserve=reserve)
         if not LOCAL_READY.wait(timeout=15):
             raise RuntimeError("等待本地磁盘空间检查超时，未开始压缩")
-        directory = tempfile.mkdtemp(prefix="1panel-nginx-", dir=parent)
+        directory = tempfile.mkdtemp(prefix="andrew-nginx-", dir=parent)
         done, last = 0, None
         def progress(size):
             nonlocal done, last

@@ -7,9 +7,9 @@ func TestParseNginxInstalled(t *testing.T) {
 		name, output         string
 		isInstalled, isError bool
 	}{
-		{"installed", "=1PANEL_NGINX=installed\n", true, false},
-		{"missing", "=1PANEL_NGINX=missing\n", false, false},
-		{"login banner", "Welcome\r\n=1PANEL_NGINX=installed\r\n", true, false},
+		{"installed", "=ANDREW_NGINX=installed\n", true, false},
+		{"missing", "=ANDREW_NGINX=missing\n", false, false},
+		{"login banner", "Welcome\r\n=ANDREW_NGINX=installed\r\n", true, false},
 		{"empty response", "", false, true},
 		{"permission error", "Permission denied", false, true},
 		{"unexpected response", "nginx: not found", false, true},

@@ -120,8 +120,10 @@ func containerComponent(name, image string) string {
 	if id := serviceComponent(repo); id != "" {
 		return id
 	}
-	if strings.HasPrefix(name, "1panel-") {
-		return serviceComponent(strings.TrimPrefix(name, "1panel-"))
+	for _, prefix := range []string{"andrew-", "1panel-"} {
+		if strings.HasPrefix(name, prefix) {
+			return serviceComponent(strings.TrimPrefix(name, prefix))
+		}
 	}
 	return ""
 }

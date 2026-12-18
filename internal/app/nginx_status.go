@@ -19,11 +19,11 @@ func (s *Files) IsNginxInstalled(host string) (bool, error) {
 		Stdin: `p=$(command -v nginx 2>/dev/null)
 for candidate in "$p" /usr/sbin/nginx /usr/local/sbin/nginx /usr/local/bin/nginx /usr/local/nginx/sbin/nginx /opt/nginx/sbin/nginx /opt/homebrew/bin/nginx; do
   if [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ]; then
-    echo '=1PANEL_NGINX=installed'
+    echo '=ANDREW_NGINX=installed'
     exit 0
   fi
 done
-echo '=1PANEL_NGINX=missing'
+echo '=ANDREW_NGINX=missing'
 `,
 	})
 	if err != nil {
@@ -35,9 +35,9 @@ echo '=1PANEL_NGINX=missing'
 func parseNginxInstalled(output string) (bool, error) {
 	for _, line := range strings.Split(output, "\n") {
 		switch strings.TrimSpace(line) {
-		case "=1PANEL_NGINX=installed":
+		case "=ANDREW_NGINX=installed":
 			return true, nil
-		case "=1PANEL_NGINX=missing":
+		case "=ANDREW_NGINX=missing":
 			return false, nil
 		}
 	}
