@@ -141,10 +141,13 @@ async function pollHost(host: string): Promise<void> {
   } catch {
     return;
   }
-  try {
-    disks = (await api.collectDisks(host)) || [];
-  } catch {
-    disks = [];
+  // 分区列表只有磁盘指标用到；没订阅就不拉，每拍省一次 df 和整段响应
+  if (subscribed.has("disk")) {
+    try {
+      disks = (await api.collectDisks(host)) || [];
+    } catch {
+      disks = [];
+    }
   }
   if (!ov) return;
 

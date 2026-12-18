@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"andrew/internal/agentapi"
 	"andrew/internal/aptsource"
 	"andrew/internal/monitor"
 	"andrew/internal/sshd"
@@ -264,7 +265,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/stats", s.handleAdminStats)
 	mux.HandleFunc("POST /admin/cleanup", s.handleAdminCleanup)
 
-	return s.auth(mux)
+	return s.auth(compactGET(mux))
 }
 
 // auth Bearer token 校验（token 为空时全放行）
@@ -307,8 +308,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h)
 }
 
-// handleCurrent 最新采样 + 静态信息（概览页轮询用，零命令执行）
-func (s *Server) handleCurrent(w http.ResponseWriter, _ *http.Request) {
+// handleCurrent 最新采样 + 静态信息（概览页轮询用，零命令执行）；info=0 时静态信息只给采集时间
+func (s *Server) handleCurrent(w http.ResponseWriter, r *http.Request) {
 	cur, err := s.store.Current()
 	if errors.Is(err, ErrNoData) {
 		writeErr(w, http.StatusNotFound, "尚无采样数据，请稍候")
@@ -318,7 +319,12 @@ func (s *Server) handleCurrent(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, CurrentResponse{Metrics: *cur, Info: s.hostInfo()})
+	info := s.hostInfo()
+	if r.URL.Query().Get("info") == "0" {
+		writeJSON(w, http.StatusOK, agentapi.CurrentLiteResponse{Metrics: *cur, InfoAt: info.CollectedAt})
+		return
+	}
+	writeJSON(w, http.StatusOK, CurrentResponse{Metrics: *cur, Info: info})
 }
 
 func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {

@@ -57,6 +57,14 @@ type CurrentResponse struct {
 	Info    HostInfo     `json:"info"`
 }
 
+// CurrentLiteResponse /metrics/current?info=0 响应：不带静态信息，只给它的采集时间，
+// 面板据 InfoAt 判断缓存的 HostInfo 是否需要重取 /info。旧版 agent 忽略参数，Info 非空。
+type CurrentLiteResponse struct {
+	Metrics CurrentPoint `json:"metrics"`
+	Info    *HostInfo    `json:"info,omitempty"`
+	InfoAt  int64        `json:"infoAt,omitempty"`
+}
+
 // RangePoint 历史序列统一数据点（raw 与 agg 两种来源都折算成它）
 type RangePoint struct {
 	TS            int64   `json:"ts"`

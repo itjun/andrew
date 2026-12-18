@@ -80,7 +80,23 @@ type Client struct {
 	mu     sync.Mutex
 	token  string
 	client *http.Client
+	// 按请求 URI 缓存带 ETag 的响应体，内容未变时 agent 回 304、不重发正文
+	etags   map[string]etagEntry
+	etagSeq uint64
+	// /metrics/current 精简请求不带静态信息，按 agent 给的采集时间复用
+	info *HostInfo
 }
+
+type etagEntry struct {
+	etag string
+	body []byte
+	seq  uint64
+}
+
+const (
+	etagCacheMax  = 32
+	etagBodyLimit = 4 << 20
+)
 
 // Pool 按主机缓存 Client
 type Pool struct {
@@ -412,6 +428,40 @@ func (c *Client) ResetToken() {
 // GetJSON GET 并反序列化；slow=true 用于重的按需采集端点。
 // 瞬态错误（复用的隧道连接被对端关闭等）自动重试一次——GET 幂等，安全。
 func (c *Client) GetJSON(ctx context.Context, path string, out any, slow ...bool) error {
+	if cur, ok := out.(*CurrentResponse); ok && path == "/metrics/current" {
+		return c.getCurrent(ctx, cur)
+	}
+	return c.getJSON(ctx, path, out, slow...)
+}
+
+// getCurrent 用 info=0 只取最新采样；静态信息仅在 agent 刷新后（InfoAt 变化）重取 /info。
+// 旧版 agent 忽略参数、照常返回 info，直接采用并缓存。
+func (c *Client) getCurrent(ctx context.Context, out *CurrentResponse) error {
+	var lite agentapi.CurrentLiteResponse
+	if err := c.getJSON(ctx, "/metrics/current?info=0", &lite); err != nil {
+		return err
+	}
+	if lite.Info == nil {
+		c.mu.Lock()
+		cached := c.info
+		c.mu.Unlock()
+		if cached == nil || cached.CollectedAt != lite.InfoAt {
+			var info HostInfo
+			if err := c.getJSON(ctx, "/info", &info); err != nil {
+				return err
+			}
+			cached = &info
+		}
+		lite.Info = cached
+	}
+	c.mu.Lock()
+	c.info = lite.Info
+	c.mu.Unlock()
+	*out = CurrentResponse{Metrics: lite.Metrics, Info: *lite.Info}
+	return nil
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, out any, slow ...bool) error {
 	timeout := fastTimeout
 	if len(slow) > 0 && slow[0] {
 		timeout = slowTimeout
@@ -489,16 +539,63 @@ func (c *Client) PostJSONTimeout(ctx context.Context, path string, body, out any
 }
 
 func (c *Client) do(req *http.Request, out any) error {
+	key := ""
+	var cached etagEntry
+	if req.Method == http.MethodGet {
+		key = req.URL.RequestURI()
+		c.mu.Lock()
+		cached = c.etags[key]
+		c.mu.Unlock()
+		if cached.etag != "" {
+			req.Header.Set("If-None-Match", cached.etag)
+		}
+	}
 	return c.readResponse(req, func(resp *http.Response) error {
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-		if err != nil {
-			return c.stageError("读取 Agent 响应", err)
+		var body []byte
+		if resp.StatusCode == http.StatusNotModified {
+			if cached.etag == "" {
+				return fmt.Errorf("%w: HTTP 304 但本地无缓存", ErrAgentResponse)
+			}
+			body = cached.body
+		} else {
+			var err error
+			body, err = io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+			if err != nil {
+				return c.stageError("读取 Agent 响应", err)
+			}
+			if key != "" {
+				c.rememberBody(key, resp.Header.Get("ETag"), body)
+			}
 		}
 		if out == nil {
 			return nil
 		}
 		return json.Unmarshal(body, out)
 	})
+}
+
+// rememberBody 记下带 ETag 的响应体；超过条数上限时淘汰最久未写入的一条
+func (c *Client) rememberBody(key, etag string, body []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if etag == "" || len(body) > etagBodyLimit {
+		delete(c.etags, key)
+		return
+	}
+	if c.etags == nil {
+		c.etags = map[string]etagEntry{}
+	}
+	if _, ok := c.etags[key]; !ok && len(c.etags) >= etagCacheMax {
+		oldest, oldestSeq := "", ^uint64(0)
+		for k, e := range c.etags {
+			if e.seq < oldestSeq {
+				oldest, oldestSeq = k, e.seq
+			}
+		}
+		delete(c.etags, oldest)
+	}
+	c.etagSeq++
+	c.etags[key] = etagEntry{etag: etag, body: body, seq: c.etagSeq}
 }
 
 func (c *Client) readResponse(req *http.Request, read func(*http.Response) error) error {
@@ -511,7 +608,7 @@ func (c *Client) readResponse(req *http.Request, read func(*http.Response) error
 		return c.stageError("请求 Agent 数据", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusOK {
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified {
 		return read(resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
