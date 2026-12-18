@@ -44,9 +44,20 @@ export function LocalSunburstPage() {
       finished,
       round,
     ],
-    queryFn: () => api.localSysStorageSunburst("", SUNBURST_RINGS),
-    enabled: (isRunning && !snapshot) || isDone,
-    refetchInterval: isRunning && !snapshot ? 180 : false,
+    queryFn: async () => {
+      const tree = await api.localSysStorageSunburst("", SUNBURST_RINGS);
+      // 状态轮询可能晚于目录树完成，末次增量也需排除未覆盖空间。
+      const children = (tree.children || []).filter(
+        (n) => !(n.isAggregate && n.name === "隐藏空间"),
+      );
+      return {
+        ...tree,
+        children,
+        size: children.reduce((sum, n) => sum + n.size, 0),
+      };
+    },
+    enabled: isRunning || (isDone && !isStopped),
+    refetchInterval: isRunning ? 180 : false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     gcTime: 0,
@@ -55,6 +66,15 @@ export function LocalSunburstPage() {
     if (isRunning && root.data) setLive(root.data);
     if (!isRunning && !root.isLoading) setLive(undefined);
   }, [isRunning, root.data, root.isLoading]);
+  // 完整树到达前留在本轮，即使扫描结束得很快，还没收到第一帧。
+  const isFinishing =
+    isDone &&
+    !isStopped &&
+    !root.isError &&
+    (!!lastLive || (round > 0 && snapshot?.time !== finished));
+  const isLive = isRunning || isFinishing;
+  const live = isLive ? root.data ?? lastLive : undefined;
+  const visibleSnapshot = isLive ? undefined : snapshot;
   const applied = useRef("");
   useEffect(() => {
     if (!root.data || !isDone || isPending || isStopped) return;
@@ -62,19 +82,10 @@ export function LocalSunburstPage() {
     if (applied.current === id) return;
     applied.current = id;
     filled.current.clear();
-    // 本机容量与已扫描目录分开显示，未覆盖部分不算成目录。
-    const children =
-      root.data.children?.filter(
-        (n) => !(n.isAggregate && n.name === "隐藏空间"),
-      ) || [];
-    const tree = {
-      ...root.data,
-      children,
-      size: children.reduce((total, n) => total + n.size, 0),
-    };
+    setPath("");
     setPrevious(snapshot);
     setSnapshot({
-      tree,
+      tree: root.data,
       time: finished,
       elapsed: Math.max(0, finished - started),
     });
@@ -90,7 +101,15 @@ export function LocalSunburstPage() {
   ]);
 
   useEffect(() => {
-    if (!path || !snapshot || !isDone || isPending || filled.current.has(path))
+    // 等完整树替换实时树后再下钻。
+    if (
+      !path ||
+      !snapshot ||
+      !isDone ||
+      isLive ||
+      isPending ||
+      filled.current.has(path)
+    )
       return;
     const node = findSunburstNode(snapshot.tree, path);
     if (!node) {
@@ -115,7 +134,7 @@ export function LocalSunburstPage() {
     return () => {
       isIgnored = true;
     };
-  }, [snapshot, path, isDone, isPending]);
+  }, [snapshot, path, isDone, isLive, isPending]);
 
   const isToggling = useRef(false);
   async function toggle() {
@@ -135,6 +154,7 @@ export function LocalSunburstPage() {
             result.finishedAt * 1000 === snapshot?.time),
       );
       if (!isRunning) {
+        setLive(undefined);
         setRound((i) => i + 1);
         setStart(Date.now());
       }
@@ -156,6 +176,7 @@ export function LocalSunburstPage() {
   return (
     <Page heading={false} flush>
       <SunburstView
+        scanID={String(round)}
         roots={s?.roots}
         volume={{
           mount: "",
@@ -163,18 +184,18 @@ export function LocalSunburstPage() {
           total: s?.containerTotal || 0,
           avail: s?.containerAvail || 0,
         }}
-        snapshot={snapshot}
+        snapshot={visibleSnapshot}
         previous={previous}
         currentPath={s?.currentPath}
-        live={isRunning ? root.data : isDone ? lastLive : undefined}
-        started={isRunning ? start || started : undefined}
+        live={live}
+        started={isLive ? start || started : undefined}
         files={s?.scannedFiles}
-        scanned={
-          isRunning && !snapshot && root.data ? root.data.size : s?.scannedBytes
+        scanned={live?.size ?? visibleSnapshot?.tree.size ?? s?.scannedBytes}
+        isPending={
+          isPending || status.isLoading || isFinishing || (isDone && root.isLoading)
         }
-        isPending={isPending || status.isLoading || (isDone && root.isLoading)}
         isStopped={isStopped}
-        path={path}
+        path={isLive ? "" : path}
         onNavigate={setPath}
         onScan={toggle}
         onStop={toggle}

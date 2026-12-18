@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { copyText } from "@/utils/clipboard";
 import { formatBytesSI as bytes } from "@/utils/format";
-import { useThemeSignature } from "@/react/lib/use-theme-mode";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { isMacPlatform } from "@/react/lib/platform";
 import { updateSettings, useSettings } from "@/react/state/settings";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
@@ -38,7 +38,12 @@ import {
   middleTruncatePath,
 } from "./sunburst-tree";
 import type { SunburstNode } from "./sunburst-types";
-import { compareTrees, largestBranch, type DiskSnapshot } from "./disk-result";
+import {
+  compareTrees,
+  largestBranch,
+  remoteDiskMotion,
+  type DiskSnapshot,
+} from "./disk-result";
 import "./disk-space.css";
 
 type Volume = { mount: string; total: number; used: number; avail: number };
@@ -338,7 +343,9 @@ export function SunburstView(p: Props) {
     path,
   } = p;
   const { diskChart } = useSettings();
-  const isDark = useThemeSignature() === "dark";
+  const themeKey = useThemeKey();
+  const isDark = themeKey.startsWith("dark");
+  const colorTheme = themeKey.endsWith("malt") ? "malt" : "classic";
   const [isDetails, setDetails] = useState(false);
   const [copied, setCopied] = useState("");
   const [group, setGroup] = useState<SunburstNode[]>();
@@ -356,10 +363,21 @@ export function SunburstView(p: Props) {
   const timer = useRef<number>(0);
   const ranks = useMemo(() => new Map<string, number>(), [v.mount]);
   const source = snapshot?.tree || live;
-  const motion = host ? (live ? "stream" : "settle") : "standard";
+  const [displayedID, setDisplayedID] = useState(p.scanID);
+  const motion = host
+    ? remoteDiskMotion(p.scanID, displayedID, !!live, !!(p.isStopped || error))
+    : "standard";
+  useEffect(() => {
+    if (
+      p.scanID &&
+      p.scanID !== displayedID &&
+      source?.children?.some((n) => n.size > 0)
+    )
+      setDisplayedID(p.scanID);
+  }, [p.scanID, displayedID, source]);
   const tree = useMemo(
-    () => source && decorateTree(source, isDark, ranks, motion),
-    [source, isDark, ranks, motion],
+    () => source && decorateTree(source, isDark, ranks, motion, colorTheme),
+    [source, isDark, ranks, motion, colorTheme],
   );
   const label = host ? (v.mount === "/" ? "根目录" : v.mount) : "本机";
   const root = useMemo(() => {
@@ -367,8 +385,8 @@ export function SunburstView(p: Props) {
     const n = findSunburstNode(tree, path) || tree;
     return n === tree
       ? { ...tree, name: label }
-      : decorateTree(n, isDark, ranks);
-  }, [tree, path, isDark, ranks, label]);
+      : decorateTree(n, isDark, ranks, "standard", colorTheme);
+  }, [tree, path, isDark, ranks, label, colorTheme]);
   const crumbs = useMemo(
     () =>
       tree && root
@@ -593,6 +611,7 @@ export function SunburstView(p: Props) {
                 isLive={
                   !parent &&
                   (isLive ||
+                    (!!host && motion === "standard") ||
                     (!host && !!snapshot?.time && Date.now() - snapshot.time < 1400))
                 }
                 onUp={isUpEnabled ? () => onNavigate(parent.path) : undefined}

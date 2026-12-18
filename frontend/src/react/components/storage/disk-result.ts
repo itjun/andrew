@@ -7,6 +7,18 @@ export type DiskSnapshot = {
 };
 export type Change = { path: string; amount: number; label?: string };
 
+// 短扫描和旧版 Agent 可能只返回完整树。仅本轮第一次有树可画时逐层展开。
+export function remoteDiskMotion(
+  scanID: string | undefined,
+  displayedID: string | undefined,
+  isStreaming: boolean,
+  isRestoring: boolean,
+) {
+  if (isStreaming) return "stream";
+  if (scanID && scanID !== displayedID && !isRestoring) return "standard";
+  return "settle";
+}
+
 // 只比较两次都展开到的层级，避免把合并项或截断的分支当成已删除文件。
 export function compareTrees(before: SunburstNode, after: SunburstNode) {
   const changes: Change[] = [];

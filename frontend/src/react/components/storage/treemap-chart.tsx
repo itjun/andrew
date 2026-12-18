@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { formatBytesSI } from "@/utils/format";
-import { labelColor } from "./sunburst-colors";
-import { boundTiles, layoutTreemap } from "./treemap-layout";
+import { useThemeKey } from "@/react/lib/use-theme-mode";
+import { fillColor, labelColor } from "./sunburst-colors";
+import { boundTiles, layoutTreemap, tileBounds } from "./treemap-layout";
 import { createTreemapMotion } from "./treemap-motion";
 import { useFrames, type ChartProps } from "./chart-motion";
 
@@ -23,6 +24,7 @@ export function TreemapChart({
   isLive,
   onGroup,
 }: ChartProps) {
+  const theme = useThemeKey().endsWith("malt") ? "malt" : "classic";
   const tiles = useMemo(
     () => layoutTreemap(root, width, height),
     [root, width, height],
@@ -32,9 +34,11 @@ export function TreemapChart({
     () => (
       <div className="ds-tiles" aria-label="目录空间方格图">
         {drawn.map((t) => {
-          const { x, y, w, h, isNested } = t;
+          const { w, h, isNested } = t;
           if (t.alpha < 0.01 || w < 3 || h < 3) return null;
-          const isVisible = w > 44 && h > 24 && t.alpha > 0.9;
+          const bounds = tileBounds(t, t.alpha);
+          const { width, height } = bounds;
+          const isVisible = width > 40 && height > 21 && t.alpha > 0.9;
           return (
             <div
               key={t.key}
@@ -47,20 +51,16 @@ export function TreemapChart({
                 t.members && onGroup ? () => onGroup(t.members!) : undefined
               }
               style={{
-                left: x + 1.5,
-                top: y + 1.5,
-                width: w - 3,
-                height: h - 3,
+                ...bounds,
                 opacity: t.alpha,
-                backgroundColor: t.color,
-                color: labelColor(t.color),
-                borderRadius: 5 + (1 - t.alpha) * 22,
+                backgroundColor: fillColor(t.color, theme, isNested),
+                color: labelColor(t.color, theme, isNested),
               }}
             >
               {isVisible && (
                 <>
                   <b>{t.name}</b>
-                  {(isNested ? w > 142 : w > 76 && h > 48) && (
+                  {(isNested ? width > 139 : width > 73 && height > 45) && (
                     <span>{formatBytesSI(t.size)}</span>
                   )}
                 </>
@@ -70,6 +70,6 @@ export function TreemapChart({
         })}
       </div>
     ),
-    [drawn, onGroup],
+    [drawn, onGroup, theme],
   );
 }

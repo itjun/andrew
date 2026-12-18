@@ -121,6 +121,7 @@ function HostSunburstPage({ host }: { host: string }) {
           ? result.message || "部分目录未展开"
           : undefined,
       });
+      setPath("");
     } catch (err) {
       if (task.current?.call === call) update(key, { error: formatErr(err) });
     } finally {
@@ -155,7 +156,7 @@ function HostSunburstPage({ host }: { host: string }) {
         key={mount}
         {...result}
         scanID={live ? event?.requestID : result?.scanID}
-        snapshot={live ? undefined : result?.snapshot}
+        snapshot={started ? undefined : result?.snapshot}
         warning={started ? undefined : result?.warning}
         live={live?.root}
         scanned={live?.root.size}
@@ -177,7 +178,7 @@ function HostSunburstPage({ host }: { host: string }) {
         onStop={stop}
         onReveal={openDirectory}
         revealLabel="在文件管理中打开"
-        path={live ? "" : path}
+        path={started ? "" : path}
         onNavigate={setPath}
       />
     </Page>

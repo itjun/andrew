@@ -1,3 +1,4 @@
+import type { ColorTheme } from "@/react/lib/color-palettes";
 import type { SunburstNode } from "./sunburst-types";
 
 const light = [
@@ -20,6 +21,9 @@ const dark = [
   "#9eacc5",
   "#beaf9d",
 ];
+const maltTop = ["#eb694f", "#467a72", "#eab149", "#8871ba", "#cc788c", "#628dbc", "#94a472", "#bd8c71", "#7298a7"];
+const maltCoral = ["#fa9270", "#efa446", "#d88970", "#e6ad96", "#e49a56", "#e68475"];
+const maltTeal = ["#76aaa2", "#7bad82", "#91b6b9", "#829586", "#508f82"];
 const families = [
   ["#568ceb", "#7769d8", "#469acb", "#5882be", "#8498de", "#688cc8"],
   ["#27b39d", "#219fba", "#54bd8c", "#378fb0", "#48baba"],
@@ -35,16 +39,39 @@ export function sunburstFreeColor() {
   return "var(--color-card-track)";
 }
 
-export function labelColor(hex: string) {
+export function labelColor(hex: string, theme: ColorTheme = "classic", isParent = false) {
   if (!hex.startsWith("#")) return "var(--color-ink)";
+  if (theme === "malt") {
+    if (isParent) return "#173058";
+    const [r, g, b] = channels(hex);
+    return 0.299 * r + 0.587 * g + 0.114 * b < 139 ? "#fff" : "#102949";
+  }
   const [r, g, b] = channels(hex).map((v) =>
     v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4,
   );
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#061223" : "#fff";
 }
 
+export function fillColor(hex: string, theme: ColorTheme = "classic", isParent = false) {
+  if (theme !== "malt" || !isParent || !hex.startsWith("#")) return hex;
+  return mixWhite(hex, 0.78);
+}
+
 function channels(hex: string) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+function mixWhite(hex: string, ratio: number) {
+  return (
+    "#" +
+    channels(hex)
+      .map((v) =>
+        Math.round(v * (1 - ratio) + 255 * ratio)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
 }
 
 function tone(
@@ -53,11 +80,20 @@ function tone(
   group: number,
   depth: number,
   index: number,
+  theme: ColorTheme,
 ) {
+  if (theme === "malt") {
+    const base = maltTop[family % maltTop.length];
+    if (depth === 1) return base;
+    if (family === 0) return maltCoral[(index + depth - 2) % maltCoral.length];
+    if (family === 1) return maltTeal[(index + depth - 2) % maltTeal.length];
+    return mixWhite(base, 0.18 + 0.08 * (index % 4));
+  }
   const palette = isDark ? dark : light;
+  const sets = families;
   const main = palette[family % palette.length];
   if (depth === 1) return main;
-  const alt = families[family];
+  const alt = sets[family];
   const base = alt ? alt[group % alt.length] : main;
   const shade =
     depth === 2
@@ -84,6 +120,7 @@ export function decorateTree(
   isDark: boolean,
   ranks: Map<string, number>,
   motion: "standard" | "stream" | "settle" = "standard",
+  theme: ColorTheme = "classic",
 ) {
   function visit(
     parent: SunburstNode,
@@ -126,7 +163,7 @@ export function decorateTree(
                 Math.sqrt(Math.min(1, child.size / Math.max(root.size, 1)));
         const color = child.isAggregate
           ? sunburstAggregateColor()
-          : tone(isDark, branch, sub, depth, rank);
+          : tone(isDark, branch, sub, depth, rank, theme);
         const n = { ...child, key, color, delay, span };
         return visit(n, depth + 1, branch, sub, delay + span * 0.79);
       });

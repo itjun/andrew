@@ -15,8 +15,10 @@ import { SUNBURST_RINGS, type SunburstNode } from "./sunburst-types";
 const MIN_AREA = 850;
 const NEST_W = 112;
 const NEST_H = 80;
-const HEADER = 29;
-const PAD = 5;
+/** 目录顶条。子块从这条下沿开始排。 */
+const HEADER = 31;
+/** 目录内容区内边距。同级 8px 缝在绘制时按块缩小，不写进布局。 */
+const PAD = 4;
 const MAX_TILES = 9000;
 
 export type TreemapRect = { x: number; y: number; w: number; h: number };
@@ -40,6 +42,20 @@ export type TreemapTile = {
   members?:SunburstNode[];
   drill?: SunburstNode;
 };
+
+// 同级方格各退 4px。窄块和刚出现的块最多退短边的 20%，保留可见面积。
+export function tileBounds({ x, y, w, h }: TreemapRect, alpha: number) {
+  const inset = Math.min(4, w * 0.2, h * 0.2);
+  const width = w - inset * 2;
+  const height = h - inset * 2;
+  return {
+    left: x + inset,
+    top: y + inset,
+    width,
+    height,
+    borderRadius: Math.min(10 + (1 - alpha) * 22, width / 2, height / 2),
+  };
+}
 
 /** Squarified treemap。areas 应从大到小，且总和等于 rect 面积。 */
 export function squarify(areas: number[], rect: TreemapRect): TreemapRect[] {

@@ -143,6 +143,10 @@
 html.dark .ds-scan {
   background: #326dd0;
 }
+html.malt .ds-scan {
+  background: var(--color-primary);
+  color: var(--color-on-accent);
+}
 .ds-scan:disabled {
   opacity: 0.6;
 }
@@ -207,6 +211,9 @@ html.dark .ds-scan {
 }
 html.dark .ds-modes [aria-pressed="true"] {
   background: #404550;
+}
+html.dark.malt .ds-modes [aria-pressed="true"] {
+  background: var(--color-surface);
 }
 .ds-canvas {
   flex: 1;
