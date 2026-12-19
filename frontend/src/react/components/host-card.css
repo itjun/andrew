@@ -60,7 +60,7 @@
 .host-card-status { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .host-card-status[data-tone="danger"] { color: var(--color-danger); }
 .host-card-agent { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.host-card-agent[data-state="missing"], .host-card-agent[data-state="stopped"], .host-card-agent[data-outdated="true"] { color: var(--color-warn); }
+.host-card-agent[data-state="stopped"], .host-card-agent[data-outdated="true"] { color: var(--color-warn); }
 .host-card-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: auto; }
 .host-card-metric { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .host-card-metric .resource-ring { width: 52px; height: 52px; }

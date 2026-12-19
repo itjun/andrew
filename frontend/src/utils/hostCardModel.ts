@@ -4,7 +4,7 @@ import { usageTone, type UsageTone } from "@/react/lib/usage-tone";
 import { HOST_CARD_DETAILS_STALE_MS, HOST_CARD_STALE_MS, type HostCardEntry } from "./hostCardPoller";
 
 export type HostCardMetric = { label: string; value?: number; tone?: UsageTone; detail: string };
-export type HostCardHighlight = "host-attention" | "host-unknown" | "agent-problem" | "agent-unknown" | "agent-outdated";
+export type HostCardHighlight = "host-attention" | "host-unknown" | "host-unmonitored" | "agent-problem" | "agent-unknown" | "agent-outdated";
 export type HostCardSurfaceTone = "warn" | "danger" | "info";
 
 function knownPercent(value: number | undefined): number | undefined {
@@ -76,10 +76,12 @@ export function hostCardView(
     return tone != null && tone !== "ok";
   });
   const isMissingReadings = metrics.some(metric => metric.value == null);
-  const isAttention = !isStale && !!entry && (!!error || connection === "failed" || agentState === "missing" ||
+  // 确认没装 Agent 的主机不纳入监控：不标需关注，也不算待确认。
+  const isUnmonitored = agentState === "missing";
+  const isAttention = !isStale && !!entry && !isUnmonitored && (!!error || connection === "failed" ||
     agentState === "stopped" || isSampleStale || !!snapshot?.overviewError || !!snapshot?.diskError || isResourceAlert);
   const isDanger = isAttention && (connection === "failed" || isResourceDanger);
-  const isUnknown = !isAttention && (connection !== "online" || agentState !== "running" || isMissingReadings);
+  const isUnknown = !isAttention && !isUnmonitored && (connection !== "online" || agentState !== "running" || isMissingReadings);
   const cardTone: "warn" | "danger" | undefined = isDanger ? "danger" : isAttention ? "warn" : undefined;
 
   let agentLabel = "Agent 状态未知";
@@ -93,7 +95,8 @@ export function hostCardView(
   const connectionLabel = !entry ? "正在连接…" : connection === "online" ? "在线" :
     connection === "failed" ? "连接失败" : "状态未知";
   let statusLabel = connectionLabel;
-  if (connection !== "failed" && agentState !== "missing" && agentState !== "stopped") {
+  if (isUnmonitored) statusLabel = "未监控";
+  else if (connection !== "failed" && agentState !== "stopped") {
     if (isStale || isSampleStale) statusLabel = "数据过期";
     else if (error) statusLabel = "采集异常";
     else if (snapshot?.overviewError) statusLabel = snapshot.overviewError.includes("尚无采样") ? "等待采样" : "采集异常";
@@ -101,18 +104,20 @@ export function hostCardView(
   }
   return {
     metrics, agentLabel, agentState, isAgentOutdated, statusLabel, connection,
-    isAttention, isDanger, isUnknown, isSampleLive, cardTone,
-    tone: connection === "failed" ? "danger" : isStale || isUnknown ? "unknown" : isAttention ? "warn" : "ok",
-    detail: error || snapshot?.overviewError || (isSampleStale ? "采样数据已过期" : "") || snapshot?.diskError || (isResourceAlert ? "资源占用偏高" : statusLabel),
+    isAttention, isDanger, isUnknown, isUnmonitored, isSampleLive, cardTone,
+    tone: connection === "failed" ? "danger" : isStale || isUnknown || isUnmonitored ? "unknown" : isAttention ? "warn" : "ok",
+    detail: isUnmonitored ? "未监控" : error || snapshot?.overviewError || (isSampleStale ? "采样数据已过期" : "") || snapshot?.diskError || (isResourceAlert ? "资源占用偏高" : statusLabel),
     osRelease: overview?.osRelease,
   };
 }
 
 export function summarizeHostCards(names: string[], entries: Record<string, HostCardEntry>, now: number) {
-  const summary = { normal: 0, attention: 0, danger: 0, unknown: 0 };
+  const summary = { normal: 0, attention: 0, danger: 0, unknown: 0, unmonitored: 0 };
   for (const name of new Set(names)) {
     const view = hostCardView(entries[name], now, "", name);
-    if (view.isAttention) {
+    if (view.isUnmonitored) {
+      summary.unmonitored += 1;
+    } else if (view.isAttention) {
       summary.attention += 1;
       if (view.isDanger) summary.danger += 1;
     } else if (view.isUnknown) {
@@ -136,7 +141,8 @@ export function hostCardHighlightTone(
   switch (highlight) {
     case "host-attention": return view.cardTone;
     case "host-unknown": return view.isUnknown ? "info" : undefined;
-    case "agent-problem": return view.agentState === "missing" || view.agentState === "stopped" ? "warn" : undefined;
+    case "host-unmonitored": return view.isUnmonitored ? "info" : undefined;
+    case "agent-problem": return view.agentState === "stopped" ? "warn" : undefined;
     case "agent-unknown": return view.agentState !== "running" && view.agentState !== "missing" && view.agentState !== "stopped" ? "info" : undefined;
     case "agent-outdated": return view.isAgentOutdated ? "warn" : undefined;
   }
@@ -161,8 +167,9 @@ export function summarizeHostAgents(names: string[], entries: Record<string, Hos
   const summary = { running: 0, problem: 0, unknown: 0, outdated: 0 };
   for (const name of new Set(names)) {
     const view = hostCardView(entries[name], now, latestAgentVersion, name);
+    if (view.isUnmonitored) continue;
     if (view.agentState === "running") summary.running += 1;
-    else if (view.agentState === "missing" || view.agentState === "stopped") summary.problem += 1;
+    else if (view.agentState === "stopped") summary.problem += 1;
     else summary.unknown += 1;
     if (view.isAgentOutdated) summary.outdated += 1;
   }

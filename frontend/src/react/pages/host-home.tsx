@@ -1157,6 +1157,8 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
             <span data-tone={fleetStatus.normal > 0 ? "ok" : "empty"}>正常 <strong>{fleetStatus.normal}</strong></span>
             {renderHighlightCount("host-attention", "需关注", fleetStatus.attention, fleetStatus.danger > 0 ? "danger" : "warn")}
             {renderHighlightCount("host-unknown", "待确认", fleetStatus.unknown, "info")}
+            {fleetStatus.unmonitored > 0 || highlight === "host-unmonitored"
+              ? renderHighlightCount("host-unmonitored", "未监控", fleetStatus.unmonitored, "info") : null}
           </div>
         </div>
         <div className="host-home-summary-group host-home-summary-agent" role="group" aria-label="Agent">
@@ -1167,7 +1169,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
             </span>
             <div className="host-home-summary-values">
               <span data-tone={agentStatus.running > 0 ? "ok" : "empty"}>运行中 <strong>{agentStatus.running}</strong></span>
-              {renderHighlightCount("agent-problem", "未安装", agentStatus.problem, "warn")}
+              {renderHighlightCount("agent-problem", "未运行", agentStatus.problem, "warn")}
               {renderHighlightCount("agent-unknown", "待确认", agentStatus.unknown, "info")}
               {agentStatus.outdated > 0 || highlight === "agent-outdated"
                 ? renderHighlightCount("agent-outdated", "需处理", agentStatus.outdated, "warn") : null}

@@ -625,7 +625,7 @@ export function GroupPage({
     summaryText += `，${updatableCount} 台需处理`;
   }
 
-  const alertNames = new Set(hosts.filter(h => { const snap = byName.get(h.name); return overview.isError || !!snap?.error || !!snap?.notInstalled || snapshotAlerts(snap).length > 0; }).map(h => h.name));
+  const alertNames = new Set(hosts.filter(h => { const snap = byName.get(h.name); return !snap?.notInstalled && (overview.isError || !!snap?.error || snapshotAlerts(snap).length > 0); }).map(h => h.name));
   const visibleRows = sortedRows.filter(row => !onlyAlerts || alertNames.has(row.name));
   return (
     <Page

@@ -50,8 +50,10 @@ describe("紧凑主机卡状态", () => {
       const view = hostCardView(entry({ connection, agentState, error: "unavailable" }), now);
       expect(view.agentLabel).toBe(label);
       expect(view.metrics.every(metric => metric.value == null)).toBe(true);
-      expect(view.isAttention).toBe(true);
+      expect(view.isAttention).toBe(agentState !== "missing");
     }
+    const missing = hostCardView(entry({ agentState: "missing", error: "agent 未安装" }), now);
+    expect([missing.isUnmonitored, missing.isUnknown, missing.cardTone, missing.statusLabel]).toEqual([true, false, undefined, "未监控"]);
     expect(hostCardView(entry({ connection: "failed", agentState: "unknown", error: "SSH failed" }), now).statusLabel).toBe("连接失败");
   });
 
@@ -129,7 +131,7 @@ describe("紧凑主机卡状态", () => {
     expect(view.metrics[2].detail).toContain("/data");
     expect(view.isAttention).toBe(true);
     expect(summarizeHostCards(["a", "a", "b", "c"], { a: entry(), b: danger }, now))
-      .toEqual({ normal: 1, attention: 1, danger: 1, unknown: 1 });
+      .toEqual({ normal: 1, attention: 1, danger: 1, unknown: 1, unmonitored: 0 });
     expect(view.metrics[2].tone).toBe("danger");
     expect(hostCardView(danger, now).cardTone).toBe("danger");
     expect(hostCardSurfaceState(danger, now, null).tone).toBe("danger");
@@ -157,7 +159,7 @@ describe("紧凑主机卡状态", () => {
     expect(block).toContain('data-tone="warn"');
   });
 
-  test("Agent 汇总去重，并将失效数据计入待确认", () => {
+  test("Agent 汇总去重，未安装不计入，失效数据计入待确认", () => {
     const entries = {
       running: entry({ agentVersion: "0.2.42" }),
       stopped: entry({ agentState: "stopped" }),
@@ -165,7 +167,7 @@ describe("紧凑主机卡状态", () => {
       stale: { ...entry(), updatedAt: now - 15001 },
     };
     expect(summarizeHostAgents(["running", "running", "stopped", "missing", "stale", "pending"], entries, now, "0.2.53"))
-      .toEqual({ running: 1, problem: 2, unknown: 2, outdated: 1 });
+      .toEqual({ running: 1, problem: 1, unknown: 2, outdated: 1 });
     expect(summarizeHostAgents(["running"], entries, now, "").outdated).toBe(0);
   });
 
@@ -185,15 +187,14 @@ describe("紧凑主机卡状态", () => {
     const agents = summarizeHostAgents(names, entries, now, "1.2.3");
     expect(fleet.danger).toBe(2);
     const cases: [HostCardHighlight, string[], number, Record<string, string>][] = [
-      ["host-attention", ["resource", "stopped", "missing", "failed"], fleet.attention, {
-        resource: "danger", stopped: "warn", missing: "warn", failed: "danger",
+      ["host-attention", ["resource", "stopped", "failed"], fleet.attention, {
+        resource: "danger", stopped: "warn", failed: "danger",
       }],
       ["host-unknown", ["partial", "stale", "pending"], fleet.unknown, {
         partial: "info", stale: "info", pending: "info",
       }],
-      ["agent-problem", ["stopped", "missing"], agents.problem, {
-        stopped: "warn", missing: "warn",
-      }],
+      ["host-unmonitored", ["missing"], fleet.unmonitored, { missing: "info" }],
+      ["agent-problem", ["stopped"], agents.problem, { stopped: "warn" }],
       ["agent-unknown", ["failed", "stale", "pending"], agents.unknown, {
         failed: "info", stale: "info", pending: "info",
       }],
@@ -210,12 +211,12 @@ describe("紧凑主机卡状态", () => {
   });
 
   test("取消高亮、状态恢复和数据过期都会撤下原来的警告色", () => {
-    const missing = entry({ agentState: "missing" });
-    expect(hostCardHighlightTone(missing, now, null)).toBeUndefined();
-    expect(hostCardHighlightTone(missing, now, "agent-problem")).toBe("warn");
+    const stopped = entry({ agentState: "stopped" });
+    expect(hostCardHighlightTone(stopped, now, null)).toBeUndefined();
+    expect(hostCardHighlightTone(stopped, now, "agent-problem")).toBe("warn");
     expect(hostCardHighlightTone(entry(), now, "agent-problem")).toBeUndefined();
-    expect(hostCardHighlightTone(missing, now + 15001, "agent-problem")).toBeUndefined();
-    expect(hostCardHighlightTone(missing, now + 15001, "agent-unknown")).toBe("info");
+    expect(hostCardHighlightTone(stopped, now + 15001, "agent-problem")).toBeUndefined();
+    expect(hostCardHighlightTone(stopped, now + 15001, "agent-unknown")).toBe("info");
     expect(hostCardHighlightTone(entry({ agentVersion: "1.2.2" }), now, "agent-outdated")).toBeUndefined();
   });
 });
