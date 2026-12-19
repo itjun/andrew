@@ -15,11 +15,13 @@ import (
 
 // 部署路径常量（与 agent 默认值一致）
 const (
-	remoteBin     = "/usr/local/bin/spanel-agent"
-	remoteBinNew  = "/tmp/spanel-agent.new"
-	remoteBinOld  = "/usr/local/bin/spanel-agent.old"
-	remoteDataDir = "/var/lib/spanel-agent"
-	remoteUnit    = "/etc/systemd/system/spanel-agent.service"
+	remoteBin      = "/usr/local/bin/spanel-agent"
+	remoteBinNew   = "/tmp/spanel-agent.new"
+	remoteBinOld   = "/usr/local/bin/spanel-agent.old"
+	remoteDataDir  = "/var/lib/spanel-agent"
+	remoteUnit     = "/etc/systemd/system/spanel-agent.service"
+	remoteUnitLink = "/etc/systemd/system/multi-user.target.wants/spanel-agent.service"
+	remoteUnitTmp  = "/tmp/spanel-agent.service.new"
 
 	// diskWatermarkPct 与 agent 停写水位一致：剩余低于该百分比会丢弃全部采样
 	diskWatermarkPct = 5.0
@@ -368,22 +370,61 @@ fi`, remoteBinOld, remoteBin, startCmd, remoteCtl)
 	return nil
 }
 
-// Uninstall 卸载 agent；keepData=true 保留 /var/lib/spanel-agent（重装可续看历史）
-func (i *Installer) Uninstall(host string, opt sshd.ConnectOption, keepData bool) error {
-	script := fmt.Sprintf(`if [ -x %[5]s ]; then %[5]s stop; %[5]s uninstall-hooks; fi
+// uninstallScript 停服务、删自启和全部文件，最后逐项核对，残留以 =LEFT= 行输出。
+// 进程按 comm 匹配（守护循环的 comm 是截断后的 spanel-agent-ct），不能按 cmdline，
+// 否则会匹配到正在执行本脚本的 shell。
+func uninstallScript(keepData bool) string {
+	paths := []string{remoteUnit, remoteUnitLink, remoteBin, remoteBinOld, remoteBinNew, remoteCtl, remoteUnitTmp,
+		"/etc/local.d/spanel-agent.start", "/run/spanel-agent.pid", "/var/run/spanel-agent.pid"}
+	if !keepData {
+		paths = append(paths, remoteDataDir)
+	}
+	return fmt.Sprintf(`if [ -x %[1]s ]; then %[1]s stop >/dev/null 2>&1; %[1]s uninstall-hooks >/dev/null 2>&1; fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl disable --now spanel-agent >/dev/null 2>&1
 fi
-rm -f %[1]s %[2]s %[3]s %[4]s %[5]s /run/spanel-agent.pid /var/run/spanel-agent.pid
-if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1; fi
-`, remoteUnit, remoteBin, remoteBinOld, remoteBinNew, remoteCtl)
-	if !keepData {
-		script += fmt.Sprintf("rm -rf %s\n", remoteDataDir)
-	}
-	script += "true\n"
-	out, err := i.mgr.RunAsRoot(host, opt, script, sshd.RunOptions{Timeout: 30 * time.Second})
+kill_spanel() {
+  for d in /proc/[0-9]*; do
+    case "$(cat "$d/comm" 2>/dev/null)" in spanel-agent-ct|spanel-agent) kill -9 "${d#/proc/}" 2>/dev/null ;; esac
+  done
+}
+kill_spanel
+sleep 1
+kill_spanel
+if command -v crontab >/dev/null 2>&1 && crontab -l 2>/dev/null | grep -q '# spanel-agent'; then
+  crontab -l 2>/dev/null | grep -v '# spanel-agent' | crontab - 2>/dev/null
+fi
+rm -rf %[2]s
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1
+  systemctl reset-failed spanel-agent >/dev/null 2>&1
+fi
+for p in %[2]s; do
+  if [ -e "$p" ] || [ -L "$p" ]; then echo "=LEFT=$p"; fi
+done
+if command -v crontab >/dev/null 2>&1 && crontab -l 2>/dev/null | grep -q '# spanel-agent'; then echo "=LEFT=crontab 自启项"; fi
+for d in /proc/[0-9]*; do
+  case "$(cat "$d/comm" 2>/dev/null)" in spanel-agent-ct|spanel-agent) echo "=LEFT=进程 ${d#/proc/}" ;; esac
+done
+true
+`, remoteCtl, strings.Join(paths, " "))
+}
+
+// Uninstall 卸载 agent；keepData=false 时连同 /var/lib/spanel-agent（采样库、token、日志）一起删掉。
+// 删完会逐项核对，仍有残留时返回错误并列出残留项。
+func (i *Installer) Uninstall(host string, opt sshd.ConnectOption, keepData bool) error {
+	out, err := i.mgr.RunAsRoot(host, opt, uninstallScript(keepData), sshd.RunOptions{Timeout: 30 * time.Second})
 	if err != nil {
 		return fmt.Errorf("卸载失败: %v\n%s", err, strings.TrimSpace(string(out)))
+	}
+	var left []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if item, ok := strings.CutPrefix(strings.TrimSpace(line), "=LEFT="); ok {
+			left = append(left, item)
+		}
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("卸载后仍有残留：%s", strings.Join(left, "、"))
 	}
 	return nil
 }
