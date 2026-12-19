@@ -8,6 +8,7 @@ import { cn } from "@/react/lib/utils";
  * - 16px 方框、3px 圆角（--radius-tag）、1px line-strong 边；选中 / 半选为 accent 实底 + 白色图形。
  * - 悬停整行时边框变 accent；键盘聚焦显示 2px accent-focus 外环。
  * - 内部保留视觉隐藏的原生 input，键盘空格切换、表单语义都不丢。
+ *   label 必须 relative：sr-only 是绝对定位，否则 input 会以外层滚动容器为参照，撑出额外滚动高度。
  */
 export function Checkbox({
   checked,
@@ -41,7 +42,7 @@ export function Checkbox({
     <label
       data-tip={dataTip}
       className={cn(
-        "group inline-flex items-center gap-2 text-sm text-ink select-none",
+        "group relative inline-flex items-center gap-2 text-sm text-ink select-none",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
         className,
       )}
