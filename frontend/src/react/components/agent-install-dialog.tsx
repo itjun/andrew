@@ -13,6 +13,7 @@ export function AgentInstallDialogHost() {
   const isConfirm = task.phase === "confirm";
   const isDone = task.phase === "done";
   const isRepair = task.rows.some(row => row.action);
+  const isUninstall = task.rows.some(row => row.action === "uninstall");
   const latest = useQuery({
     queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion(),
     enabled: task.phase !== "idle",
@@ -32,7 +33,7 @@ export function AgentInstallDialogHost() {
       <DialogContent className="w-[min(560px,calc(100vw-32px))]"
         onEscapeKeyDown={event => { if (isRunning) event.preventDefault(); }}
         onPointerDownOutside={event => { if (isRunning) event.preventDefault(); }}>
-        <DialogTitle>处理 Agent</DialogTitle>
+        <DialogTitle>{isUninstall ? "卸载 Agent" : "处理 Agent"}</DialogTitle>
         <DialogDescription>
           {isConfirm
             ? isRepair
@@ -50,7 +51,7 @@ export function AgentInstallDialogHost() {
                   {row.state === "done" ? "✓ 完成" : row.state === "error" ? "× 失败" : row.state === "pending" ? "等待处理" : "处理中"}
                 </span> : null}
               </div>
-              <AgentInstallProgress row={row} />
+              {row.action !== "uninstall" ? <AgentInstallProgress row={row} /> : null}
               {!isConfirm ? <p role={row.state === "error" ? "alert" : "status"}
                 className={`break-words text-xs ${row.state === "error" ? "text-danger" : "text-muted"}`}>
                 {row.text}

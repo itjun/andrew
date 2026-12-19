@@ -529,3 +529,29 @@ func (s *Agent) UninstallAgent(host string, keepData bool) error {
 	s.agentPool.InvalidateStatus(host)
 	return nil
 }
+
+// AgentBatchUninstall 批量卸载（最多同时处理 16 台；单台失败不影响其余），进度走 agent-install-progress。
+func (s *Agent) AgentBatchUninstall(hosts []string, keepData bool) ([]AgentBatchResult, error) {
+	targets := make([]AgentRepairTarget, 0, len(hosts))
+	seen := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		host = strings.TrimSpace(host)
+		if host == "" || seen[host] {
+			return nil, fmt.Errorf("卸载目标无效或重复")
+		}
+		seen[host] = true
+		targets = append(targets, AgentRepairTarget{Host: host})
+	}
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("请选择要卸载的主机")
+	}
+	return runAgentBatch(targets, func(host, _ string) (string, error) {
+		s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "uninstall", Percent: -1, Text: "正在卸载"})
+		if err := s.UninstallAgent(host, keepData); err != nil {
+			s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "error", Percent: -1, Text: err.Error()})
+			return "", err
+		}
+		s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "done", Percent: -1, Text: "已卸载"})
+		return "", nil
+	}), nil
+}

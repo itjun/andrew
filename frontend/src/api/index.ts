@@ -226,6 +226,10 @@ const apiImpl = {
   uninstallAgent: async (host: string, keepData: boolean): Promise<void> => {
     await Agent.UninstallAgent(host, keepData);
   },
+  batchUninstallAgent: async (
+    hosts: string[],
+    keepData: boolean
+  ): Promise<main.AgentBatchResult[]> => arr(Agent.AgentBatchUninstall(hosts, keepData)),
 
   collectOverview: (host: string): Promise<monitor.Overview> =>
     must(Monitor.CollectOverview(host)),

@@ -58,4 +58,27 @@ describe("Agent 批量检查与修复", () => {
     await Promise.resolve();
     expect(controller.getSnapshot().phase).toBe("done");
   });
+
+  test("批量卸载只走卸载接口，重试只带失败主机", async () => {
+    const calls: string[][] = [];
+    const controller = new AgentInstallController({
+      install: async () => { throw new Error("不能走安装"); },
+      repair: async () => { throw new Error("不能走修复"); },
+      uninstall: async hosts => {
+        calls.push(hosts);
+        return hosts.map(host => ({ host, ok: host !== "b", version: "", error: host === "b" ? "连不上" : undefined }));
+      },
+      onProgress: () => () => {},
+    });
+    await controller.startUninstall(["a", "b", "a"]);
+    expect(calls).toEqual([["a", "b"]]);
+    const rows = controller.getSnapshot().rows;
+    expect(rows.map(row => [row.host, row.action, row.state, row.text])).toEqual([
+      ["a", "uninstall", "done", "卸载完成"],
+      ["b", "uninstall", "error", "连不上"],
+    ]);
+    controller.retryFailed();
+    await Promise.resolve();
+    expect(calls[1]).toEqual(["b"]);
+  });
 });

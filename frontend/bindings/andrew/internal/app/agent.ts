@@ -44,6 +44,13 @@ export function AgentBatchRepair(targets: $models.AgentRepairTarget[] | null): $
 }
 
 /**
+ * AgentBatchUninstall 批量卸载（最多同时处理 16 台；单台失败不影响其余），进度走 agent-install-progress。
+ */
+export function AgentBatchUninstall(hosts: string[] | null, keepData: boolean): $CancellablePromise<$models.AgentBatchResult[] | null> {
+    return $Call.ByID(926531978, hosts, keepData);
+}
+
+/**
  * AgentCurrent 最新采样 + 静态信息（概览页轮询；比 /collect 零命令更快）
  */
 export function AgentCurrent(host: string): $CancellablePromise<agentcli$0.CurrentResponse> {
