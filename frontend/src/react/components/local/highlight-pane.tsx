@@ -1,6 +1,7 @@
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { copyText } from "@/utils/clipboard";
-import "./local.css";
+import { codePane } from "./code-pane";
 
 /** 语法高亮只读面板（nginx / hosts / 日志），对齐 Vue CodePane 的展示 */
 export function HighlightPane({
@@ -39,27 +40,26 @@ export function HighlightPane({
   }
 
   return (
-    <div className="local-code-pane">
+    <div className={codePane.frame}>
       {text && showCopy ? (
-        <button
-          type="button"
-          className={copied ? "local-code-copy is-copied" : "local-code-copy"}
+        <Button variant="plain"
+          className={codePane.copy} data-copied={copied || undefined}
           onClick={() => void onCopy()}
           data-tip={copied ? "已复制" : "复制"} aria-label={copied ? "已复制" : "复制"}
         >
           {copied ? "✓" : "⧉"}
-        </button>
+        </Button>
       ) : null}
       {html ? (
         <pre
           ref={preRef}
-          className={wrap ? "local-code-pre is-wrap" : "local-code-pre"}
+          className={wrap ? `${codePane.pre} is-wrap whitespace-pre-wrap! break-all` : codePane.pre}
           tabIndex={label ? 0 : -1}
           aria-label={label}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       ) : (
-        <pre className="local-code-pre muted" tabIndex={label ? 0 : undefined} aria-label={label}>暂无内容</pre>
+        <pre className={`${codePane.pre} text-(color:--code-comment)!`} tabIndex={label ? 0 : undefined} aria-label={label}>暂无内容</pre>
       )}
     </div>
   );

@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import { NginxLogDownload } from "@/react/components/nginx-log-download";
 import { NginxEmptyState } from "@/react/components/nginx-empty-state";
 import { HostLogContent, HostLogControls, useHostLog } from "@/react/components/host-log-viewer";
@@ -6,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
 import { Notice, Page } from "@/react/components/page";
-import { TextReader } from "@/react/components/text-reader";
+import { TextReader, textReaderStyles } from "@/react/components/text-reader";
 import { FileWorkspace, FileWorkspacePage, NginxViewTabs, type NginxView } from "@/react/components/file-workspace";
 import { SftpPage } from "@/react/pages/sftp-page";
 import type { Tool } from "@/react/state/session";
@@ -166,7 +167,7 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
 
   if (kind === "nginx") {
     if (nginxStatus.isPending) {
-      content = <p className="text-page-note" role="status">正在检查 Nginx…</p>;
+      content = <p className={textReaderStyles.note} role="status">正在检查 Nginx…</p>;
     } else if (nginxStatus.error) {
       content = <Notice text={`无法检查 Nginx：${formatErr(nginxStatus.error)}`} />;
     } else if (!isNginxReady) {
@@ -181,7 +182,7 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
       <FileWorkspacePage title={title} onRefresh={refresh} isRefreshing={refreshing}
         isRefreshVisible={!(kind === "nginx" && nginxStatus.isSuccess && nginxStatus.data === false)}
         actions={isShowingLogs && isNginxReady ? <>
-          <div className="text-page-filters"><HostLogControls log={log} /></div>
+          <HostLogControls log={log} />
           <NginxLogDownload key={host} host={host} />
         </> : null}
         headerControls={kind === "nginx" && isNginxReady
@@ -200,13 +201,13 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
       <div className="gap-card m-[var(--gap-card)] grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[260px_1fr]">
         <div className="surface-float min-h-0 overflow-auto">
           {(listing.data?.files || []).map((file) => (
-            <button key={file.path} type="button"
+            <Button variant="row" key={file.path} type="button"
               className={file.path === path
                 ? "flex h-table-row w-full items-center px-3 text-left font-mono text-sm font-semibold text-item-selected-text bg-item-selected"
                 : "flex h-table-row w-full items-center px-3 text-left font-mono text-sm hover:bg-item-hover"}
               onClick={() => setSelected(file.path)}>
               <span className="min-w-0 truncate" data-tip={file.name} data-tip-overflow="">{file.name}</span>
-            </button>
+            </Button>
           ))}
           {!listing.isLoading && !(listing.data?.files || []).length ? <p className="px-3 py-4 text-sm text-muted">目录为空</p> : null}
         </div>

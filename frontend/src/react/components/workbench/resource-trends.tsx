@@ -1,3 +1,4 @@
+import { cn } from "@/react/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
@@ -42,7 +43,7 @@ export function RangeControls({
   to: number;
 }) {
   return (
-    <div className="workbench-range">
+    <div className="workbench-range flex items-center gap-3 flex-wrap">
       <Select
         aria-label="趋势时间范围"
         value={value.custom ? "custom" : String(value.minutes)}
@@ -215,9 +216,13 @@ export function ResourceTrends({
   const hasHistory = metrics.some(metric => series[metric].some(p => p[1] !== null));
   const historyState = collectionState(history);
   return (
-    <div className={`resource-trends${onOpen ? " is-group" : ""}${!hasHistory ? " is-empty" : ""}`}>
+    <div className={cn(
+      "resource-trends grid grid-cols-2 [&>section]:min-w-0 [&>section+section]:border-l [&>section+section]:border-line",
+      onOpen ? "is-group gap-4 [&>section+section]:pl-4" : "gap-6 border-b border-line pb-4 [&>section+section]:pl-5",
+      !hasHistory && "is-empty gap-y-2",
+    )}>
       {historyState.unavailable || !hasHistory ? (
-        <div className="resource-trends__notice" role="status">
+        <div className="resource-trends__notice col-span-full flex items-center gap-2 text-[12px] text-muted" role="status">
           <span title={history.error ? formatErr(history.error) : undefined}>
             {historyState.unavailable ? hasHistory ? "历史数据更新失败，保留上次曲线" : "历史数据暂不可用" : history.isPending ? "正在读取历史采样…" : "所选时段暂无采样"}
           </span>
@@ -233,15 +238,15 @@ export function ResourceTrends({
             : overview?.memPercent;
         return (
           <section key={metric} aria-label={`${host} ${label}趋势`} className={primary === metric ? "is-focused" : undefined}>
-            <div className="resource-trends__label">
+            <div className="resource-trends__label flex gap-3 items-center text-[14px] h-7">
               <span>{label}</span>
-              {primary === metric && <span className="resource-trends__focus" title="从分组曲线进入时选中的指标">来自分组选择</span>}
+              {primary === metric && <span className="resource-trends__focus text-[11px] text-info bg-accent-soft rounded-control py-0.5 px-1.5" title="从分组曲线进入时选中的指标">来自分组选择</span>}
               {onOpen && (
-                <strong>{value == null ? "—" : `${value.toFixed(1)}%`}</strong>
+                <strong className="text-[20px] font-semibold">{value == null ? "—" : `${value.toFixed(1)}%`}</strong>
               )}
             </div>
             <div
-              className="resource-trends__plot"
+              className={cn("resource-trends__plot min-w-0 overflow-hidden", !hasHistory ? "h-6" : onOpen ? "h-35" : "h-47.5", onOpen && "cursor-pointer focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2")}
               role={onOpen ? "button" : "img"}
               aria-label={`${host} ${label}曲线`}
               tabIndex={onOpen ? 0 : undefined}
@@ -256,7 +261,7 @@ export function ResourceTrends({
               {series[metric].some((p) => p[1] !== null) ? (
                 <ChartHost option={options[metric]} />
               ) : (
-                <div className="resource-trends__empty">
+                <div className="resource-trends__empty h-full grid place-items-center text-[12px] text-muted">
                   {hasHistory ? metric === "mem" && !overview?.memTotal ? "缺少内存容量，无法换算占比" : "该指标暂无采样" : null}
                 </div>
               )}

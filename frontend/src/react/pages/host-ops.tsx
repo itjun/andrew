@@ -1,3 +1,7 @@
+import { overviewLayout } from "@/react/components/overview/overview-layout";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
 import { collectionState } from "@/utils/collectionState";
 import { OverviewSystemInfo } from "@/react/components/overview/overview-identity";
 import { HostWorkbenchHeader } from "@/react/components/workbench/host-header";
@@ -123,21 +127,16 @@ function ContextMenu({ menu, onClose }: { menu: CtxMenu | null; onClose: () => v
       onClick={(e) => e.stopPropagation()}
     >
       {active.items.map((item) => (
-        <button
+        <Button variant={item.danger ? "menu-danger" : "menu"}
           key={item.label}
-          type="button"
-          className={
-            item.danger
-              ? "block w-full px-3 py-2 text-left text-danger hover:bg-danger-soft"
-              : "block w-full px-3 py-2 text-left hover:bg-item-hover"
-          }
+          className="block h-auto py-2"
           onClick={() => {
             item.onClick();
             onClose();
           }}
         >
           {item.label}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -206,27 +205,27 @@ function SimpleRows({
   const visibleRows = useProgressiveList(rows, listKey);
   return (
     <div className="surface-float min-h-48 flex-1 overflow-auto">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <tr className="h-table-head border-b border-line">
-            <th className="w-12 px-2 text-center font-semibold">序</th>
+      <Table>
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+          <TableRow className="h-table-head border-b border-line">
+            <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>
             {headers.map((header) => (
-              <th key={header.key} className="px-3 font-semibold">
+              <TableHead key={header.key} className="px-3 font-semibold">
                 {header.label}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.length === 0 ? (
-            <tr className="h-table-row">
-              <td className="px-3 text-muted" colSpan={colCount}>
+            <TableRow className="h-table-row">
+              <TableCell className="px-3 text-muted" colSpan={colCount}>
                 暂无数据
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : (
             visibleRows.map((row, rowIndex) => (
-              <tr
+              <TableRow
                 key={row.id}
                 className={
                   row.id === selectedId
@@ -239,19 +238,19 @@ function SimpleRows({
                   onRowContextMenu?.(row.id, e);
                 }}
               >
-                <td className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+                <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
                   {indexOffset + rowIndex + 1}
-                </td>
+                </TableCell>
                 {row.cells.map((cell, index) => (
-                  <td key={index} className="max-w-[360px] truncate px-3">
+                  <TableCell key={index} className="max-w-[360px] truncate px-3">
                     {cell}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -431,7 +430,7 @@ function OverviewPage({ host }: { host: string }) {
 
   return (
     <Page heading={false} onRefresh={refreshAll} refreshing={isRefreshing}>
-      <div className="local-summary remote-summary">
+      <div className={`${overviewLayout.root} remote-summary`}>
         <HostWorkbenchHeader host={host} onContextMenu={openHostMenu} data={data} isUnavailable={collection.unavailable}
           status={<OverviewStatus text={status.text} tone={status.tone} />} />
         {collection.unavailable ? <HostConnectionFailure
@@ -1026,7 +1025,7 @@ function MonitorPage({ host }: { host: string }) {
               }}
             />
           ) : null}
-          <label className="ml-2 inline-flex items-center gap-2 text-sm text-muted">
+          <Label className="ml-2 inline-flex items-center gap-2 text-sm text-muted">
             粒度
             <Select<GrainMode>
               aria-label="粒度"
@@ -1042,7 +1041,7 @@ function MonitorPage({ host }: { host: string }) {
                 { value: "10m", label: "10分" },
               ]}
             />
-          </label>
+          </Label>
           {range !== "live" ? (
             <Switch checked={isAutoRefresh} onChange={setIsAutoRefresh}>
               每 5 秒刷新
@@ -1057,7 +1056,7 @@ function MonitorPage({ host }: { host: string }) {
 
       {/* 固定布局：单元之间 1px 细线分隔（容器 line 底 + 1px 间隙），无外框、无悬停边框；
           宽屏时最后一行（磁盘 IO）吃掉剩余高度，窄屏单列按内容高度堆叠 */}
-      <div className="grid grid-cols-1 gap-px bg-line lg:flex-1 lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr]">
+      <div className="grid grid-cols-1 gap-px bg-line lg:@min-[721px]/page-content:flex-1 lg:@min-[721px]/page-content:grid-cols-2 lg:@min-[721px]/page-content:grid-rows-[auto_auto_1fr] @max-[721px]/page-content:[&>section]:col-auto">
         <MonitorPanel
           title="CPU"
           note={data ? `${data.cpuCount} 核` : undefined}
@@ -1283,11 +1282,11 @@ function ProcessesPage({ host }: { host: string }) {
               {tabLabel(item, item === "all" ? "全部" : item === "bun" ? "Bun" : item)}
             </Button>
           ))}
-          <input
+          <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="搜索"
-            className="motion-field h-8 rounded-control px-3 text-ink"
+            className="h-8 rounded-control px-3 text-ink"
           />
           {view !== "docker" ? (
             <>
@@ -1683,14 +1682,14 @@ function CertsPage({ host }: { host: string }) {
             填写本机证书与私钥绝对路径，校验配对后上传到 /etc/nginx/cert
           </DialogDescription>
           <div className="mt-3 space-y-2">
-            <input
-              className="motion-field h-8 w-full rounded-control px-3 text-sm text-ink"
+            <Input
+              className="h-8 w-full rounded-control px-3 text-sm text-ink"
               placeholder="证书路径 .crt / .pem"
               value={certPath}
               onChange={(e) => setCertPath(e.target.value)}
             />
-            <input
-              className="motion-field h-8 w-full rounded-control px-3 text-sm text-ink"
+            <Input
+              className="h-8 w-full rounded-control px-3 text-sm text-ink"
               placeholder="私钥路径 .key"
               value={keyPath}
               onChange={(e) => setKeyPath(e.target.value)}
@@ -1767,8 +1766,8 @@ function ServicesPage({ host }: { host: string }) {
     <Page
       title="服务"
       actions={
-        <input
-          className="motion-field h-8 rounded-control px-3 text-ink"
+        <Input
+          className="h-8 rounded-control px-3 text-ink"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="搜索服务名"
@@ -1913,7 +1912,7 @@ function LogsPage({ host }: { host: string }) {
     <TextPage title="系统日志"
       controls={<>
         <TextViewTabs label="日志类型" items={logTypes} value={kind} onChange={setKind} />
-        <div className="text-page-filters"><HostLogControls log={log} /></div>
+        <HostLogControls log={log} />
       </>}
       onRefresh={() => log.query.refetch({ throwOnError: true })} isRefreshing={log.query.isFetching}>
       <HostLogContent log={log} />

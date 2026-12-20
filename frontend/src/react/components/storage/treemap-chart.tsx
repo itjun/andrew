@@ -32,7 +32,7 @@ export function TreemapChart({
   const drawn = useFrames(tiles, createMotion, isLive);
   return useMemo(
     () => (
-      <div className="ds-tiles" aria-label="目录空间方格图">
+      <div className="ds-tiles absolute inset-0 m-auto" aria-label="目录空间方格图">
         {drawn.map((t) => {
           const { w, h, isNested } = t;
           if (t.alpha < 0.01 || w < 3 || h < 3) return null;
@@ -42,7 +42,7 @@ export function TreemapChart({
           return (
             <div
               key={t.key}
-              className={isNested ? "ds-parent" : ""}
+              className={`absolute flex overflow-hidden p-0 text-[12px] whitespace-nowrap ${isNested ? "ds-parent flex-row items-start justify-between" : "flex-col"}`}
               data-node={t.key}
               title={
                 t.members ? t.name + " " + formatBytesSI(t.size) : undefined
@@ -59,9 +59,9 @@ export function TreemapChart({
             >
               {isVisible && (
                 <>
-                  <b>{t.name}</b>
+                  <b className="min-w-0 truncate px-[7px] pt-1 leading-4.5">{t.name}</b>
                   {(isNested ? width > 139 : width > 73 && height > 45) && (
-                    <span>{formatBytesSI(t.size)}</span>
+                    <span className="px-[7px] py-px in-[.ds-parent]:pt-[5px] in-[.ds-parent]:leading-4">{formatBytesSI(t.size)}</span>
                   )}
                 </>
               )}

@@ -2,6 +2,7 @@
  * WorkspaceRail — 二级标签栏：当前一级模块的分区 / 已打开主机与分组。
  */
 
+import { Button } from "@/react/components/ui/button";
 import {
   useEffect,
   useRef,
@@ -324,8 +325,8 @@ export function WorkspaceRail() {
         style={{ width: sidebarWidth, minWidth: sidebarWidth }}
         aria-label="二级导航"
       >
-      <div className="workspace-rail-heading drag-region">
-        <h2>{WORKSPACE_DESIGNS[session.settingsOpen ? "settings" : session.workspace].title}</h2>
+      <div className="workspace-rail-heading drag-region flex h-10 min-h-10 max-h-10 shrink-0 items-center px-4 text-ink">
+        <h2 className="m-0 text-base leading-6 font-semibold">{WORKSPACE_DESIGNS[session.settingsOpen ? "settings" : session.workspace].title}</h2>
       </div>
       <div
         key={listKind}
@@ -502,10 +503,9 @@ function RailNavButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="row"
       className={cn(
-        "rail-item relative flex h-[44px] shrink-0 items-center gap-2 px-3 text-left",
+        "rail-item relative mx-2 h-11 min-h-11 w-[calc(100%-16px)] shrink-0 gap-2 rounded-panel px-3",
         active ? "rail-item-active" : "text-muted",
       )}
       aria-current={active ? "page" : undefined}
@@ -513,7 +513,7 @@ function RailNavButton({
     >
       {Icon ? <Icon size={20} strokeWidth={1.5} aria-hidden className="shrink-0" /> : null}
       <span className="truncate">{label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -521,7 +521,7 @@ function HostRailLamp({ entry, now, hostName }: { entry?: HostCardEntry; now: nu
   const status = hostSidebarLamp(entry, now, hostName);
   return (
     <span
-      className="rail-host-lamp"
+      className="rail-host-lamp inline-grid size-5 shrink-0 place-items-center before:size-2 before:rounded-full before:bg-muted data-[tone=ok]:before:bg-(--meter-ok) data-[tone=warn]:before:bg-(--meter-warn) data-[tone=danger]:before:bg-(--meter-danger)"
       data-tone={status.tone}
       data-tip={status.text}
       role="img"
@@ -572,8 +572,7 @@ function RailSessionRow({
   onDragEnd: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="row"
       draggable
       data-rail-key={entryKey}
       aria-current={active ? "page" : undefined}
@@ -583,7 +582,7 @@ function RailSessionRow({
       onPointerLeave={() => onHoverChange("")}
       onClick={event => { if (event.detail === 0) onActivate(); }}
       className={cn(
-        "rail-item relative flex h-[44px] shrink-0 cursor-grab select-none items-center gap-2 truncate pr-3 text-left active:cursor-grabbing",
+        "rail-item relative mx-2 h-11 min-h-11 w-[calc(100%-16px)] shrink-0 cursor-grab gap-2 truncate rounded-panel pr-3 select-none active:cursor-grabbing",
         indented ? "pl-10" : "pl-3",
         active ? "rail-item-active" : "text-muted",
         dragging && "opacity-40",
@@ -604,7 +603,7 @@ function RailSessionRow({
       {dropEdge === "after" ? (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-accent" />
       ) : null}
-    </button>
+    </Button>
   );
 }
 
@@ -661,15 +660,11 @@ function CtxItem({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className={cn(
-        "flex w-full items-center px-3 py-2 text-left hover:bg-item-hover",
-        danger && "text-danger hover:bg-danger-soft",
-      )}
+    <Button variant={danger ? "menu-danger" : "menu"}
+      className="h-auto py-2"
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }

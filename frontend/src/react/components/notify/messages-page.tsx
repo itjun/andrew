@@ -16,7 +16,7 @@ import {
   LevelTag,
   StatusLed,
 } from "@/react/components/notify/incident-detail";
-import { NotifyPageHeader } from "@/react/components/notify/page-header";
+import { NotifyWorkspace } from "@/react/components/notify/page-header";
 import {
   setSubscriptionFocus,
   useNotifyView,
@@ -410,10 +410,9 @@ export function MessagesPage({
       }}
     >
       <FlashNotices flash={flash} />
-      <div className="notify-workspace">
-        <NotifyPageHeader title={info.title} />
-        <div className="notify-message-toolbar">
-          <div className="notify-message-filters">
+      <NotifyWorkspace title={info.title}>
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3 @max-[761px]/notify-content:items-start @max-[641px]/notify-content:px-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3 @max-[761px]/notify-content:w-full">
           <Select
             aria-label={
               certPage ? "按主机筛选" : appPage ? "按服务筛选" : "按指标筛选"
@@ -437,7 +436,7 @@ export function MessagesPage({
             只看未读
           </Checkbox>
           </div>
-          <div className="notify-message-actions" role="group" aria-label="当前筛选结果操作">
+          <div className="ml-auto flex shrink-0 items-center gap-2 @max-[761px]/notify-content:ml-0" role="group" aria-label="当前筛选结果操作">
             <Button
               aria-label={`当前结果全部已读（${unreadCount} 条）`}
               title="将当前筛选结果中的未读消息标记为已读"
@@ -461,7 +460,7 @@ export function MessagesPage({
           </div>
         </div>
         {focusOverride ? (
-          <div className="notify-context-notice">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-raised px-6 py-2 text-[12px] text-muted">
             <span>通知定位：临时显示此消息，原筛选已保留。</span>
             <Button
               size="sm"
@@ -482,16 +481,15 @@ export function MessagesPage({
         ) : null}
         <div
           ref={layoutRef}
-          className={cn(
-            "notify-message-layout flex min-h-0 flex-1",
-            narrow && "is-narrow",
-            view.detailOpen && "is-detail-open",
-            !selected && "is-empty",
-          )}
+          className="flex min-h-0 flex-1 overflow-hidden"
         >
           <div
             ref={listRef}
-            className="notify-message-list flex shrink-0 flex-col overflow-y-auto border-r border-line"
+            className={cn(
+              "flex min-h-0 flex-col overflow-y-auto",
+              !selected || narrow ? "flex-1" : "w-[clamp(280px,34%,400px)] shrink-0 border-r border-line",
+              narrow && view.detailOpen && "hidden",
+            )}
             aria-label={`${info.label}消息列表`}
             onKeyDown={onListKeyDown}
             onScroll={(event) => {
@@ -569,9 +567,12 @@ export function MessagesPage({
             )}
           </div>
           {selected ? (
-            <div className="notify-message-detail min-w-0 flex-1 overflow-y-auto">
+            <div className={cn(
+              "min-h-0 min-w-0 flex-1 overflow-y-auto",
+              narrow && (view.detailOpen ? "flex flex-col" : "hidden"),
+            )}>
               {narrow ? (
-                <div className="notify-back-list">
+                <div className="border-b border-line px-6 py-3">
                   <Button
                     variant="ghost"
                     onClick={() => {
@@ -600,7 +601,7 @@ export function MessagesPage({
             </div>
           ) : null}
         </div>
-      </div>
+      </NotifyWorkspace>
       {menu && menuIncident ? (
         <MessageActionsMenu
           target={menu}
@@ -653,7 +654,7 @@ function IncidentRow({
           : `${trigger ? `触发 ${trigger} · ` : ""}${statusLabel(inc)} ${formatDuration(now - inc.startAt)}`;
   return (
     <div
-      className={cn("notify-message-row", isMenuOpen && "is-menu-open")}
+      className={cn("relative min-w-0", isMenuOpen && "outline-1 -outline-offset-1 outline-accent")}
       onContextMenu={onContextMenu}
       onKeyDown={(event) => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
@@ -663,13 +664,14 @@ function IncidentRow({
         }
       }}
     >
-    <button
+    <Button
+      variant="row"
       ref={buttonRef}
       type="button"
       aria-current={selected || undefined}
       onClick={onClick}
       className={cn(
-        "motion-colors flex w-full flex-col gap-1 border-b border-line px-4 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-focus",
+        "motion-colors flex-col items-stretch gap-1 border-b border-line px-4 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-focus",
         selected ? "bg-item-selected" : "hover:bg-item-hover",
       )}
     >
@@ -703,7 +705,7 @@ function IncidentRow({
       <span className="truncate pl-6 text-xs leading-5 text-muted">
         {summary}
       </span>
-    </button>
+    </Button>
     </div>
   );
 }

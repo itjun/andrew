@@ -5,6 +5,7 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from "lucide-react";
+import { Button } from "@/react/components/ui/button";
 import { NOTIFY_SOURCE, type NotifySource } from "@/react/lib/notify-model";
 import { useNotificationHistory } from "@/react/lib/use-notification-history";
 import { cn } from "@/react/lib/utils";
@@ -22,33 +23,34 @@ export function NotifyNavigation() {
   function entry(section: NotifySection, label: string, count?: number) {
     const active = session.notifySection === section;
     return (
-      <button
+      <Button
+        variant="row"
         key={section}
         type="button"
         className={cn(
-          "notify-nav-entry motion-colors",
+          "notify-nav-entry motion-colors min-h-11 justify-between gap-2 rounded-panel py-2 pr-3 pl-10 text-sm leading-6 text-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
           active && "rail-item-active",
         )}
         aria-current={active ? "page" : undefined}
         aria-label={`${NOTIFY_SOURCE[section.startsWith("app") ? "app" : section.startsWith("cert") ? "cert" : "metric"].label} · ${label}`}
         onClick={() => session.setNotifySection(section)}
       >
-        <span>{label}</span>
+        <span className="min-w-0 truncate">{label}</span>
         {count !== undefined && count > 0 ? (
-          <span className={cn("notify-nav-count", !active && "text-accent")}>
+          <span className={cn("font-mono text-xs leading-[normal] font-normal tabular-nums", !active && "text-accent")}>
             {count > 99 ? "99+" : count}
           </span>
         ) : null}
-      </button>
+      </Button>
     );
   }
   return (
-    <nav className="notify-navigation" aria-label="通知中心">
+    <nav className="notify-navigation flex min-w-0 flex-col gap-2 px-2" aria-label="通知中心">
       {groups.map(({ source, icon: Icon }) => {
         const info = NOTIFY_SOURCE[source];
         return (
-          <section key={source} aria-label={info.label}>
-            <h3>
+          <section className="flex min-w-0 flex-col gap-0.5" key={source} aria-label={info.label}>
+            <h3 className="flex min-h-11 items-center gap-2 px-3 py-2 text-sm leading-6 font-semibold text-ink">
               <Icon size={20} strokeWidth={1.5} aria-hidden />
               {info.label}
             </h3>
@@ -60,10 +62,11 @@ export function NotifyNavigation() {
           </section>
         );
       })}
-      <button
+      <Button
+        variant="row"
         type="button"
         className={cn(
-          "notify-channel-entry motion-colors",
+          "notify-channel-entry motion-colors min-h-11 flex-col items-stretch gap-2 rounded-control px-3 py-2 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
           session.notifySection === "setup" && "rail-item-active",
         )}
         aria-current={session.notifySection === "setup" ? "page" : undefined}
@@ -71,11 +74,11 @@ export function NotifyNavigation() {
           session.setNotifySection("setup");
         }}
       >
-        <span>
+        <span className="flex items-center gap-2 text-sm leading-6 font-semibold">
           <SlidersHorizontal size={20} strokeWidth={1.5} aria-hidden />
           发送渠道
         </span>
-      </button>
+      </Button>
     </nav>
   );
 }

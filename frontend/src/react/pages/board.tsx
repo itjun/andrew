@@ -1,3 +1,5 @@
+import { cn } from "@/react/lib/utils";
+import { NativeSelect, NativeSelectOption } from "@/react/components/ui/native-select";
 import {
   useCallback,
   useEffect,
@@ -81,6 +83,22 @@ function normalizeStringMap(
   }
   return out;
 }
+
+const boardLayout = cn(
+  "board-mode fixed inset-0 box-border flex flex-col gap-3 overflow-hidden bg-canvas p-(--board-pad)",
+  "font-sans text-[length:var(--board-text)] leading-[1.5] font-normal text-ink tabular-nums",
+  "max-[1501px]:gap-2.5 max-[601px]:gap-2 min-[2200px]:gap-4 [&_:is(strong,h1,h2,b)]:font-semibold",
+);
+
+const dialogSurface = "board-dialog [--board-scale:1] [--board-text:16px] [--board-small:14px] [--board-readout:36px] p-5 font-sans text-[16px] leading-[1.5] font-normal text-ink max-[601px]:p-3";
+
+const trendDialog = cn(
+  dialogSurface,
+  "board-dialog--trends flex flex-col w-[min(1440px,calc(100vw-48px))] h-[min(780px,calc(100vh-64px))] overflow-hidden",
+  "min-[2200px]:w-[min(1900px,calc(100vw-80px))] min-[2200px]:h-[min(1100px,calc(100vh-80px))]",
+  "min-[2200px]:[--board-readout:48px] min-[2200px]:[--board-text:20px] min-[2200px]:[--board-small:18px]",
+  "max-[601px]:w-[calc(100vw-24px)] max-[601px]:overflow-y-auto",
+);
 
 export function BoardPage({ groupId }: { groupId: string }) {
   const gid = (groupId || "").trim();
@@ -410,19 +428,19 @@ export function BoardPage({ groupId }: { groupId: string }) {
   }, [cards]);
 
   return (
-    <div className="board-mode" role="main" aria-label="看板模式">
-      <header className="board-mode__bar">
-        <div className="board-mode__identity">
-          <span className="board-mode__live-mark" aria-hidden="true" />
-          <h1 className="board-mode__board-title" data-tip={boardTitle || "运维监控看板"} data-tip-overflow="">
+    <div className={boardLayout} role="main" aria-label="看板模式">
+      <header className="board-mode__bar flex items-center justify-between gap-6 min-h-12 pb-3 border-b border-line shrink-0 max-[1501px]:min-h-10 max-[1501px]:pb-2.5 max-[1501px]:gap-4 min-[2200px]:min-h-16">
+        <div className="board-mode__identity flex items-center gap-4 min-w-0 max-[1501px]:flex-wrap max-[1501px]:gap-y-1 max-[1501px]:gap-x-3 max-[601px]:gap-x-2">
+          <span className="board-mode__live-mark w-1.5 h-8 bg-accent shrink-0 max-[1501px]:h-6" aria-hidden="true" />
+          <h1 className="board-mode__board-title truncate m-0 min-w-0 text-[28px] leading-[1.3] max-[1501px]:text-[22px] min-[2200px]:text-[34px] min-[3200px]:text-[40px] max-[901px]:text-[20px]" data-tip={boardTitle || "运维监控看板"} data-tip-overflow="">
             {boardTitle || "运维监控看板"}
           </h1>
-          <span className="board-mode__group">分组：<strong>{groupName || "分组"}</strong></span>
+          <span className="board-mode__group flex gap-2 text-muted text-[length:var(--board-small)] whitespace-nowrap max-[1501px]:text-[13px] max-[601px]:w-full max-[601px]:pl-3.5 [&_strong]:text-ink">分组：<strong>{groupName || "分组"}</strong></span>
         </div>
-        <div className="board-mode__right">
-          <span className="board-mode__last-update">{formatLastUpdate(latestUpdate || undefined)}</span>
-          <time className="board-mode__clock" dateTime={new Date(nowMs).toISOString()}>{formatBoardClock(nowMs)}</time>
-          <Button className="board-mode__fs-btn" onClick={() => void toggleFullscreen()}>
+        <div className="board-mode__right flex items-center justify-end gap-y-2 gap-x-4 shrink-0 max-[901px]:gap-2">
+          <span className="board-mode__last-update text-muted text-[length:var(--board-small)] whitespace-nowrap max-[1501px]:hidden">{formatLastUpdate(latestUpdate || undefined)}</span>
+          <time className="board-mode__clock text-muted text-[length:var(--board-small)] whitespace-nowrap font-mono max-[901px]:hidden" dateTime={new Date(nowMs).toISOString()}>{formatBoardClock(nowMs)}</time>
+          <Button className="board-mode__fs-btn min-h-8 text-[length:var(--board-small)] leading-none" onClick={() => void toggleFullscreen()}>
             {isFullscreen ? <Minimize size={16} strokeWidth={1.5} /> : <Maximize size={16} strokeWidth={1.5} />}
             {isFullscreen ? "退出全屏" : "全屏"}
           </Button>
@@ -430,25 +448,25 @@ export function BoardPage({ groupId }: { groupId: string }) {
       </header>
       <BoardSummaryStrip summary={summary} />
       {metaError ? (
-        <div className="board-mode__empty" role="alert">
+        <div className="board-mode__empty flex items-center justify-center flex-1 gap-4 text-muted" role="alert">
           <strong>{metaError}</strong><Button onClick={() => void loadMeta()}>重新加载</Button>
         </div>
       ) : hosts.length ? (
-        <div className="board-mode__content">
+        <div className="board-mode__content flex flex-col flex-1 min-h-0 min-w-0">
           <BoardFleetOverview hosts={hosts} cards={cards} selectedHost={selectedHost} now={nowMs}
             onSelect={openTrends} onApps={openApps} histories={histories}
             onInlineTrendsChange={setInlineTrends} onRetry={loadRange} />
         </div>
       ) : (
-        <div className="board-mode__empty" role="status"><strong>{metaLoading ? "正在读取主机分组…" : "当前分组暂无主机"}</strong></div>
+        <div className="board-mode__empty flex items-center justify-center flex-1 gap-4 text-muted" role="status"><strong>{metaLoading ? "正在读取主机分组…" : "当前分组暂无主机"}</strong></div>
       )}
       <Dialog open={!!selectedHost} onOpenChange={(open) => { if (!open) setRequestedHost(""); }}>
-        <DialogContent className="board-dialog board-dialog--trends" aria-describedby={undefined} onCloseAutoFocus={restoreOverviewFocus}>
+        <DialogContent className={trendDialog} aria-describedby={undefined} onCloseAutoFocus={restoreOverviewFocus}>
           <DialogTitle className="sr-only">主机监控趋势</DialogTitle>
-          <div className="board-dialog__toolbar">
-            <select aria-label="切换趋势主机" value={selectedHost} onChange={(event) => setRequestedHost(event.target.value)}>
-              {hosts.map((host) => <option key={host.name} value={host.name}>{host.name}</option>)}
-            </select>
+          <div className="board-dialog__toolbar flex items-center justify-between gap-4 shrink-0">
+            <NativeSelect className="max-w-[calc(100%-48px)] rounded-control border border-line-strong bg-raised px-3 py-1.5 text-ink [font:inherit]" aria-label="切换趋势主机" value={selectedHost} onChange={(event) => setRequestedHost(event.target.value)}>
+              {hosts.map((host) => <NativeSelectOption key={host.name} value={host.name}>{host.name}</NativeSelectOption>)}
+            </NativeSelect>
             <Button variant="ghost" onClick={() => setRequestedHost("")} aria-label="关闭主机趋势"><X size={20} /></Button>
           </div>
           {selectedHost ? <BoardHostTrends key={selectedHost} host={selectedHost} card={cards[selectedHost] || { loading: true }}
@@ -456,13 +474,13 @@ export function BoardPage({ groupId }: { groupId: string }) {
         </DialogContent>
       </Dialog>
       <Dialog open={!!appsHost && !!cards[appsHost]} onOpenChange={(open) => { if (!open) setAppsHost(""); }}>
-        <DialogContent className="board-dialog board-dialog--apps" aria-describedby={undefined} onCloseAutoFocus={restoreOverviewFocus}>
-          <div className="board-dialog__toolbar">
+        <DialogContent className={`${dialogSurface} board-dialog--apps w-[min(640px,calc(100vw-32px))]`} aria-describedby={undefined} onCloseAutoFocus={restoreOverviewFocus}>
+          <div className="board-dialog__toolbar flex items-center justify-between gap-4 shrink-0">
             <DialogTitle>{appsHost} · 应用订阅</DialogTitle>
             <Button variant="ghost" onClick={() => setAppsHost("")} aria-label="关闭应用订阅"><X size={20} /></Button>
           </div>
-          <div className="board-dialog__app-list">
-            {(cards[appsHost]?.appSubItems || []).map((item) => <div key={item.name} className={`board-dialog__app health-${item.status}`}>
+          <div className="board-dialog__app-list mt-4">
+            {(cards[appsHost]?.appSubItems || []).map((item) => <div key={item.name} className={`board-dialog__app grid grid-cols-[minmax(0,1fr)_64px_64px] gap-4 py-3 px-0 border-t border-line [&>span:first-child]:wrap-anywhere [&_strong]:text-right [&_strong]:font-mono health-${item.status}`}>
               <span>{item.name}</span><strong>{item.status === "unknown" ? "—" : item.count}</strong>
               <span>{item.status === "unknown" ? "待确认" : item.status === "healthy" ? "正常" : item.count === 0 ? "离线" : "异常"}</span>
             </div>)}

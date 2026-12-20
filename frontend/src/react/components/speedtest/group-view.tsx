@@ -6,7 +6,7 @@ import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
 import { formatErr } from "@/utils/format";
@@ -214,7 +214,7 @@ export function GroupView() {
             title="结果"
             extra={
               <>
-                <Tag tone={phaseTone(groupRun.phase)}>{PHASE_LABEL[groupRun.phase] || groupRun.phase}</Tag>
+                <Badge variant={phaseTone(groupRun.phase)}>{PHASE_LABEL[groupRun.phase] || groupRun.phase}</Badge>
                 <span className="min-w-0 truncate text-xs text-muted tabular-nums">
                   {groupRun.group ? `${groupRun.group} · ` : ""}
                   {groupRun.kind === "star" ? "星型" : "矩阵"} · 进度 {finishedCount}/{pairs.length}

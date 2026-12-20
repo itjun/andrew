@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { api, type agentapi, type main } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
 import { Notice } from "@/react/components/page";
+import { Input } from "@/react/components/ui/input";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import {
@@ -79,9 +80,9 @@ export function AppLogDialog({
             onChange={setLines}
             options={[100, 500, 1000, 2000].map((count) => ({ value: count, label: `最近 ${count} 行` }))}
           />
-          <input
+          <Input
             aria-label="过滤当前日志"
-            className="motion-field h-8 min-w-0 flex-1 rounded-control px-3 text-sm text-ink"
+            className="h-8 min-w-0 flex-1 rounded-control px-3 text-sm text-ink"
             value={search}
             placeholder="过滤当前日志"
             onChange={(event) => setSearch(event.target.value)}

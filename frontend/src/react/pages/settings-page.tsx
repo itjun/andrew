@@ -9,6 +9,8 @@ import {
   exportHostBackup,
   pickHostBackupFile,
 } from "@/react/components/backup/host-backup";
+import { Label } from "@/react/components/ui/label";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { InputNumber } from "@/react/components/ui/input-number";
 import { RadioGroup } from "@/react/components/ui/radio-group";
@@ -38,7 +40,6 @@ import { detectAppOs } from "@/react/lib/platform";
 import { SETTINGS_SECTIONS, settingsShortcuts } from "@/react/lib/settings-model";
 import { AppearancePreviews, ThemePreviews } from "@/react/components/settings-appearance";
 import type { SettingsSection } from "@/react/state/session";
-import "@/react/styles/settings.css";
 
 export function SettingsPage() {
   const session = useSession();
@@ -139,7 +140,7 @@ export function SettingsPage() {
 
   return (
     <Page key={session.settingsSection} title="设置" heading={false} flush scrollLabel="设置内容" onRefresh={async () => { await queryClient.refetchQueries({ type: "active" }, { throwOnError: true }); return true; }}>
-      <div className="settings-document settings-page">
+      <div className="settings-page @container/settings w-full min-w-0 flex-none p-6">
         <FlashNotices flash={flash} />
         <HostBackupRestoreDialog
           path={restorePath}
@@ -178,7 +179,7 @@ export function SettingsPage() {
               />
               <span className="text-sm tabular-nums">{settings.fontSize} px</span>
             </SettingRow>
-            <SettingRow label="字体预览"><div className="settings-font-preview"><SansFontPreview /><MonoFontPreview /></div></SettingRow>
+            <SettingRow label="字体预览"><div className="flex w-full max-w-[640px] min-w-0 flex-wrap items-center gap-x-6 gap-y-3 rounded-control bg-raised p-3 text-sm wrap-anywhere"><SansFontPreview /><MonoFontPreview /></div></SettingRow>
         </SettingsSectionBlock> : null}
 
         {session.settingsSection === "board" ? <SettingsSectionBlock id="board">
@@ -195,7 +196,7 @@ export function SettingsPage() {
                     .catch((error) => flash.showError(formatErr(error)));
                 }}
               />
-              <label className="inline-flex items-center gap-2 text-sm">
+              <Label className="inline-flex items-center gap-2 text-sm">
                 端口
                 <InputNumber
                   aria-label="看板端口"
@@ -214,7 +215,7 @@ export function SettingsPage() {
                       .catch((error) => flash.showError(formatErr(error)));
                   }}
                 />
-              </label>
+              </Label>
             </SettingRow>
             <SettingRow label="示例链接">
               <div className="flex flex-col gap-1 text-sm">
@@ -309,24 +310,24 @@ export function SettingsPage() {
 
         {session.settingsSection === "shortcuts" ? <SettingsSectionBlock id="shortcuts">
             <div className="overflow-hidden">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="h-table-head border-b border-line text-xs font-semibold text-muted">
-                    <th className="px-3 font-semibold">功能</th>
-                    <th className="px-3 font-semibold">快捷键</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow className="h-table-head border-b border-line text-xs font-semibold text-muted">
+                    <TableHead className="px-3 font-semibold">功能</TableHead>
+                    <TableHead className="px-3 font-semibold">快捷键</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {settingsShortcuts(os).map((row) => (
-                    <tr key={row.label} className="h-table-row border-b border-line last:border-b-0">
-                      <td className="px-3 text-ink">{row.label}</td>
-                      <td className="px-3">
+                    <TableRow key={row.label} className="h-table-row border-b border-line last:border-b-0">
+                      <TableCell className="px-3 text-ink">{row.label}</TableCell>
+                      <TableCell className="px-3">
                         <ShortcutKeys keys={row.keys} />
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
         </SettingsSectionBlock> : null}
 
@@ -338,12 +339,12 @@ export function SettingsPage() {
 
 function SettingsSectionBlock({ id, actions, children }: { id: SettingsSection; actions?: ReactNode; children: ReactNode }) {
   const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
-  return <section id={`settings-${id}`} data-settings-section={id} aria-labelledby={`settings-${id}-title`} className="settings-section">
-    <header className="settings-header">
-      <h1 id={`settings-${id}-title`}>{section.label}</h1>
-      {actions ? <div className="settings-section-actions">{actions}</div> : null}
+  return <section id={`settings-${id}`} data-settings-section={id} aria-labelledby={`settings-${id}-title`} className="relative scroll-mt-6">
+    <header className="settings-header sticky top-0 z-20 flex min-h-8 flex-wrap items-center justify-between gap-4 border-b border-line bg-surface pb-4">
+      <h1 className="text-xl font-semibold" id={`settings-${id}-title`}>{section.label}</h1>
+      {actions ? <div className="ml-auto">{actions}</div> : null}
     </header>
-    <div className="settings-section-body">{children}</div>
+    <div className="min-w-0 pt-6">{children}</div>
   </section>;
 }
 
@@ -553,13 +554,13 @@ function SettingRow({
   below?: ReactNode;
 }) {
   return (
-    <div className="settings-row min-h-14 border-b border-line py-4 last:border-b-0">
-      <div className="settings-row-label text-sm text-ink">{label}</div>
-      <div className="settings-row-controls flex min-w-0 flex-wrap items-center gap-2">
+    <div className="grid min-h-12 grid-cols-[104px_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-2 first:pt-0 @max-[901px]/settings:grid-cols-[80px_minmax(0,1fr)] @max-[901px]/settings:gap-x-3 @max-[641px]/settings:grid-cols-[88px_minmax(0,1fr)] @max-[431px]/settings:grid-cols-1 @max-[431px]/settings:gap-x-2">
+      <div className="self-start pt-1.5 text-sm wrap-anywhere text-ink @max-[431px]/settings:pt-0">{label}</div>
+      <div className="flex min-w-0 flex-wrap items-center justify-start gap-x-4 gap-y-2">
         {children}
-        {hint ? <span className="settings-row-hint text-xs text-muted">{hint}</span> : null}
+        {hint ? <span className="min-w-0 flex-[1_1_180px] text-xs leading-5 wrap-anywhere text-muted">{hint}</span> : null}
       </div>
-      {below ? <div className="settings-row-below">{below}</div> : null}
+      {below ? <div className="col-start-2 min-w-0 @max-[431px]/settings:col-start-1">{below}</div> : null}
     </div>
   );
 }
@@ -634,7 +635,7 @@ function FontSettingRow({
     >
       <Select
         aria-label={label}
-        className="min-w-40"
+        className="w-[280px] max-w-full min-w-40"
         value={selectValue}
         options={[
           ...options.map((font) => ({ value: font.value, label: font.label })),
@@ -662,13 +663,14 @@ function FontSettingRow({
           ) : (
             <span className="text-sm text-muted">未选择字体</span>
           )}
-          <button
+          <Button
+            variant="plain"
             type="button"
             className="motion-colors rounded-control text-sm text-accent outline-none hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             onClick={() => setPanelOpen(!panelOpen)}
           >
             {panelOpen ? "收起" : "更换"}
-          </button>
+          </Button>
         </>
       ) : null}
     </SettingRow>
@@ -677,7 +679,7 @@ function FontSettingRow({
 
 /** Live text inherits the selected UI and monospace font settings. */
 function SansFontPreview() {
-  return <span className="settings-font-sans">示例文字 Aa 123</span>;
+  return <span className="flex-[1_1_160px]">示例文字 Aa 123</span>;
 }
 
 function MonoFontPreview() {

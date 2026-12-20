@@ -1,3 +1,7 @@
+import { cn } from "@/react/lib/utils";
+import { overviewLayout } from "@/react/components/overview/overview-layout";
+import { Button } from "@/react/components/ui/button";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { Activity } from "lucide-react";
 import { formatBytes } from "@/utils/format";
 
@@ -48,43 +52,47 @@ export function HostOverviewProcesses({ phase, rows, onOpenAll }: {
   const isReady = phase === "ready";
   const title = <><Activity size={19} aria-hidden />进程</>;
   return (
-    <section className="overview-processes" aria-label="进程">
-      <div className="overview-section-heading">
-        <h2>{isReady ? <button className="local-summary-trigger" type="button" aria-label="全部进程" onClick={onOpenAll}>{title}</button> : title}</h2>
+    <section className="overview-processes @max-[311px]/local-summary:overflow-x-auto" aria-label="进程">
+      <div className={overviewLayout.sectionHeading}>
+        <h2>{isReady ? <Button variant="plain" className={overviewLayout.trigger} aria-label="全部进程" onClick={onOpenAll}>{title}</Button> : title}</h2>
       </div>
       {phase === "loading" ? <p className="text-sm text-muted" role="status">采集中</p> : null}
       {phase === "error" ? <p className="text-sm text-muted" role="status">进程暂时读不到</p> : null}
       {isReady && rows.length === 0 ? <p className="text-sm text-muted" role="status">没有进程</p> : null}
       {isReady && rows.length > 0 ? (
-        <table className="w-full table-fixed border-collapse text-left text-sm">
-          <thead className="text-xs font-semibold text-muted">
-            <tr className="h-table-head border-b border-line">
-              <th className="w-[22%] px-3 font-semibold">名称</th>
-              <th className="w-[16%] px-3 font-semibold">CPU</th>
-              <th className="w-[16%] px-3 font-semibold">内存</th>
-              <th className="px-3 font-semibold">命令</th>
-            </tr>
-          </thead>
-          <tbody>
+        <Table className={cn(
+          "table-fixed @max-[311px]/local-summary:min-w-[310px]",
+          "[&_:is(th,td):is(:nth-child(2),:nth-child(3))]:text-right [&_:is(th,td):is(:nth-child(2),:nth-child(3))]:whitespace-nowrap",
+          "@max-[601px]/local-summary:[&_:is(th,td)]:px-[5px] @max-[601px]/local-summary:[&_:is(th,td)]:text-[12px]",
+        )}>
+          <TableHeader className="bg-[color:var(--color-panel,var(--color-sidebar))] text-[13px] font-semibold leading-[calc(1/.75)] text-muted">
+            <TableRow className="h-table-head border-b border-line">
+              <TableHead className="w-[22%] px-3 font-semibold">名称</TableHead>
+              <TableHead className="w-[16%] px-3 font-semibold @max-[601px]/local-summary:w-[70px]">CPU</TableHead>
+              <TableHead className="w-[16%] px-3 font-semibold @max-[601px]/local-summary:w-[82px]">内存</TableHead>
+              <TableHead className="px-3 font-semibold">命令</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.slice(0, 5).map((row) => {
               // 本机提供完整可执行路径，按空格拆命令会截断带空格的应用名。
               const name = row.exe?.split(/[/\\]/).pop() || processProgramName(row.cmd) || "—";
               const command = row.cmd.trim() || "—";
               return (
-                <tr key={row.pid} className="h-table-row border-b border-line">
-                  <td className="max-w-0 px-3">
+                <TableRow key={row.pid} className="h-[42px] border-b border-line [&_td:last-child]:font-mono [&_td:last-child]:text-[13px] [&_td:last-child]:leading-[normal] [&_td:last-child]:text-muted">
+                  <TableCell className="max-w-0 px-3">
                     <span className="block truncate" data-tip={name === "—" ? undefined : name} data-tip-overflow="">{name}</span>
-                  </td>
-                  <td className="px-3 font-mono tabular-nums">{Number.isFinite(row.cpu) ? `${row.cpu.toFixed(1)}%` : "—"}</td>
-                  <td className="px-3 font-mono tabular-nums">{Number.isFinite(row.rss) ? formatBytes(row.rss) : "—"}</td>
-                  <td className="max-w-0 px-3">
+                  </TableCell>
+                  <TableCell className="px-3 font-mono tabular-nums">{Number.isFinite(row.cpu) ? `${row.cpu.toFixed(1)}%` : "—"}</TableCell>
+                  <TableCell className="px-3 font-mono tabular-nums">{Number.isFinite(row.rss) ? formatBytes(row.rss) : "—"}</TableCell>
+                  <TableCell className="max-w-0 px-3">
                     <span className="block truncate" data-tip={command === "—" ? undefined : command} data-tip-overflow="">{command}</span>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       ) : null}
     </section>
   );

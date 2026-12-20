@@ -1,3 +1,6 @@
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { monitor } from "@/api";
 import { cn } from "@/react/lib/utils";
@@ -334,19 +337,18 @@ export function SftpPane(props: Props) {
         {props.side === "local" ? <LocalIcon /> : null}
         <span className="truncate">{props.title}</span>
       </span>
-      <label className="motion-field flex h-8 w-[132px] items-center gap-1 rounded-control px-2 text-muted">
+      <Label className="motion-field flex h-8 w-[132px] items-center gap-1 rounded-control px-2 text-muted">
         <SearchIcon />
-        <input
+        <Input variant="unstyled"
           value={filter}
           placeholder="筛选"
           className="w-full bg-transparent text-sm text-ink outline-none"
           onChange={(event) => setFilter(event.target.value)}
           onKeyDown={(event) => event.stopPropagation()}
         />
-      </label>
+      </Label>
       <div className="relative">
-        <button
-          type="button"
+        <Button variant="plain"
           className="flex h-8 items-center gap-1 rounded-control px-2 text-sm hover:bg-item-hover"
           onClick={(event) => {
             event.stopPropagation();
@@ -355,7 +357,7 @@ export function SftpPane(props: Props) {
         >
           操作
           <CaretIcon />
-        </button>
+        </Button>
         {menuOpen ? (
           <>
             <div className="fixed inset-0 z-40" onMouseDown={() => setMenuOpen(false)} />
@@ -400,7 +402,7 @@ export function SftpPane(props: Props) {
           onMouseDown={editing ? undefined : startEdit}
         >
           {editing ? (
-            <input
+            <Input variant="unstyled"
               ref={pathInput}
               value={draft}
               spellCheck={false}
@@ -423,15 +425,14 @@ export function SftpPane(props: Props) {
             />
           ) : (
             <div ref={pathScroll} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden">
-              <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onMouseDown={(event) => { event.stopPropagation(); event.preventDefault(); go(props.rootPath); }}>
+              <Button variant="plain" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onMouseDown={(event) => { event.stopPropagation(); event.preventDefault(); go(props.rootPath); }}>
                 <FolderIcon />
                 根目录
-              </button>
+              </Button>
               {segments.map((seg, index) => (
                 <span key={seg.path} className="flex shrink-0 items-center gap-0.5">
                   <span className="text-muted">›</span>
-                  <button
-                    type="button"
+                  <Button variant="plain"
                     className={cn(
                       "inline-flex max-w-[200px] items-center gap-1 truncate rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent",
                       index === segments.length - 1 && "font-semibold",
@@ -445,7 +446,7 @@ export function SftpPane(props: Props) {
                   >
                     <FolderIcon />
                     {seg.name}
-                  </button>
+                  </Button>
                 </span>
               ))}
             </div>
@@ -704,18 +705,17 @@ function MenuButton({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="menu"
       disabled={disabled}
       className={cn(
-        "flex w-full rounded-control px-2.5 py-1.5 text-left text-sm",
+        "h-auto rounded-control px-2.5 py-1.5 text-sm",
         danger ? "text-danger" : "text-ink",
         disabled ? "cursor-default opacity-35" : "hover:bg-item-hover",
       )}
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -733,10 +733,10 @@ function SortButton({
   onClick: () => void;
 }) {
   return (
-    <button type="button" className={cn("truncate text-left text-xs text-muted", align === "right" && "text-right")} onClick={onClick}>
+    <Button variant="unstyled" className={cn("truncate text-left text-xs text-muted", align === "right" && "text-right")} onClick={onClick}>
       {label}
       {active ? (asc ? " ↑" : " ↓") : ""}
-    </button>
+    </Button>
   );
 }
 
@@ -752,8 +752,7 @@ function IconButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="icon"
       data-tip={label}
       aria-label={label}
       disabled={disabled}
@@ -763,7 +762,7 @@ function IconButton({
       <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
         {children}
       </svg>
-    </button>
+    </Button>
   );
 }
 

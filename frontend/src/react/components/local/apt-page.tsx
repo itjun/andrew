@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "@/api";
@@ -52,7 +53,7 @@ export function LocalAptPage() {
       <div className="gap-card m-[var(--gap-card)] grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[260px_1fr]">
         <div className="surface-float min-h-0 overflow-auto">
           {files.map((file) => (
-            <button
+            <Button variant="row"
               key={file.path}
               type="button"
               className={
@@ -68,7 +69,7 @@ export function LocalAptPage() {
               <span className="shrink-0 text-xs text-muted">
                 {formatSize(file.size || 0)}
               </span>
-            </button>
+            </Button>
           ))}
           {!query.isLoading && !files.length ? (
             <div className="px-3 py-6 text-sm text-muted">无源文件</div>

@@ -1,4 +1,5 @@
-import { Tag } from "@/react/components/ui/tag";
+import { Card, CardHeader } from "@/react/components/ui/card";
+import { Badge } from "@/react/components/ui/badge";
 import { cn } from "@/react/lib/utils";
 import { GRADE_TONE, type Grade, type PointTone, type Verdict } from "./verdict";
 
@@ -19,11 +20,11 @@ const DOT: Record<PointTone, string> = {
 /** 测速结论：大字等级 + 一句换算 + 逐条大白话解释 */
 export function VerdictPanel({ verdict }: { verdict: Verdict }) {
   return (
-    <div className="motion-fade-in flex flex-col gap-3 rounded-panel bg-raised p-4">
-      <div className="flex min-w-0 items-baseline gap-3">
+    <Card variant="plain" className="motion-fade-in flex flex-col gap-3 rounded-panel bg-raised p-4">
+      <CardHeader className="min-w-0 items-baseline justify-start gap-3">
         <span className={cn("shrink-0 text-xl font-semibold", GRADE_TEXT[verdict.grade])}>{verdict.label}</span>
         <span className="min-w-0 text-sm text-ink">{verdict.headline}</span>
-      </div>
+      </CardHeader>
       <ul className="flex flex-col gap-1.5">
         {verdict.points.map((p) => (
           <li key={p.text} className="flex items-start gap-2 text-sm text-ink">
@@ -32,7 +33,7 @@ export function VerdictPanel({ verdict }: { verdict: Verdict }) {
           </li>
         ))}
       </ul>
-    </div>
+    </Card>
   );
 }
 
@@ -40,8 +41,8 @@ export function VerdictPanel({ verdict }: { verdict: Verdict }) {
 export function GradeTag({ verdict }: { verdict: Verdict | null }) {
   if (!verdict) return null;
   return (
-    <Tag tone={GRADE_TONE[verdict.grade]} title={verdict.headline}>
+    <Badge variant={GRADE_TONE[verdict.grade]} title={verdict.headline}>
       {verdict.label}
-    </Tag>
+    </Badge>
   );
 }

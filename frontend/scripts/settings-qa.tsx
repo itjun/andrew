@@ -4,8 +4,6 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/api";
 import "@/react/styles/globals.css";
-import "@/react/styles/workbench.css";
-import "@/react/styles/uiux.css";
 
 const params = new URLSearchParams(location.search);
 const os = params.get("os") || "mac";

@@ -1,3 +1,5 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Input } from "@/react/components/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
@@ -28,40 +30,40 @@ function SimpleRows({
   const colCount = headers.length + 1;
   return (
     <div className="surface-float min-h-48 flex-1 overflow-auto">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <tr className="h-table-head border-b border-line">
-            <th className="w-12 px-2 text-center font-semibold">序</th>
+      <Table>
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+          <TableRow className="h-table-head border-b border-line">
+            <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>
             {headers.map((header) => (
-              <th key={header.key} className="whitespace-nowrap px-3 font-semibold">
+              <TableHead key={header.key} className="whitespace-nowrap px-3 font-semibold">
                 {header.label}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.length === 0 ? (
-            <tr className="h-table-row">
-              <td className="px-3 text-muted" colSpan={colCount}>
+            <TableRow className="h-table-row">
+              <TableCell className="px-3 text-muted" colSpan={colCount}>
                 暂无数据
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : (
             rows.map((row, rowIndex) => (
-              <tr key={row.id} className="h-table-row border-b border-line">
-                <td className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+              <TableRow key={row.id} className="h-table-row border-b border-line">
+                <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
                   {rowIndex + 1}
-                </td>
+                </TableCell>
                 {row.cells.map((cell, index) => (
-                  <td key={index} className="max-w-[360px] truncate px-3">
+                  <TableCell key={index} className="max-w-[360px] truncate px-3">
                     {cell}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -223,8 +225,8 @@ export function PackagesPage({ host }: { host: string }) {
       title="软件包"
       actions={
         <>
-          <input
-            className="motion-field h-8 rounded-control px-3 text-ink"
+          <Input
+            className="h-8 rounded-control px-3 text-ink"
             value={filter}
             placeholder="搜索包名/版本..."
             onChange={(e) => setFilter(e.target.value)}
@@ -271,7 +273,7 @@ export function PackagesPage({ host }: { host: string }) {
                   {item.version || "—"}
                 </span>,
                 depN > 0 ? (
-                  <button
+                  <Button variant="link"
                     key="d"
                     type="button"
                     className="text-accent underline-offset-2 hover:underline"
@@ -279,12 +281,12 @@ export function PackagesPage({ host }: { host: string }) {
                     onClick={() => void openDepDialog(item)}
                   >
                     {depN}
-                  </button>
+                  </Button>
                 ) : (
                   ""
                 ),
                 rdepN > 0 ? (
-                  <button
+                  <Button variant="link"
                     key="r"
                     type="button"
                     className="text-accent underline-offset-2 hover:underline"
@@ -292,7 +294,7 @@ export function PackagesPage({ host }: { host: string }) {
                     onClick={() => void openDepDialog(item)}
                   >
                     {rdepN}
-                  </button>
+                  </Button>
                 ) : (
                   ""
                 ),

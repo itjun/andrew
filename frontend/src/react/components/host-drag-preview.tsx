@@ -27,8 +27,8 @@ export function HostDragPreview({ item, elementRef, pointRef }: {
   });
 
   return createPortal(
-    <div ref={elementRef} className="host-drag-preview" aria-hidden="true">
-      <div className="host-drag-label">{item.name}</div>
+    <div ref={elementRef} className="host-drag-preview fixed top-0 left-0 z-110 w-max max-w-[min(var(--host-rack-column),calc(100vw_-_16px))] pointer-events-none select-none will-change-transform" aria-hidden="true">
+      <div className="host-drag-label truncate py-0 px-3 rounded-control bg-accent-soft text-ink leading-10 opacity-75">{item.name}</div>
     </div>,
     document.body,
   );

@@ -1,3 +1,4 @@
+import { overviewLayout } from "@/react/components/overview/overview-layout";
 import { DistroBadge } from "@/react/components/distro-badge";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, Cpu, HardDrive, Laptop, MemoryStick, Network, ShieldCheck, Thermometer, Wifi } from "lucide-react";
@@ -99,11 +100,11 @@ export function LocalOverviewPage() {
   }
 
   return <Page title="系统概览" onRefresh={refreshAll} refreshing={isRefreshing}>
-    <div className="local-summary">
+    <div className={overviewLayout.root}>
       {error ? <Notice tone={data ? "warning" : "error"} text={`${data ? "采集更新失败，以下为最后已知读数：" : ""}${formatErr(error)}`} /> : null}
       {data ? <>
-        <header className="local-summary-identity">
-          <OverviewDetails label="本机设备详情" className="local-summary-device" trigger={
+        <header className={overviewLayout.identity}>
+          <OverviewDetails label="本机设备详情" className="local-summary-device size-[37px]" trigger={
             <DistroBadge osRelease={osRelease} boxSize={37} fallback={<Laptop size={36} strokeWidth={1.7} aria-hidden />} />
           }>
             <h2><DistroBadge osRelease={osRelease} boxSize={20} isTooltipEnabled={false} fallback={<Laptop size={20} aria-hidden />} />本机设备</h2>
@@ -118,13 +119,13 @@ export function LocalOverviewPage() {
               <DetailFact label="已运行">{formatDurationLong(data.uptime)}</DetailFact>
             </dl>
           </OverviewDetails>
-          <div className="local-summary-host">
-            <h2>{data.hostname || "本机"}</h2>
+          <div className={overviewLayout.host}>
+            <h2 className={overviewLayout.title}>{data.hostname || "本机"}</h2>
           </div>
         </header>
 
-        <section className={`local-summary-resources${isTemperatureKnown ? " has-temperature" : ""}`} aria-label="资源状态">
-          <article className="local-summary-resource">
+        <section className={`${overviewLayout.resources}${isTemperatureKnown ? " has-temperature [--resource-count:4]" : ""}`} aria-label="资源状态">
+          <article className={overviewLayout.resource}>
             <OverviewDetails label="CPU 详情" trigger={<OverviewRing value={data.cpuPercent} label="CPU" valueText={percentText(data.cpuPercent)} />}>
               <h2><Cpu size={20} aria-hidden />CPU</h2>
               <p>{data.cpuModel || "—"}</p>
@@ -140,7 +141,7 @@ export function LocalOverviewPage() {
             </OverviewDetails>
             <p>{data.cpuCount} 核</p>
           </article>
-          <article className="local-summary-resource">
+          <article className={overviewLayout.resource}>
             <OverviewDetails label="内存详情" trigger={<OverviewRing value={data.memPercent} label="内存" valueText={percentText(data.memPercent)} />}>
               <h2><MemoryStick size={20} aria-hidden />内存</h2>
               <dl>
@@ -153,7 +154,7 @@ export function LocalOverviewPage() {
             </OverviewDetails>
             <p>{capacityText(data.memUsed || 0, data.memTotal || 0, overviewMemory)}</p>
           </article>
-          <article className="local-summary-resource">
+          <article className={overviewLayout.resource}>
             <OverviewDetails label="磁盘详情" trigger={<OverviewRing value={diskSummary?.percent} label="磁盘" valueText={percentText(diskSummary?.percent)} />}>
               <h2><HardDrive size={20} aria-hidden />{diskItems.length > 1 ? "磁盘" : "本机磁盘"}</h2>
               {diskSummary ? <dl>
@@ -164,8 +165,8 @@ export function LocalOverviewPage() {
               {!diskItems.length ? <p>暂无磁盘数据</p> : diskItems.map(item => {
                 const physical = disks.find(disk => (disk.filesystem || disk.device || disk.mount) === item.key);
                 const partitions = physical?.kind === "disk" ? mounts.filter(disk => diskParentOf(disk) === diskParentOf(physical)) : physical ? [physical] : [];
-                return <section key={item.key} className="local-summary-disk-details">
-                  <div className="local-summary-disk-model"><p className="text-muted">{physical?.device || item.label}{physical?.kind === "disk" ? ` / ${physical.model || (physical.modelError ? "型号读取失败" : "系统未提供型号")}` : ""}</p>{physical?.kind === "disk" ? <TextCopy text={formatLocalDiskInfo(physical)} label={`复制硬盘信息（${physical.device}）`} /> : null}</div>
+                return <section key={item.key} className={overviewLayout.diskDetails}>
+                  <div className="local-summary-disk-model flex min-w-0 items-center gap-2 [&_p]:m-0 [&_p]:min-w-0"><p className="text-muted">{physical?.device || item.label}{physical?.kind === "disk" ? ` / ${physical.model || (physical.modelError ? "型号读取失败" : "系统未提供型号")}` : ""}</p>{physical?.kind === "disk" ? <TextCopy text={formatLocalDiskInfo(physical)} label={`复制硬盘信息（${physical.device}）`} /> : null}</div>
                   {partitions.map((disk, index) => <dl key={`${disk.device}-${disk.mount}-${index}`}>
                     <DetailFact label="分区">{disk.name || disk.device || "—"}</DetailFact>
                     <DetailFact label="挂载点">{disk.mount || "—"}</DetailFact>
@@ -181,7 +182,7 @@ export function LocalOverviewPage() {
             </OverviewDetails>
             {diskSummary ? <p title={diskLabel}>{capacityText(diskSummary.used, diskSummary.total)}</p> : <p className="text-muted">暂无磁盘数据</p>}
           </article>
-          {isTemperatureKnown ? <article className="local-summary-resource">
+          {isTemperatureKnown ? <article className={overviewLayout.resource}>
             <OverviewDetails label="温度详情" trigger={<OverviewRing value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)} />}>
               <h2><Thermometer size={20} aria-hidden />温度</h2>
               <dl>
@@ -208,7 +209,7 @@ export function LocalOverviewPage() {
             <DetailFact label="出口网卡">{network.data?.primaryIface || "—"}</DetailFact>
             <DetailFact label="网卡">{network.data ? `${allIfaces.filter(iface => iface.state === "up").length} 已连接 / ${allIfaces.length} 个` : "—"}</DetailFact>
           </dl>
-          {allIfaces.map(iface => <dl key={iface.name} className="local-summary-disk-details">
+          {allIfaces.map(iface => <dl key={iface.name} className={overviewLayout.diskDetails}>
             <DetailFact label={iface.name}><OverviewIpList values={iface.ipv4} /></DetailFact>
             <DetailFact label="状态">{iface.state === "up" ? "已连接" : iface.state === "down" ? "未连接" : "状态未知"}</DetailFact>
           </dl>)}

@@ -1,136 +1,9 @@
-/* 本机页共享样式：环图、高亮代码。分区占比一律走共享 <Meter>，不再有细线进度条 */
-
-/* 环图直接落在内容平面上，不再垫 raised 色块：远程概览里它本身就在卡片中，再垫一层就成了卡片套卡片（docs/design/specification.md §2.5） */
-.local-ring {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  padding: 8px;
-}
-
-.local-ring__wrap {
-  width: 140px;
-  height: 140px;
-}
-
-.local-ring__svg {
-  width: 100%;
-  height: 100%;
-}
-
-.local-ring__title {
-  font-size: 12px;
-  fill: var(--color-muted);
-}
-
-.local-ring__pct {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.local-ring__caption {
-  margin-top: 6px;
-  text-align: center;
-  font-size: 12px;
-  color: var(--color-muted);
-  line-height: 1.4;
-}
-
-.local-ring__caption.is-danger {
-  color: var(--color-danger);
-}
-
-.local-pop-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 2px 0;
-}
-
-.local-pop-row .num {
-  font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono);
-}
-
-.local-code-pane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--color-graphite);
-}
-
-.local-code-copy {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  z-index: 2;
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  /* 石墨面上的实色描边 / 底：muted 在深底上正好是中灰，不用 color-mix（Linux 旧 WebKitGTK 不支持） */
-  border: 1px solid var(--color-muted);
-  border-radius: var(--radius-control);
-  background: var(--color-graphite);
-  color: var(--color-graphite-text);
-  opacity: 0.6;
-  cursor: pointer;
-}
-
-.local-code-copy:hover {
-  opacity: 1;
-  background: var(--color-item-hover);
-  color: var(--color-ink);
-}
-
-.local-code-copy.is-copied {
-  opacity: 1;
-  color: var(--color-success);
-  border-color: var(--color-success);
-}
-
-.local-code-pre {
-  margin: 0;
-  flex: 1;
-  height: 100%;
-  min-height: 0;
-  padding: 16px 20px;
-  overflow: auto;
-  box-sizing: border-box;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--color-graphite-text);
-  background: var(--color-graphite);
-  white-space: pre;
-  tab-size: 2;
-  counter-reset: ng-line;
-  user-select: text;
-  color-scheme: dark;
-}
-
 /* 深色代码区的选区独立于浅色壳，嵌套语法 token 也统一亮字。 */
 .local-code-pre::selection,
 .local-code-pre ::selection {
   background: var(--code-selection);
   color: var(--color-graphite-text);
 }
-
-.local-code-pre.muted {
-  color: var(--code-comment);
-}
-
-.local-code-pre.is-wrap {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
 .local-code-pre .log-warn {
   color: var(--code-string);
 }
@@ -195,9 +68,4 @@
 .local-code-pre .hljs-punctuation,
 .local-code-pre .hljs-bullet {
   color: var(--color-graphite-text);
-}
-
-.local-apps-tree-indent {
-  display: inline-block;
-  width: 1.25rem;
 }

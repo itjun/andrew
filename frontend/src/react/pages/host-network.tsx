@@ -1,3 +1,5 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
@@ -130,11 +132,11 @@ function SimpleRows({
 }) {
   return (
     <div className="surface-float overflow-auto">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <tr className="h-table-head border-b border-line">
+      <Table>
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+          <TableRow className="h-table-head border-b border-line">
             {headers.map((header) => (
-              <th
+              <TableHead
                 key={header.key}
                 className={cn("px-3 font-semibold", header.align === "right" && "text-right")}
               >
@@ -148,27 +150,27 @@ function SimpleRows({
                 ) : (
                   header.label
                 )}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.length === 0 ? (
-            <tr className="h-table-row">
-              <td className="px-3 text-muted" colSpan={headers.length || 1}>
+            <TableRow className="h-table-row">
+              <TableCell className="px-3 text-muted" colSpan={headers.length || 1}>
                 暂无数据
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : (
             rows.map((row) => (
-              <tr
+              <TableRow
                 key={row.id}
                 className={row.className || "h-table-row border-b border-line"}
               >
                 {row.cells.map((cell, index) => {
                   const header = headers[index];
                   return (
-                    <td
+                    <TableCell
                       key={index}
                       className={cn(
                         "max-w-[360px] truncate px-3 align-middle",
@@ -177,14 +179,14 @@ function SimpleRows({
                       )}
                     >
                       {cell}
-                    </td>
+                    </TableCell>
                   );
                 })}
-              </tr>
+              </TableRow>
             ))
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -199,8 +201,7 @@ function IpCopyButton({
   flash: FlashMessage;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="plain"
       data-tip={`点击复制 ${ip}`}
       className="-mx-2 inline-flex max-w-full items-center gap-2 rounded-control px-2 py-1 text-left hover:bg-item-hover"
       onClick={() => {
@@ -211,7 +212,7 @@ function IpCopyButton({
     >
       {tag ? <Tag tone="accent">{tag}</Tag> : null}
       <span className="min-w-0 truncate font-mono text-sm">{ip}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -263,13 +264,12 @@ function IpList({
         <IpCopyButton key={ip} ip={ip} flash={flash} />
       ))}
       {hasMore ? (
-        <button
-          type="button"
+        <Button variant="unstyled"
           className="-mx-2 rounded-control px-2 py-1 text-xs text-accent hover:bg-item-hover"
           onClick={onToggle}
         >
           {expanded ? "收起" : `+${ips.length - IP_COLLAPSE_LIMIT}`}
-        </button>
+        </Button>
       ) : null}
     </>
   );
@@ -1122,8 +1122,8 @@ export function NetworkPage({ host }: { host: string }) {
                   已建立 {snap.connEstablished ?? 0} · TIME_WAIT {snap.connTimeWait ?? 0}
                 </span>
               </div>
-              <input
-                className="motion-field h-8 w-[220px] rounded-control px-3 text-ink"
+              <Input
+                className="h-8 w-[220px] rounded-control px-3 text-ink"
                 placeholder="过滤 进程/地址/状态..."
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}

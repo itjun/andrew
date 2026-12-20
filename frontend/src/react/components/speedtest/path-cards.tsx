@@ -1,6 +1,8 @@
 import { Check } from "lucide-react";
 import type { speedtest } from "@/api";
-import { Tag } from "@/react/components/ui/tag";
+import { Button } from "@/react/components/ui/button";
+import { Card, CardHeader } from "@/react/components/ui/card";
+import { Badge } from "@/react/components/ui/badge";
 import { cn } from "@/react/lib/utils";
 import { RELATION_LABEL, addrText, endpointLabel, formatMs, linkSidesText, linkSpeedText } from "./format";
 
@@ -48,7 +50,8 @@ function PathCard({
   const clickable = available && !disabled;
 
   return (
-    <div
+    <Card
+      variant="plain"
       role={clickable ? "button" : undefined}
       tabIndex={clickable ? 0 : undefined}
       aria-pressed={clickable ? active : undefined}
@@ -66,17 +69,17 @@ function PathCard({
         clickable && !active && "cursor-pointer hover:bg-item-hover",
       )}
     >
-      <div className="flex items-center gap-2">
+      <CardHeader className="justify-start">
         <StatusLed on={available} />
         <span className={cn("text-sm font-semibold", active ? "text-item-selected-text" : available ? "text-ink" : "text-muted")}>
           {title}
         </span>
-        {recommended && available ? <Tag tone="accent">推荐</Tag> : null}
-        {active ? <Tag tone="info">已选</Tag> : null}
+        {recommended && available ? <Badge variant="accent">推荐</Badge> : null}
+        {active ? <Badge variant="info">已选</Badge> : null}
         <span className="ml-auto text-xs text-muted tabular-nums">
           {available && summary.best ? `可连通 · RTT ${formatMs(summary.best.rttMs)}` : "不可用"}
         </span>
-      </div>
+      </CardHeader>
       {list.length === 0 ? (
         <p className="text-xs text-muted">{summary.reason || (kind === "lan" ? "没有可用的内网地址" : "没有可用的公网地址")}</p>
       ) : (
@@ -86,7 +89,8 @@ function PathCard({
             const pick = c.ok && !disabled;
             return (
               <li key={`${c.server}-${c.target.ip}-${c.relation}`}>
-                <button
+                <Button
+                  variant="row"
                   type="button"
                   disabled={!pick}
                   aria-pressed={isSel}
@@ -95,7 +99,7 @@ function PathCard({
                     if (pick) onSelect(c);
                   }}
                   className={cn(
-                    "flex w-full min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left text-xs",
+                    "min-w-0 gap-2 rounded-control px-2 py-1 text-xs",
                     pick && !isSel && "cursor-pointer hover:bg-item-hover",
                     isSel && "bg-item-selected font-semibold text-item-selected-text",
                     !pick && "cursor-default",
@@ -114,14 +118,14 @@ function PathCard({
                   <span className="shrink-0 text-muted tabular-nums">
                     {c.ok ? formatMs(c.rttMs) : c.probed ? "不通" : "未探测"}
                   </span>
-                </button>
+                </Button>
                 {!c.ok && c.reason ? <p className="pl-5.5 pr-2 text-xs text-muted">{c.reason}</p> : null}
               </li>
             );
           })}
         </ul>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -139,14 +143,14 @@ function EndpointSegments({ view, side }: { view: speedtest.EndpointView; side: 
       ) : (
         <div className="flex flex-wrap gap-1.5">
           {addrs.map((a) => (
-            <Tag
+            <Badge
               key={`${a.source}-${a.ip}`}
-              tone={a.kind === "overlay" ? "info" : "neutral"}
+              variant={a.kind === "overlay" ? "info" : "neutral"}
               title={a.speedMbps ? `${a.iface} · 协商速率 ${a.speedMbps} Mbps` : `${a.iface || a.source}`}
             >
               <span className="font-mono">{addrText(a)}</span>
               {a.speedMbps ? <span className="tabular-nums"> · {linkSpeedText(a.speedMbps)}</span> : null}
-            </Tag>
+            </Badge>
           ))}
         </div>
       )}

@@ -1,3 +1,5 @@
+import { Card } from "@/react/components/ui/card";
+import { Separator } from "@/react/components/ui/separator";
 /**
  * 主机首页（分组列表 + 拖拽 + 右键 + 快捷键）。
  *
@@ -5,6 +7,8 @@
  * - 需要 entry 改为使用本文件的 HostHomePage
  * - 新建表单改用 host-form.tsx 的 HostCreateForm（若已有就 import；没有就先用回调 props，不要空等）
  */
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
 import {
   useCallback,
   useEffect,
@@ -31,7 +35,7 @@ import { useHostRackColumns } from "@/react/lib/use-host-rack-columns";
 import { hostRackGroupColumns } from "@/utils/hostRackLayout";
 import { usePointerDrag } from "@/react/lib/use-pointer-drag";
 import { HostDragPreview, positionHostDragPreview, type HostDragItem } from "@/react/components/host-drag-preview";
-import { HostCardContent } from "@/react/components/host-card";
+import { HostCardContent, hostCardVariants } from "@/react/components/host-card";
 import { HostScrollHint } from "@/react/components/host-scroll-hint";
 import { HostSshConfigNotice } from "@/react/components/host-ssh-config-notice";
 import { useHostCards } from "@/react/lib/use-host-cards";
@@ -133,21 +137,20 @@ function MenuItem({
   kbd?: string;
 }) {
   return (
-    <button
-      type="button"
-      className={`flex w-full items-center justify-start px-3 py-2 text-left hover:bg-item-hover ${
+    <Button variant="menu"
+      className={`h-auto justify-start py-2 ${
         danger ? "text-danger" : "text-ink"
       }`}
       onClick={onClick}
     >
       <span>{label}</span>
       {kbd ? <span className="text-xs text-muted">{kbd}</span> : null}
-    </button>
+    </Button>
   );
 }
 
 function MenuDivider() {
-  return <div className="my-1 border-t border-line" />;
+  return <Separator className="my-1" />;
 }
 
 export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps = {}) {
@@ -875,7 +878,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     return (
       <section
         key={section.id}
-        className="host-rack-block"
+        className="host-rack-block relative min-w-0 max-w-full rounded-panel transition-[background-color,opacity] duration-(--duration-base) ease-standard data-drag-source:opacity-45 data-[drop-active=true]:bg-accent-soft data-[drop-active=true]:outline-2 data-[drop-active=true]:-outline-offset-2 data-[drop-active=true]:outline-accent motion-reduce:transition-none"
         style={{ gridColumn: `span ${columns}` }}
         data-drag-source={draggingGroupId === section.id || undefined}
         data-drop-group={section.id}
@@ -883,12 +886,11 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         data-group-sortable={sortable ? section.id : undefined}
       >
         {insertSide ? (
-          <div className="host-rack-insert" data-side={insertSide} />
+          <div className="host-rack-insert absolute top-0 bottom-0 w-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)] data-[side=before]:left-[calc(var(--gap-card)/-2-1.5px)] data-[side=after]:right-[calc(var(--gap-card)/-2-1.5px)]" data-side={insertSide} />
         ) : null}
-        <button
-          type="button"
+        <Button variant="row"
           data-group-head
-          className={`flex h-9 w-full min-w-0 items-center gap-2 rounded-control px-3 text-left hover:bg-item-hover hover:text-ink ${sortable ? "cursor-grab" : ""}`}
+          className={`h-9 min-w-0 touch-none gap-2 rounded-control px-3 hover:bg-item-hover hover:text-ink ${sortable ? "cursor-grab" : ""}`}
           onPointerDown={(event) => onGroupHeadPointerDown(event, section)}
           onContextMenu={(event) => {
             if (section.isPinned) return;
@@ -916,17 +918,17 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
           <span className="truncate text-sm font-semibold text-ink" data-tip={section.name} data-tip-overflow="">
             {section.name}
           </span>
-          <span className="host-group-count text-xs tabular-nums text-muted">
+          <span className="host-group-count shrink-0 text-xs tabular-nums text-muted">
             {section.hosts.length} 台
           </span>
           {status.attention > 0 ? (
-            <span className="host-group-attention" data-tone={status.danger > 0 ? "danger" : undefined}>
+            <span className="host-group-attention ml-auto shrink-0 text-[12px] font-normal text-warn data-[tone=danger]:text-danger" data-tone={status.danger > 0 ? "danger" : undefined}>
               {status.attention} 异常
             </span>
           ) : null}
-        </button>
+        </Button>
 
-        <div className="host-card-stack" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+        <div className="host-card-stack grid gap-(--gap-card)" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
           {section.hosts.length === 0 && !keyword ? (
             <p className="m-0 flex h-10 items-center px-2 text-muted">
               {dragging ? (isDrop ? "松开鼠标，移入此分组" : "拖拽主机到这里") : "没有主机"}
@@ -948,7 +950,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                   : "before"
                 : null;
             return (
-              <div
+              <Card variant="plain"
                 key={`${section.id}-${host.name}`}
                 data-host-row
                 data-drag-source={dragItem?.kind === "host" && dragItem.name === host.name && dragItem.sectionId === section.id || undefined}
@@ -961,7 +963,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 tabIndex={0}
                 role="group"
                 aria-label={`${host.name} 主机${selectedRow ? "，已选中" : ""}`}
-                className={`host-rack-row host-card${selectedRow ? " is-selected" : ""}`}
+                className={hostCardVariants({ tone: surface.tone, isSelected: selectedRow, isDimmed: surface.isDimmed })}
                 onPointerDown={(event) =>
                   onHostPointerDown(event, section.id, host.name)
                 }
@@ -1005,15 +1007,15 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 }}
               >
                 {mark === "before" ? (
-                  <div className="host-rack-host-insert" data-side="before" />
+                  <div className="host-rack-host-insert pointer-events-none absolute inset-y-2 left-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="before" />
                 ) : null}
                 {mark === "after" ? (
-                  <div className="host-rack-host-insert" data-side="after" />
+                  <div className="host-rack-host-insert pointer-events-none absolute inset-y-2 right-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="after" />
                 ) : null}
                 <HostCardContent name={host.name} entry={hostCards.entries[host.name]} now={hostCards.now}
                   latestAgentVersion={latestAgentVersion.data}
                   osRelease={session.osRelease[host.name]} onEdit={() => session.setEditingHost(host.name)} />
-              </div>
+              </Card>
             );
           })}
         </div>
@@ -1029,17 +1031,17 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       <section key={row.rack.id} className="relative flex flex-col gap-2"
         data-rack-row={row.rack.id === UNGROUPED_RACK ? undefined : row.index}
         aria-label={rackName}>
-        {showGapLine ? <div className="host-rack-lane-insert" /> : null}
-        <button type="button"
+        {showGapLine ? <div className="host-rack-lane-insert absolute left-0 right-0 top-[calc(var(--gap-section)_/_-2_-_1.5px)] h-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)]" /> : null}
+        <Button variant="plain"
           className="group/rack-name flex h-6 w-fit max-w-full items-center gap-2 rounded-control px-1 text-xs text-muted hover:bg-item-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent-focus"
           aria-label={`设置机柜名称：${rackName}`} data-tip="设置机柜名称"
           onClick={() => setRackSettings({ id: row.rack.id, name: row.rack.name })}>
           <span className="truncate">{rackName}</span><Pencil size={12} className="shrink-0 opacity-0 group-hover/rack-name:opacity-100 group-focus-visible/rack-name:opacity-100" />
-        </button>
-        <div className="host-rack-lane" style={{ gridTemplateColumns: `repeat(${rackColumns}, minmax(0, 1fr))` }}
+        </Button>
+        <div className="host-rack-lane relative grid items-start gap-(--gap-card) data-[rack-active=true]:rounded-panel data-[rack-active=true]:outline-2 data-[rack-active=true]:outline-offset-2 data-[rack-active=true]:outline-accent" style={{ gridTemplateColumns: `repeat(${rackColumns}, minmax(0, 1fr))` }}
           data-rack-active={groupInsert?.kind === "rack" && groupInsert.rackId === row.rack.id || undefined}>
           {row.sections.map((section) => renderSection(section))}
-          {!row.sections.length ? <div className="host-rack-empty">拖动分组到此机柜</div> : null}
+          {!row.sections.length ? <div className="host-rack-empty flex items-center justify-center w-(--host-rack-column) max-w-full min-h-14 border border-dashed border-line-strong rounded-panel text-muted">拖动分组到此机柜</div> : null}
         </div>
       </section>
     );
@@ -1051,13 +1053,15 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
   const fleetStatus = summarizeHostCards(fleetNames, hostCards.entries, hostCards.now);
   const agentStatus = summarizeHostAgents(fleetNames, hostCards.entries, hostCards.now, latestAgentVersion.data);
 
+  const summaryValues = "host-home-summary-values flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] leading-5 text-muted tabular-nums [&_span]:whitespace-nowrap [&_strong]:text-[14px] [&_strong]:font-semibold [&_span:not([data-tone])_strong]:text-ink";
+
   function renderHighlightCount(id: HostCardHighlight, label: string, count: number, tone: "warn" | "danger" | "info") {
     const isActive = highlight === id;
-    return <button type="button" className="host-home-summary-toggle"
+    return <Button variant="unstyled" className="host-home-summary-toggle -my-[3px] -mx-1.5 py-[3px] px-1.5 rounded-control whitespace-nowrap cursor-pointer enabled:not-aria-pressed:hover:bg-item-hover aria-pressed:bg-item-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default data-[tone=empty]:text-muted data-[tone=warn]:text-warn data-[tone=danger]:text-danger data-[tone=info]:text-info"
       data-tone={count > 0 ? tone : "empty"} aria-pressed={isActive} disabled={count === 0 && !isActive}
       aria-label={`${id.startsWith("host-") ? "主机状态" : "Agent"}：${label} ${count} 台`}
       data-tip={isActive ? "取消高亮" : "高亮对应主机"}
-      onClick={() => setHighlight(isActive ? null : id)}>{label} <strong>{count}</strong></button>;
+      onClick={() => setHighlight(isActive ? null : id)}>{label} <strong>{count}</strong></Button>;
   }
 
   let dragHint = "拖到分组中移动";
@@ -1072,7 +1076,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
 
   return (
     <div
-      className={`host-home-page flex h-full min-h-0 flex-col ${dragItem ? "host-home-dragging select-none" : ""}`}
+      className={`host-home-page [--gap-card:12px] [--gap-section:12px] [--spacing-section:12px] flex h-full min-h-0 flex-col ${dragItem ? "host-home-dragging select-none" : ""}`}
       onContextMenu={(event) => {
         const el = (event.target as HTMLElement).closest(
           "[data-group-head], [data-host-row], .host-home-toolbar, button, input, textarea",
@@ -1084,14 +1088,14 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         setBlankMenu(next);
       }}
     >
-      <div className="content-float relative flex min-w-0 flex-1 flex-col">
+      <div className="content-float relative flex min-w-0 flex-1 flex-col pt-4">
       <FlashNotices flash={flash} />
       <header className="uiux-page-tools drag-region mx-4 mb-3 flex min-h-8 shrink-0 flex-wrap items-center gap-3 border-b border-line pb-3">
-        <h1 className="uiux-page-title">全部主机</h1>
+        <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">全部主机</h1>
       <div className="host-home-toolbar ml-auto flex w-[min(20rem,100%)] min-w-0 items-center gap-2">
-        <label data-tip={`搜索主机（${shortcutLabel("F")}）`} className="motion-field box-border flex h-8 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-control pl-2 pr-1.5">
+        <Label data-tip={`搜索主机（${shortcutLabel("F")}）`} className="motion-field box-border flex h-8 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-control pl-2 pr-1.5">
           <Search size={14} className="shrink-0 text-muted" aria-hidden="true" />
-          <input
+          <Input variant="inline"
             ref={searchRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -1110,8 +1114,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
             className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-sm leading-none text-ink outline-none placeholder:text-placeholder"
           />
           {query ? (
-            <button
-              type="button"
+            <Button variant="icon"
               aria-label="清空筛选"
               className="motion-colors inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-control text-muted hover:bg-item-hover hover:text-ink"
               onClick={() => {
@@ -1120,9 +1123,9 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
               }}
             >
               <X size={12} aria-hidden="true" />
-            </button>
+            </Button>
           ) : null}
-        </label>
+        </Label>
         <Button
           variant="secondary"
           aria-label="新建"
@@ -1143,40 +1146,40 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       </header>
 
       <HostSshConfigNotice onOpen={() => session.setConfigSection("ssh")} />
-      <div className="host-home-summary" aria-label={keyword ? "匹配主机概况" : "全部主机概况"}>
-        <div className="host-home-summary-group" role="group" aria-label="主机数量">
-          <span className="host-home-summary-title">{keyword ? "匹配主机" : "主机"}</span>
-          <div className="host-home-summary-values">
+      <div className="host-home-summary grid grid-cols-3 shrink-0 gap-3 my-0 mx-4" aria-label={keyword ? "匹配主机概况" : "全部主机概况"}>
+        <Card variant="plain" className="host-home-summary-group min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机数量">
+          <span className="host-home-summary-title block mb-1.5 text-muted text-[12px] leading-4.5">{keyword ? "匹配主机" : "主机"}</span>
+          <div className={summaryValues}>
             <span><strong>{fleetNames.length}</strong> 台</span>
             {!keyword ? <span><strong>{session.groups.length}</strong> 个分组</span> : null}
           </div>
-        </div>
-        <div className="host-home-summary-group" role="group" aria-label="主机状态">
-          <span className="host-home-summary-title">主机状态</span>
-          <div className="host-home-summary-values">
-            <span data-tone={fleetStatus.normal > 0 ? "ok" : "empty"}>正常 <strong>{fleetStatus.normal}</strong></span>
+        </Card>
+        <Card variant="plain" className="host-home-summary-group min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机状态">
+          <span className="host-home-summary-title block mb-1.5 text-muted text-[12px] leading-4.5">主机状态</span>
+          <div className={summaryValues}>
+            <span className="data-[tone=ok]:text-success-text" data-tone={fleetStatus.normal > 0 ? "ok" : "empty"}>正常 <strong>{fleetStatus.normal}</strong></span>
             {renderHighlightCount("host-attention", "需关注", fleetStatus.attention, fleetStatus.danger > 0 ? "danger" : "warn")}
             {renderHighlightCount("host-unknown", "待确认", fleetStatus.unknown, "info")}
             {fleetStatus.unmonitored > 0 || highlight === "host-unmonitored"
               ? renderHighlightCount("host-unmonitored", "未监控", fleetStatus.unmonitored, "info") : null}
           </div>
-        </div>
-        <div className="host-home-summary-group host-home-summary-agent" role="group" aria-label="Agent">
+        </Card>
+        <Card variant="plain" className="host-home-summary-group host-home-summary-agent flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-control bg-raised px-4 py-3 [&>div]:min-w-0" role="group" aria-label="Agent">
           <div>
-            <span className="host-home-summary-title host-home-summary-agent-title">
+            <span className="host-home-summary-title host-home-summary-agent-title mb-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] leading-4.5 text-muted">
               <span>Agent</span>
               <span>最新版本 <strong className="font-semibold text-ink">{latestVersion ? `v${latestVersion}` : latestAgentVersion.isPending ? "获取中…" : "暂不可用"}</strong></span>
             </span>
-            <div className="host-home-summary-values">
-              <span data-tone={agentStatus.running > 0 ? "ok" : "empty"}>运行中 <strong>{agentStatus.running}</strong></span>
+            <div className={summaryValues}>
+              <span className="data-[tone=ok]:text-success-text" data-tone={agentStatus.running > 0 ? "ok" : "empty"}>运行中 <strong>{agentStatus.running}</strong></span>
               {renderHighlightCount("agent-problem", "未运行", agentStatus.problem, "warn")}
               {renderHighlightCount("agent-unknown", "待确认", agentStatus.unknown, "info")}
               {agentStatus.outdated > 0 || highlight === "agent-outdated"
                 ? renderHighlightCount("agent-outdated", "需处理", agentStatus.outdated, "warn") : null}
             </div>
           </div>
-          <Button onClick={() => setIsAgentPickerOpen(true)} disabled={fleetNames.length === 0}>检查 Agent</Button>
-        </div>
+          <Button className="bg-surface" onClick={() => setIsAgentPickerOpen(true)} disabled={fleetNames.length === 0}>检查 Agent</Button>
+        </Card>
       </div>
 
       {/* 内容区左右下 16px 安全边距（顶部由工具行下内边距承担）；分组为机柜式块，按用户自定义的排纵向堆叠（docs/design/specification.md §9）。
@@ -1184,7 +1187,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       <div className="relative flex min-h-0 flex-1">
       <div
         ref={scrollRef}
-        className="host-home-scroll relative flex min-h-0 flex-1 select-none flex-col gap-card overflow-auto px-4 pb-4 pt-3"
+        className="host-home-scroll focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 relative flex min-h-0 flex-1 select-none flex-col gap-card overflow-auto px-4 pb-4 pt-3"
         role="region"
         aria-label="主机列表"
         tabIndex={0}
@@ -1200,7 +1203,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
           {visibleRows.filter((row) => row.rack.id !== UNGROUPED_RACK).map(renderRack)}
           {draggingGroupId ? (
             <div
-              className="host-rack-new-row"
+              className="host-rack-new-row flex items-center justify-center h-14 border border-dashed border-line-strong rounded-panel text-muted transition-[color,background-color,border-color] duration-(--duration-base) ease-standard data-[active=true]:border-accent data-[active=true]:bg-accent-soft data-[active=true]:text-accent motion-reduce:transition-none"
               data-rack-new-row
               data-active={
                 groupInsert?.kind === "newRow" && groupInsert.beforeRow === groupRacks.length - 1
@@ -1444,18 +1447,16 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 onMouseEnter={() => setMoveSubOpen(true)}
                 onMouseLeave={() => setMoveSubOpen(false)}
               >
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-item-hover"
+                <Button variant="menu"
+                  className="h-auto justify-between py-2"
                 >
                   <span>迁移分组</span>
                   <span className="text-muted">›</span>
-                </button>
+                </Button>
                 {moveSubOpen ? (
                   <div className="absolute left-full top-0 z-[62] ml-1 max-h-[280px] min-w-[148px] overflow-y-auto rounded-panel border border-line bg-surface py-1">
-                    <button
-                      type="button"
-                      className={`flex w-full px-3 py-2 text-left ${
+                    <Button variant="menu"
+                      className={`h-auto py-2 ${
                         session.groupIdOf(hostMenu.host) === ""
                           ? "bg-item-selected font-semibold text-item-selected-text"
                           : "hover:bg-item-hover"
@@ -1467,12 +1468,12 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                       }}
                     >
                       未分组
-                    </button>
+                    </Button>
                     {migrateGroups.map((g) => (
-                      <button
+                      <Button variant="menu"
                         key={g.id}
                         type="button"
-                        className={`flex w-full px-3 py-2 text-left ${
+                        className={`h-auto py-2 ${
                           session.groupIdOf(hostMenu.host) === g.id
                             ? "bg-item-selected font-semibold text-item-selected-text"
                             : "hover:bg-item-hover"
@@ -1484,7 +1485,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                         }}
                       >
                         {g.name}
-                      </button>
+                      </Button>
                     ))}
                     {migrateGroups.length === 0 ? (
                       <div className="px-3 py-2 text-xs text-muted">
@@ -1535,9 +1536,9 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         <DialogContent aria-describedby={undefined}>
           <DialogTitle>机柜名称</DialogTitle>
           <form onSubmit={(event) => { event.preventDefault(); saveRackName(); }}>
-            <label htmlFor="host-rack-name" className="mt-3 block text-sm text-muted">名称</label>
-            <input id="host-rack-name" autoFocus maxLength={80}
-              className="motion-field mt-1 h-9 w-full rounded-control px-3"
+            <Label htmlFor="host-rack-name" className="mt-3 block text-sm text-muted">名称</Label>
+            <Input id="host-rack-name" autoFocus maxLength={80}
+              className="mt-1 h-9 w-full rounded-control px-3"
               placeholder="例如：生产环境、测试环境"
               value={rackSettings?.name || ""}
               onChange={(event) => setRackSettings((prev) => prev ? { ...prev, name: event.target.value } : prev)} />
@@ -1573,9 +1574,9 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       >
         <DialogContent>
           <DialogTitle>分组设置</DialogTitle>
-          <label className="mt-3 block text-sm text-muted">分组名称</label>
-          <input
-            className="motion-field mt-1 h-9 w-full rounded-control px-3"
+          <Label className="mt-3 block text-sm text-muted">分组名称</Label>
+          <Input
+            className="mt-1 h-9 w-full rounded-control px-3"
             value={groupSettings?.name || ""}
             onChange={(event) =>
               setGroupSettings((prev) =>
@@ -1583,9 +1584,9 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
               )
             }
           />
-          <label className="mt-3 block text-sm text-muted">看板标题</label>
-          <input
-            className="motion-field mt-1 h-9 w-full rounded-control px-3"
+          <Label className="mt-3 block text-sm text-muted">看板标题</Label>
+          <Input
+            className="mt-1 h-9 w-full rounded-control px-3"
             value={groupSettings?.boardTitle || ""}
             placeholder="看板正中标题，可空"
             onChange={(event) =>

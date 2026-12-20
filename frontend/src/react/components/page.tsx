@@ -1,3 +1,5 @@
+import { Alert, AlertDescription } from "@/react/components/ui/alert";
+import { Button } from "@/react/components/ui/button";
 import { X } from "lucide-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -62,26 +64,27 @@ export function Page({
     inlineToolbar = (
       <div
         className={cn(
-          "uiux-page-tools drag-region flex min-h-8 shrink-0 flex-wrap items-center gap-3",
+          "uiux-page-tools drag-region flex min-h-8 min-w-0 shrink-0 flex-wrap items-center gap-3 pb-3",
+          toolsDivider && "border-b border-line",
           !padded && "px-[var(--gap-card)] pt-[var(--gap-card)]",
         )}
         data-divider={toolsDivider ? undefined : "false"}
       >
-        {inlineTitle ? <h1 className="uiux-page-title">{inlineTitle}</h1> : null}
-        <div className="uiux-page-actions">{toolbar}{actions}</div>
+        {inlineTitle ? <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">{inlineTitle}</h1> : null}
+        <div className={cn("uiux-page-actions flex min-w-0 flex-1 flex-wrap items-center gap-2", inlineTitle && "justify-end @max-[641px]/page-content:basis-full @max-[641px]/page-content:justify-start")}>{toolbar}{actions}</div>
       </div>
     );
   }
 
   return (
-    <div className="uiux-page flex h-full min-h-0 min-w-0 flex-col text-ink" data-device={hostWorkspace || undefined}>
+    <div className="uiux-page flex h-full data-device:[&_th]:whitespace-nowrap min-h-0 min-w-0 flex-col text-ink" data-device={hostWorkspace || undefined}>
       {padded ? null : inlineToolbar}
       <div
         role={scrollLabel ? "region" : undefined}
         aria-label={scrollLabel}
         tabIndex={scrollLabel ? 0 : undefined}
         className={cn(
-          "uiux-page-content content-float flex min-w-0 flex-1 flex-col",
+          "uiux-page-content @container/page-content content-float flex min-w-0 flex-1 flex-col",
           dark && "bg-graphite text-graphite-text",
           /* 默认内容区四周 16px 安全边距，子元素间隙走 --gap-card；区块分段由页面用 gap-section（docs/design/specification.md §4.1 / §4.2） */
           padded && "gap-card p-4",
@@ -95,17 +98,8 @@ export function Page({
   );
 }
 
-/** TDesign Alert 的四种 theme；warn 是 warning 的旧名 */
+/** 状态提示的四种颜色；warn 是 warning 的旧名 */
 type NoticeTone = "success" | "info" | "warning" | "warn" | "error";
-
-/** 底色 = 功能色浅底；text-* 只给状态图标着色，正文另用 ink */
-const NOTICE_TONE_CLASS: Record<NoticeTone, string> = {
-  success: "bg-success-soft text-success",
-  info: "bg-info-soft text-info",
-  warning: "bg-warn-soft text-warn",
-  warn: "bg-warn-soft text-warn",
-  error: "bg-danger-soft text-danger",
-};
 
 /** 实心圆状态图标：圆面 = 主题色（currentColor），符号用 surface 色，亮 / 暗主题都有足够对比 */
 function NoticeIcon({ tone }: { tone: NoticeTone }) {
@@ -163,31 +157,25 @@ export function Notice({
   onMouseLeave?: () => void;
 }) {
   return (
-    <div
-      className={cn(
-        /* 行高 24 + 上下 8 = 最小 40px；图标 / 关闭按钮与首行对齐，长文字换行 */
-        "flex min-h-10 shrink-0 items-start gap-2 rounded-panel px-4 py-2 text-sm leading-6",
-        actions && "flex-wrap",
-        leaving ? "motion-notice-out" : "motion-notice-in",
-        NOTICE_TONE_CLASS[tone],
-      )}
+    <Alert
+      variant={tone}
+      className={cn(actions && "flex-wrap", leaving ? "motion-notice-out" : "motion-notice-in")}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
       <NoticeIcon tone={tone} />
-      <p className={cn("min-w-0 flex-1 break-words text-ink", actions && "basis-48")}>{text}</p>
+      <AlertDescription className={actions ? "basis-48" : undefined}>{text}</AlertDescription>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       {onClose ? (
-        <button
-          type="button"
+        <Button variant="icon"
           aria-label="关闭提示"
           onClick={onClose}
-          className="motion-colors -mr-1 inline-flex size-6 shrink-0 items-center justify-center rounded-control text-muted hover:bg-item-hover hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+          size="icon-sm" className="-mr-1 focus-visible:text-ink focus-visible:outline-accent"
         >
           <X size={16} strokeWidth={1.5} aria-hidden />
-        </button>
+        </Button>
       ) : null}
-    </div>
+    </Alert>
   );
 }
 

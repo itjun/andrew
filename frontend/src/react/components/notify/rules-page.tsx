@@ -1,13 +1,15 @@
 import { BellRing } from "lucide-react";
 import { Page } from "@/react/components/page";
-import { NotifyPageHeader } from "@/react/components/notify/page-header";
+import { ThresholdField } from "@/react/components/notify/threshold-field";
+import { NotifyWorkspace } from "@/react/components/notify/page-header";
 import { useNotifyView } from "@/react/components/notify/view-state";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { InputNumber } from "@/react/components/ui/input-number";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Switch } from "@/react/components/ui/switch";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import type { NotifySource } from "@/react/lib/notify-model";
 import { useSession } from "@/react/state/session";
 import {
@@ -32,6 +34,8 @@ import {
   type ResourceAlertKind,
 } from "@/utils/alerts";
 import { globalAlertBands, type AlertBands } from "@/utils/alert-bands";
+
+const ruleFieldsClass = "mt-4 grid max-w-[820px] grid-cols-[110px_minmax(0,1fr)] items-center gap-4 text-[14px] @max-[641px]/notify-content:grid-cols-[90px_minmax(0,1fr)] @max-[641px]/notify-content:gap-3";
 
 const LEVELS: AlertStartLevel[] = ["warn", "danger"];
 export function toggleNotifyKind(
@@ -65,10 +69,9 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
         : "证书提醒 · 提醒规则";
   return (
     <Page heading={false} flush>
-      <div className="notify-workspace">
-        <NotifyPageHeader title={label} />
+      <NotifyWorkspace title={label}>
         <div
-          className="notify-settings-body"
+          className="min-h-0 min-w-0 flex-1 overflow-auto p-6 @max-[641px]/notify-content:p-4"
           ref={(node) => {
             if (node && !node.dataset.restored) {
               node.scrollTop = view.scrollTop;
@@ -82,21 +85,21 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
           {source === "metric" ? (
             <>
               <section>
-                <div className="notify-section-title">
-                  <h2>告警规则</h2>
-                  <Tag>默认阈值</Tag>
+                <div className="mb-4 flex flex-wrap items-center gap-3">
+                  <h2 className="text-base font-semibold">告警规则</h2>
+                  <Badge>默认阈值</Badge>
                 </div>
-                <div className="notify-table-scroll">
-                  <table className="notify-rules-table">
-                    <thead>
-                      <tr>
-                        <th>指标</th>
-                        <th>启用</th>
-                        <th>警告档</th>
-                        <th>危险档</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <div className="min-w-0 overflow-auto">
+                  <Table className="min-w-[680px] text-[14px] leading-[inherit]">
+                    <TableHeader>
+                      <TableRow className="*:h-table-head *:border-b *:border-line *:px-4 *:py-2 *:text-[12px] *:font-semibold *:text-muted">
+                        <TableHead>指标</TableHead>
+                        <TableHead>启用</TableHead>
+                        <TableHead>警告档</TableHead>
+                        <TableHead>危险档</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {ALERT_RULES.map((rule) => {
                         const enabled = settings.alertContentKinds.includes(
                           rule.kind,
@@ -105,11 +108,11 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                           settings.alertLevels[rule.kind],
                         );
                         return (
-                          <tr key={rule.kind}>
-                            <td>
-                              <strong>{rule.name}</strong>
-                            </td>
-                            <td>
+                          <TableRow key={rule.kind} className="*:border-b *:border-line *:px-4 *:py-3 *:align-middle">
+                            <TableCell className="w-[36%]">
+                              <strong className="block font-semibold">{rule.name}</strong>
+                            </TableCell>
+                            <TableCell className="w-16">
                               <Checkbox
                                 aria-label={`启用${rule.name}通知`}
                                 checked={enabled}
@@ -121,9 +124,9 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                                   )
                                 }
                               />
-                            </td>
+                            </TableCell>
                             {LEVELS.map((level) => (
-                              <td key={level}>
+                              <TableCell key={level}>
                                 <Checkbox
                                   aria-label={`${rule.name}${LEVEL_LABEL[level]}档`}
                                   checked={levels.includes(level)}
@@ -153,23 +156,22 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                                 >
                                   {threshold(rule.kind, level, bands)}
                                 </Checkbox>
-                              </td>
+                              </TableCell>
                             ))}
-                          </tr>
+                          </TableRow>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
               </section>
-              <section className="notify-separated">
-                <h2>默认分档</h2>
+              <section className="mt-6 border-t border-line pt-6">
+                <h2 className="text-base font-semibold">默认分档</h2>
                 <p className="text-xs text-muted mb-3">
                   未单独设置的主机跟这里走；可在主机订阅里按主机覆盖。
                 </p>
-                <div className="notify-rule-fields">
-                  <span>警告占比</span>
-                  <div>
+                <div className={ruleFieldsClass}>
+                  <ThresholdField label="警告占比" unit="%">
                     <InputNumber
                       value={settings.alertWarnPercent}
                       min={ALERT_PERCENT_RANGE.min}
@@ -180,10 +182,8 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="警告档占比"
                       className="w-28"
                     />
-                    <span>%</span>
-                  </div>
-                  <span>危险占比</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="危险占比" unit="%">
                     <InputNumber
                       value={settings.alertDangerPercent}
                       min={ALERT_PERCENT_RANGE.min}
@@ -194,10 +194,8 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="危险档占比"
                       className="w-28"
                     />
-                    <span>%</span>
-                  </div>
-                  <span>磁盘可用警告</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="磁盘可用警告" unit="GB（大分区）">
                     <InputNumber
                       value={settings.alertDiskAvailWarnGb}
                       min={ALERT_DISK_AVAIL_GB_RANGE.min}
@@ -208,10 +206,8 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="磁盘可用警告 GB"
                       className="w-28"
                     />
-                    <span>GB（大分区）</span>
-                  </div>
-                  <span>磁盘可用危险</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="磁盘可用危险" unit="GB（大分区）">
                     <InputNumber
                       value={settings.alertDiskAvailDangerGb}
                       min={ALERT_DISK_AVAIL_GB_RANGE.min}
@@ -222,15 +218,17 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="磁盘可用危险 GB"
                       className="w-28"
                     />
-                    <span>GB（大分区）</span>
-                  </div>
+                  </ThresholdField>
                 </div>
               </section>
-              <section className="notify-separated">
-                <h2>触发与重复</h2>
-                <div className="notify-rule-fields">
-                  <span>连续采样</span>
-                  <div>
+              <section className="mt-6 border-t border-line pt-6">
+                <h2 className="text-base font-semibold">触发与重复</h2>
+                <div className={ruleFieldsClass}>
+                  <ThresholdField
+                    label="连续采样"
+                    unit={<>次（每次 {RESOURCE_POLL_MS / 1000} 秒，共{" "}
+                      {(settings.alertSustain * RESOURCE_POLL_MS) / 1000} 秒）</>}
+                  >
                     <InputNumber
                       value={settings.alertSustain}
                       min={ALERT_SUSTAIN_RANGE.min}
@@ -241,13 +239,8 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="连续采样次数"
                       className="w-28"
                     />
-                    <span>
-                      次（每次 {RESOURCE_POLL_MS / 1000} 秒，共{" "}
-                      {(settings.alertSustain * RESOURCE_POLL_MS) / 1000} 秒）
-                    </span>
-                  </div>
-                  <span>重复提醒</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="重复提醒" unit="分钟，0 为不重复">
                     <InputNumber
                       value={settings.alertRepeatMinutes}
                       min={ALERT_REPEAT_RANGE.min}
@@ -259,10 +252,8 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                       aria-label="重复提醒间隔"
                       className="w-28"
                     />
-                    <span>分钟，0 为不重复</span>
-                  </div>
-                  <span>负载窗口</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="负载窗口">
                     <RadioGroup
                       aria-label="负载平均窗口"
                       value={settings.alertLoadWindow}
@@ -273,16 +264,16 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                         (value) => ({ value, label: LOAD_WINDOW_LABEL[value] }),
                       )}
                     />
-                  </div>
+                  </ThresholdField>
                 </div>
               </section>
             </>
           ) : source === "app" ? (
             <>
               <section>
-                <div className="notify-section-title">
-                  <h2>应用探活通知</h2>
-                  <Tag>全局</Tag>
+                <div className="mb-4 flex flex-wrap items-center gap-3">
+                  <h2 className="text-base font-semibold">应用探活通知</h2>
+                  <Badge>全局</Badge>
                 </div>
                 <Switch
                   checked={settings.alertContentKinds.includes("app")}
@@ -293,9 +284,9 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                   启用应用探活通知
                 </Switch>
               </section>
-              <section className="notify-separated">
-                <h2>触发条件</h2>
-                <ul className="notify-condition-list">
+              <section className="mt-6 border-t border-line pt-6">
+                <h2 className="text-base font-semibold">触发条件</h2>
+                <ul className="my-4 flex list-disc flex-col gap-3 pl-5 text-[14px]">
                   <li>进程检查失败</li>
                   <li>健康检查失败</li>
                   <li>入口检查失败</li>
@@ -309,9 +300,9 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
           ) : (
             <>
               <section>
-                <div className="notify-section-title">
-                  <h2>证书到期提醒</h2>
-                  <Tag>全局</Tag>
+                <div className="mb-4 flex flex-wrap items-center gap-3">
+                  <h2 className="text-base font-semibold">证书到期提醒</h2>
+                  <Badge>全局</Badge>
                 </div>
                 <Switch
                   checked={settings.alertContentKinds.includes("cert")}
@@ -326,9 +317,9 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                   启用证书到期提醒
                 </Switch>
               </section>
-              <section className="notify-separated">
-                <h2>检测与提醒方式</h2>
-                <dl className="notify-fixed-rules">
+              <section className="mt-6 border-t border-line pt-6">
+                <h2 className="text-base font-semibold">检测与提醒方式</h2>
+                <dl className="my-4 grid grid-cols-[120px_minmax(0,1fr)] gap-4 text-[14px] [&>dt]:text-muted">
                   <dt>检测范围</dt>
                   <dd>主机端支持检测的 /etc/nginx/cert 证书</dd>
                   <dt>扫描频率</dt>
@@ -341,7 +332,7 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
               </section>
             </>
           )}
-          <div className="notify-global-recovery notify-separated">
+          <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-6 text-[14px]">
             <span>
               恢复通知：{settings.notifyRecoverEnabled ? "已开启" : "已关闭"}
             </span>
@@ -353,7 +344,7 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
             </Button>
           </div>
         </div>
-      </div>
+      </NotifyWorkspace>
     </Page>
   );
 }

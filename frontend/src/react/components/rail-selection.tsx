@@ -73,5 +73,5 @@ export function RailSelection({ selection, horizontal = false }: { selection: st
   }, [selection, horizontal]);
 
   useLayoutEffect(() => () => flight.current?.animation.cancel(), []);
-  return <span ref={indicator} aria-hidden="true" className={horizontal ? "workbench-tab-selection" : "rail-selection"} />;
+  return <span ref={indicator} aria-hidden="true" className={horizontal ? "workbench-tab-selection pointer-events-none absolute top-0 hidden rounded-t-control bg-[var(--color-tab-selected,var(--color-surface))] in-data-moving:block" : "rail-selection pointer-events-none absolute top-0 hidden rounded-control bg-rail-selected in-data-moving:block motion-reduce:hidden!"} />;
 }

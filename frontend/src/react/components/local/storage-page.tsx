@@ -1,3 +1,5 @@
+import { Input } from "@/react/components/ui/input";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +16,6 @@ import { diskMountPercent } from "./disk-utils";
 import { LocalPhysicalDiskRows } from "./physical-disk-rows";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
 import { LocalAppIcon } from "./app-icon";
-import "./local.css";
 
 /* 表头统一：36px、12px 次文字、无底色 + 下方 1px line（docs/design/specification.md §4.4） */
 const THEAD_ROW_CLASS = "h-table-head border-b border-line text-xs font-semibold text-muted";
@@ -257,7 +258,7 @@ export function LocalStoragePage() {
           {(status?.deniedDirs || 0) > 0 ? <div className="flex flex-wrap items-center gap-2 text-sm">
             <TriangleAlert aria-hidden className="size-4 text-warn" />
             <span>{status?.deniedDirs} 个目录因权限跳过</span>
-            {isMacPlatform() ? <button type="button" className="text-link" onClick={() => void api.localSysStorageOpenPrivacy()}>授予完全磁盘访问</button> : null}
+            {isMacPlatform() ? <Button variant="link" onClick={() => void api.localSysStorageOpenPrivacy()}>授予完全磁盘访问</Button> : null}
           </div> : null}
           <p role="status" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             {status?.state === "idle" && !status.finishedAt ? <span>尚未扫描</span> : <>
@@ -279,8 +280,8 @@ export function LocalStoragePage() {
               aria-label="占用视图"
             />
             {!idleNoRecord && (tab === "apps" || tab === "large") ? (
-              <input
-                className="motion-field ml-auto h-8 w-56 rounded-control px-3 text-sm text-ink"
+              <Input
+                className="ml-auto h-8 w-56 rounded-control px-3 text-sm text-ink"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder="搜索名称 / 路径…"
@@ -295,75 +296,73 @@ export function LocalStoragePage() {
             {tab === "apps" ? (
               <div className="max-w-full overflow-x-auto">
                 <div className="min-w-[800px]">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className={THEAD_ROW_CLASS}>
-                      <th className="w-10 px-2" />
-                      <th className="w-12 px-2 text-center">序</th>
-                      <th className="px-3">应用</th>
-                      <th className="px-3 text-right">程序</th>
-                      <th className="px-3 text-right">数据</th>
-                      <th className="px-3 text-right">合计</th>
-                      <th className="px-3">路径</th>
-                      <th className="w-16 px-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow className={THEAD_ROW_CLASS}>
+                      <TableHead className="w-10 px-2" />
+                      <TableHead className="w-12 px-2 text-center">序</TableHead>
+                      <TableHead className="px-3">应用</TableHead>
+                      <TableHead className="px-3 text-right">程序</TableHead>
+                      <TableHead className="px-3 text-right">数据</TableHead>
+                      <TableHead className="px-3 text-right">合计</TableHead>
+                      <TableHead className="px-3">路径</TableHead>
+                      <TableHead className="w-16 px-2" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filteredApps.length === 0 ? (
-                      <tr className="h-table-row border-b border-line">
-                        <td className="px-3 text-muted" colSpan={8}>
+                      <TableRow className="h-table-row border-b border-line">
+                        <TableCell className="px-3 text-muted" colSpan={8}>
                           暂无应用占用数据
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       filteredApps.map((app, idx) => {
                         const open = expandedApps.has(app.path);
                         const parts = app.parts || [];
                         return (
                           <Fragment key={app.path}>
-                            <tr className="h-table-row border-b border-line">
-                              <td className="px-2 text-center">
-                                <button
-                                  type="button"
+                            <TableRow className="h-table-row border-b border-line">
+                              <TableCell className="px-2 text-center">
+                                <Button variant="icon"
                                   aria-label={`${open ? "收起" : "展开"}${app.name}`}
                                   aria-expanded={open}
-                                  className="inline-flex size-5 items-center justify-center rounded-control hover:bg-item-hover"
+                                  className="size-5 text-inherit"
                                   onClick={() => toggleApp(app.path)}
                                 >
                                   {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-                                </button>
-                              </td>
-                              <td className="px-2 text-center font-mono text-muted">
+                                </Button>
+                              </TableCell>
+                              <TableCell className="px-2 text-center font-mono text-muted">
                                 {idx + 1}
-                              </td>
-                              <td className="px-3">
+                              </TableCell>
+                              <TableCell className="px-3">
                                 <span className="flex items-center gap-2"><LocalAppIcon path={app.path} /><span>{app.name || app.bundleId || "—"}</span></span>
-                              </td>
-                              <td className="whitespace-nowrap px-3 text-right font-mono">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
                                 {formatBytesSI(app.bundleSize || 0)}
-                              </td>
-                              <td className="whitespace-nowrap px-3 text-right font-mono">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
                                 {formatBytesSI(app.dataSize || 0)}
-                              </td>
-                              <td className="whitespace-nowrap px-3 text-right font-mono">
+                              </TableCell>
+                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
                                 {formatBytesSI(app.total || 0)}
-                              </td>
-                              <td className="max-w-[240px] truncate px-3 font-mono text-muted">
+                              </TableCell>
+                              <TableCell className="max-w-[240px] truncate px-3 font-mono text-muted">
                                 {app.path}
-                              </td>
-                              <td className="px-2 text-center">
-                                <button
-                                  type="button"
+                              </TableCell>
+                              <TableCell className="px-2 text-center">
+                                <Button variant="link"
                                   className="text-link"
                                   onClick={() => void reveal(app.path)}
                                 >
                                   显示
-                                </button>
-                              </td>
-                            </tr>
+                                </Button>
+                              </TableCell>
+                            </TableRow>
                             {open ? (
-                              <tr className="border-b border-line bg-raised">
-                                <td colSpan={8} className="px-4 py-2">
+                              <TableRow className="border-b border-line bg-raised">
+                                <TableCell colSpan={8} className="px-4 py-2">
                                   {parts.length ? (
                                     <div className="flex flex-col gap-1">
                                       {parts.map((p) => (
@@ -380,13 +379,12 @@ export function LocalStoragePage() {
                                           <span className="font-mono">
                                             {formatBytesSI(p.size || 0)}
                                           </span>
-                                          <button
-                                            type="button"
+                                          <Button variant="link"
                                             className="text-link"
                                             onClick={() => void reveal(p.path)}
                                           >
                                             显示
-                                          </button>
+                                          </Button>
                                         </div>
                                       ))}
                                     </div>
@@ -395,15 +393,15 @@ export function LocalStoragePage() {
                                       无关联数据目录
                                     </span>
                                   )}
-                                </td>
-                              </tr>
+                                </TableCell>
+                              </TableRow>
                             ) : null}
                           </Fragment>
                         );
                       })
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
                 </div>
               </div>
             ) : null}
@@ -411,24 +409,22 @@ export function LocalStoragePage() {
             {tab === "tree" ? (
               <>
                 <div className="mb-2 flex flex-wrap items-center gap-1 px-3 text-sm">
-                  <button
-                    type="button"
+                  <Button variant="link"
                     className="text-link"
                     onClick={() => setTreePath("")}
                   >
                     扫描范围
-                  </button>
+                  </Button>
                   {crumbs.map((c, i) => (
                     <span key={c.path} className="flex items-center gap-1">
                       <span className="text-muted">/</span>
-                      <button
-                        type="button"
+                      <Button variant="link"
                         className="text-link disabled:text-ink"
                         disabled={i === crumbs.length - 1}
                         onClick={() => setTreePath(c.path)}
                       >
                         {c.name}
-                      </button>
+                      </Button>
                     </span>
                   ))}
                 </div>
@@ -437,56 +433,55 @@ export function LocalStoragePage() {
                     <Notice text={formatErr(treeQuery.error)} />
                   </div>
                 ) : null}
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className={THEAD_ROW_CLASS}>
-                      <th className="w-12 px-2 text-center">序</th>
-                      <th className="px-3">名称</th>
-                      <th className="px-3 text-right">大小</th>
-                      <th className="w-48 px-3">占比</th>
-                      <th className="w-16 px-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow className={THEAD_ROW_CLASS}>
+                      <TableHead className="w-12 px-2 text-center">序</TableHead>
+                      <TableHead className="px-3">名称</TableHead>
+                      <TableHead className="px-3 text-right">大小</TableHead>
+                      <TableHead className="w-48 px-3">占比</TableHead>
+                      <TableHead className="w-16 px-2" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {treeChildren.length === 0 ? (
-                      <tr className="h-table-row border-b border-line">
-                        <td className="px-3 text-muted" colSpan={5}>
+                      <TableRow className="h-table-row border-b border-line">
+                        <TableCell className="px-3 text-muted" colSpan={5}>
                           {treeQuery.isLoading ? "加载中…" : "无目录数据"}
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       treeChildren.map((row: localsys.StorageNode, idx) => {
                         const pct = treePercent(row.size || 0);
                         return (
-                          <tr
+                          <TableRow
                             key={row.path}
                             className="h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
                             onClick={() => {
                               if (row.isDir) setTreePath(row.path);
                             }}
                           >
-                            <td className="px-2 text-center font-mono text-muted">
+                            <TableCell className="px-2 text-center font-mono text-muted">
                               {idx + 1}
-                            </td>
-                            <td className="px-3">
+                            </TableCell>
+                            <TableCell className="px-3">
                               {row.name}
                               {row.isDir ? (
                                 <Tag className="ml-1">文件夹</Tag>
                               ) : null}
-                            </td>
-                            <td className="px-3 text-right font-mono">
+                            </TableCell>
+                            <TableCell className="px-3 text-right font-mono">
                               {formatBytesSI(row.size || 0)}
-                            </td>
-                            <td className="px-3">
+                            </TableCell>
+                            <TableCell className="px-3">
                               <Meter
                                 value={pct}
                                 valueText={`${pct}%`}
                                 className="w-full"
                               />
-                            </td>
-                            <td className="px-2 text-center">
-                              <button
-                                type="button"
+                            </TableCell>
+                            <TableCell className="px-2 text-center">
+                              <Button variant="link"
                                 className="text-link"
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -494,66 +489,65 @@ export function LocalStoragePage() {
                                 }}
                               >
                                 显示
-                              </button>
-                            </td>
-                          </tr>
+                              </Button>
+                            </TableCell>
+                          </TableRow>
                         );
                       })
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </>
             ) : null}
 
             {tab === "large" ? (
               <div className="max-w-full overflow-x-auto">
                 <div className="min-w-[900px]">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead>
-                    <tr className={THEAD_ROW_CLASS}>
-                      <th className="w-12 px-2 text-center">序</th>
-                      <th className="px-3">路径</th>
-                      <th className="px-3 text-right">大小</th>
-                      <th className="px-3">修改时间</th>
-                      <th className="w-16 px-2" />
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow className={THEAD_ROW_CLASS}>
+                      <TableHead className="w-12 px-2 text-center">序</TableHead>
+                      <TableHead className="px-3">路径</TableHead>
+                      <TableHead className="px-3 text-right">大小</TableHead>
+                      <TableHead className="px-3">修改时间</TableHead>
+                      <TableHead className="w-16 px-2" />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {filteredLarge.length === 0 ? (
-                      <tr className="h-table-row border-b border-line">
-                        <td className="px-3 text-muted" colSpan={5}>
+                      <TableRow className="h-table-row border-b border-line">
+                        <TableCell className="px-3 text-muted" colSpan={5}>
                           暂无大文件
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     ) : (
                       filteredLarge.map((file, idx) => (
-                        <tr key={file.path} className="h-table-row border-b border-line">
-                          <td className="px-2 text-center font-mono text-muted">
+                        <TableRow key={file.path} className="h-table-row border-b border-line">
+                          <TableCell className="px-2 text-center font-mono text-muted">
                             {idx + 1}
-                          </td>
-                          <td className="max-w-[480px] truncate px-3 font-mono">
+                          </TableCell>
+                          <TableCell className="max-w-[480px] truncate px-3 font-mono">
                             {file.path}
-                          </td>
-                          <td className="whitespace-nowrap px-3 text-right font-mono">
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap px-3 text-right font-mono">
                             {formatBytesSI(file.size || 0)}
-                          </td>
-                          <td className="whitespace-nowrap px-3 text-sm text-muted">
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap px-3 text-sm text-muted">
                             {formatModTime(file.modTime || 0)}
-                          </td>
-                          <td className="px-2 text-center">
-                            <button
-                              type="button"
+                          </TableCell>
+                          <TableCell className="px-2 text-center">
+                            <Button variant="link"
                               className="text-link"
                               onClick={() => void reveal(file.path)}
                             >
                               显示
-                            </button>
-                          </td>
-                        </tr>
+                            </Button>
+                          </TableCell>
+                        </TableRow>
                       ))
                     )}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
                 </div>
               </div>
             ) : null}

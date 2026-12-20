@@ -1,3 +1,5 @@
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
 import { currentGroupSample, snapshotAlerts } from "@/utils/groupSnapshot";
 import { useWorkbenchState } from "@/react/components/workbench/state";
 /**
@@ -238,8 +240,7 @@ function IpCell({ ip, onCopy }: { ip: string; onCopy: (ip: string) => void }) {
   return (
     <span className="flex w-full min-w-0 items-center justify-between gap-0.5">
       <span className="min-w-0 truncate font-mono text-muted">{ip}</span>
-      <button
-        type="button"
+      <Button variant="icon"
         aria-label={`复制 ${ip}`}
         data-tip="复制"
         onClick={() => onCopy(ip)}
@@ -247,13 +248,13 @@ function IpCell({ ip, onCopy }: { ip: string; onCopy: (ip: string) => void }) {
         className="motion-colors inline-flex size-5 shrink-0 items-center justify-center rounded-control text-muted hover:bg-item-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent-focus"
       >
         <Copy size={14} strokeWidth={1.5} aria-hidden />
-      </button>
+      </Button>
     </span>
   );
 }
 
 const INPUT_CLASS =
-  "motion-field h-9 w-full rounded-control px-3 text-sm text-ink";
+  "h-9 w-full rounded-control px-3 text-sm text-ink";
 
 export function GroupPage({
   onCreateHost,
@@ -636,12 +637,12 @@ export function GroupPage({
       refreshing={refreshing}
     >
       {/* 内容区四周 16px 安全边距：白色平面上直接放扁平表格 */}
-      <div className="workbench-group flex min-h-0 flex-1 flex-col gap-2 p-4">
+      <div className="workbench-group @container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">
         <FlashNotices flash={boardFlash} />
-        <div className="workbench-group-heading">
-          <div className="min-w-0"><h1>{groupLabel}</h1><p>{summaryText}</p></div>
+        <div className="workbench-group-heading flex flex-wrap items-center justify-between gap-4 pb-1">
+          <div className="min-w-0"><h1 className="text-[20px] font-semibold wrap-anywhere">{groupLabel}</h1><p className="mt-1 text-[12px] text-muted">{summaryText}</p></div>
         </div>
-        <div className="workbench-group-toolbar" role="region" aria-label="分组操作" tabIndex={0}>
+        <div className="workbench-group-toolbar flex items-center gap-2 flex-nowrap overflow-x-auto py-2 px-0 border-y border-line shrink-0 *:shrink-0 focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" role="region" aria-label="分组操作" tabIndex={0}>
           <Button size="sm" variant="secondary" disabled={!hosts.length || isInstalling} onClick={() => setIsAgentCheckOpen(true)}>
             检查 Agent
           </Button>
@@ -652,7 +653,7 @@ export function GroupPage({
             {hosts.length >= 2 && <Button size="sm" variant="secondary" data-tip="组内主机之间走局域网测带宽" onClick={() => session.openSpeedtest("group", { groupId })}>分组测速</Button>}
             <Button size="sm" variant="secondary" onClick={openGroupSettings}>分组设置</Button>
           </>}
-          {hosts.length > 0 && <div className="workbench-group-toolbar-section">
+          {hosts.length > 0 && <div className="workbench-group-toolbar-section flex items-center gap-2 pl-2 border-l border-line *:shrink-0">
             <Button size="sm" aria-pressed={onlyAlerts} onClick={() => setOnlyAlerts(!onlyAlerts)}>{onlyAlerts ? "清除告警筛选" : `查看告警 ${alertNames.size}`}</Button>
           </div>}
         </div>
@@ -690,9 +691,9 @@ export function GroupPage({
             </div>
           ) : null}
           <div className="mt-4 flex flex-col gap-4">
-            <label className="block">
+            <Label className="block">
               <span className="mb-1.5 block text-sm text-muted">分组名称</span>
-              <input
+              <Input
                 className={INPUT_CLASS}
                 value={settingsName}
                 placeholder="如 04-new-group"
@@ -701,10 +702,10 @@ export function GroupPage({
                   if (e.key === "Enter") void saveGroupSettings();
                 }}
               />
-            </label>
-            <label className="block">
+            </Label>
+            <Label className="block">
               <span className="mb-1.5 block text-sm text-muted">看板标题</span>
-              <input
+              <Input
                 className={INPUT_CLASS}
                 value={settingsBoardTitle}
                 placeholder="看板正中标题，可空"
@@ -713,7 +714,7 @@ export function GroupPage({
                   if (e.key === "Enter") void saveGroupSettings();
                 }}
               />
-            </label>
+            </Label>
           </div>
           <DialogFooter>
             <Button disabled={settingsSaving} onClick={() => setSettingsOpen(false)}>

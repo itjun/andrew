@@ -2,9 +2,10 @@ import { RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type speedtest } from "@/api";
 import { FlashNotices, Page } from "@/react/components/page";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { Button } from "@/react/components/ui/button";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { cn } from "@/react/lib/utils";
 import { useSession } from "@/react/state/session";
@@ -150,26 +151,26 @@ export function HistoryView() {
       <FlashNotices flash={flash} />
       <div className="flex flex-col gap-section">
         <div className="surface-float overflow-auto">
-          <table className="min-w-[720px] w-full border-collapse text-left text-sm">
-            <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-              <tr className="h-table-head border-b border-line">
+          <Table className="min-w-[720px]">
+            <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+              <TableRow className="h-table-head border-b border-line">
                 {head.map((h, i) => (
-                  <th key={i} className="whitespace-nowrap px-3 font-semibold">
+                  <TableHead key={i} className="whitespace-nowrap px-3 font-semibold">
                     {h}
-                  </th>
+                  </TableHead>
                 ))}
-              </tr>
-            </thead>
-            <tbody>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {items.length === 0 ? (
-                <tr className="h-table-row">
-                  <td className="px-3 text-muted" colSpan={head.length}>
+                <TableRow className="h-table-row">
+                  <TableCell className="px-3 text-muted" colSpan={head.length}>
                     {loading ? "加载中…" : "暂无测速记录"}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 items.map((it) => (
-                  <tr
+                  <TableRow
                     key={it.id}
                     onClick={() => setSelectedId(it.id === selectedId ? "" : it.id)}
                     className={cn(
@@ -177,19 +178,19 @@ export function HistoryView() {
                       it.id === selectedId ? "bg-item-selected" : "hover:bg-item-hover",
                     )}
                   >
-                    <td className="whitespace-nowrap px-3 tabular-nums text-muted">{formatTime(it.createdAt)}</td>
-                    <td className="whitespace-nowrap px-3">{KIND_LABEL[it.kind] || it.kind}</td>
-                    <td className="max-w-[260px] truncate px-3 text-ink">
+                    <TableCell className="whitespace-nowrap px-3 tabular-nums text-muted">{formatTime(it.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap px-3">{KIND_LABEL[it.kind] || it.kind}</TableCell>
+                    <TableCell className="max-w-[260px] truncate px-3 text-ink">
                       {it.kind === "pair"
                         ? `${endpointLabel(it.a || "")} ⇄ ${endpointLabel(it.b || "")}`
                         : `${it.group || "分组"}${it.center ? ` · 中心 ${it.center}` : ""}`}
-                    </td>
-                    <td className="max-w-[260px] truncate px-3 text-xs text-muted">{paramsText(it.params)}</td>
-                    <td className="whitespace-nowrap px-3 tabular-nums">{resultText(it)}</td>
-                    <td className="px-3">
-                      <Tag tone={phaseTone(it.status)}>{PHASE_LABEL[it.status] || it.status}</Tag>
-                    </td>
-                    <td className="px-3 text-right">
+                    </TableCell>
+                    <TableCell className="max-w-[260px] truncate px-3 text-xs text-muted">{paramsText(it.params)}</TableCell>
+                    <TableCell className="whitespace-nowrap px-3 tabular-nums">{resultText(it)}</TableCell>
+                    <TableCell className="px-3">
+                      <Badge variant={phaseTone(it.status)}>{PHASE_LABEL[it.status] || it.status}</Badge>
+                    </TableCell>
+                    <TableCell className="px-3 text-right">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -201,12 +202,12 @@ export function HistoryView() {
                       >
                         <Trash2 className="size-4" />
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
         {selectedId ? (
           <Section title="详情">

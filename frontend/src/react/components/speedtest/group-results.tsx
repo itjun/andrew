@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { speedtest } from "@/api";
 import { TrendDirectionSwatch } from "@/react/components/monitor/charts";
-import { Tag } from "@/react/components/ui/tag";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
+import { Badge } from "@/react/components/ui/badge";
 import { cn } from "@/react/lib/utils";
 import { RELATION_LABEL, formatBps, formatMs } from "./format";
 import { LiveChart, StatStrip } from "./live-chart";
@@ -20,7 +21,7 @@ const PAIR_STATUS: Record<string, { label: string; tone: "neutral" | "ok" | "war
 
 export function PairStatusTag({ status }: { status: string }) {
   const s = PAIR_STATUS[status] || { label: status, tone: "neutral" as const };
-  return <Tag tone={s.tone}>{s.label}</Tag>;
+  return <Badge variant={s.tone}>{s.label}</Badge>;
 }
 
 function pairVerdict(p: speedtest.PairResult, protocol: string, params?: speedtest.Params | null) {
@@ -50,11 +51,11 @@ export function StarTable({
   const head = ["主机", "状态", "评价", "路径", "中心→主机", "主机→中心", "RTT", udp ? "抖动 / 丢包" : "重传", "说明"];
   return (
     <div className="surface-float overflow-auto">
-      <table className="w-full border-collapse text-left text-sm">
-        <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <tr className="h-table-head border-b border-line">
+      <Table>
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+          <TableRow className="h-table-head border-b border-line">
             {head.map((h, i) => (
-              <th key={h} className={cn("px-3 font-semibold", i >= 4 && i <= 7 && "text-right")}>
+              <TableHead key={h} className={cn("px-3 font-semibold", i >= 4 && i <= 7 && "text-right")}>
                 {h === "中心→主机" ? (
                   <span className="inline-flex items-center gap-1.5">
                     <TrendDirectionSwatch direction="write" />
@@ -68,15 +69,15 @@ export function StarTable({
                 ) : (
                   h
                 )}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {pairs.map((p, i) => {
             const s = p.summary;
             return (
-              <tr
+              <TableRow
                 key={`${p.a}-${p.b}`}
                 onClick={() => onPick(i)}
                 className={cn(
@@ -84,28 +85,28 @@ export function StarTable({
                   i === activeIndex ? "bg-item-selected" : "hover:bg-item-hover",
                 )}
               >
-                <td className="max-w-[200px] truncate px-3 text-ink">{p.b}</td>
-                <td className="px-3">
+                <TableCell className="max-w-[200px] truncate px-3 text-ink">{p.b}</TableCell>
+                <TableCell className="px-3">
                   <PairStatusTag status={p.status} />
-                </td>
-                <td className="px-3">
+                </TableCell>
+                <TableCell className="px-3">
                   <GradeTag verdict={pairVerdict(p, protocol, params)} />
-                </td>
-                <td className="max-w-[220px] truncate px-3 font-mono text-xs">{pathText(p.path)}</td>
-                <td className="px-3 text-right tabular-nums">{formatBps(s?.ab)}</td>
-                <td className="px-3 text-right tabular-nums">{formatBps(s?.ba)}</td>
-                <td className="px-3 text-right tabular-nums">{formatMs(s?.rttMs || p.path?.rttMs)}</td>
-                <td className="px-3 text-right tabular-nums">
+                </TableCell>
+                <TableCell className="max-w-[220px] truncate px-3 font-mono text-xs">{pathText(p.path)}</TableCell>
+                <TableCell className="px-3 text-right tabular-nums">{formatBps(s?.ab)}</TableCell>
+                <TableCell className="px-3 text-right tabular-nums">{formatBps(s?.ba)}</TableCell>
+                <TableCell className="px-3 text-right tabular-nums">{formatMs(s?.rttMs || p.path?.rttMs)}</TableCell>
+                <TableCell className="px-3 text-right tabular-nums">
                   {s ? (udp ? `${formatMs(s.jitterMs)} / ${s.lostPct.toFixed(2)}%` : String(s.retransmits)) : "—"}
-                </td>
-                <td className="max-w-[320px] truncate px-3 text-xs text-muted" title={p.reason}>
+                </TableCell>
+                <TableCell className="max-w-[320px] truncate px-3 text-xs text-muted" title={p.reason}>
                   {p.reason || ""}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             );
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -143,26 +144,26 @@ export function MatrixGrid({
 
   return (
     <div className="overflow-auto">
-      <table className="border-separate border-spacing-1 text-sm">
-        <thead>
-          <tr>
-            <th className="px-2 text-left text-xs font-semibold text-muted">发送 ＼ 接收</th>
+      <Table variant="unstyled" className="border-separate border-spacing-1 text-sm">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="px-2 text-left text-xs font-semibold text-muted">发送 ＼ 接收</TableHead>
             {hosts.map((h) => (
-              <th key={h} className="max-w-[140px] truncate px-2 text-xs font-semibold text-muted" title={h}>
+              <TableHead key={h} className="max-w-[140px] truncate px-2 text-xs font-semibold text-muted" title={h}>
                 {h}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {hosts.map((a) => (
-            <tr key={a}>
-              <th className="max-w-[160px] truncate px-2 text-left text-xs font-semibold text-muted" title={a}>
+            <TableRow key={a}>
+              <TableHead className="max-w-[160px] truncate px-2 text-left text-xs font-semibold text-muted" title={a}>
                 {a}
-              </th>
+              </TableHead>
               {hosts.map((b) => {
                 if (a === b) {
-                  return <td key={b} className="h-12 min-w-[112px] rounded-control bg-canvas" aria-hidden />;
+                  return <TableCell key={b} className="h-12 min-w-[112px] rounded-control bg-canvas" aria-hidden />;
                 }
                 const i = index.get(`${a}\u0000${b}`);
                 const p = i === undefined ? undefined : pairs[i];
@@ -184,7 +185,7 @@ export function MatrixGrid({
                 else if (p?.status === "nolan") body = "内网不通";
                 else if (p?.status === "stopped") body = "已停止";
                 return (
-                  <td
+                  <TableCell
                     key={b}
                     title={p?.reason || (p?.path ? pathText(p.path) : undefined)}
                     onClick={() => i !== undefined && onPick(i)}
@@ -195,13 +196,13 @@ export function MatrixGrid({
                     )}
                   >
                     {body}
-                  </td>
+                  </TableCell>
                 );
               })}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

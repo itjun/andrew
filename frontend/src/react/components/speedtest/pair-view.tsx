@@ -4,7 +4,7 @@ import { api, type speedtest } from "@/api";
 import { FlashNotices, Page } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import { Switch } from "@/react/components/ui/switch";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
 import { copyText } from "@/utils/clipboard";
@@ -76,7 +76,7 @@ function defaultSelection(r: speedtest.PathReport): speedtest.Candidate | null {
 
 export function Section({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
   return (
-    <section className="speedtest-section flex flex-col gap-3">
+    <section className="speedtest-section flex flex-col gap-3 [.speedtest-section+&]:border-t [.speedtest-section+&]:border-line [.speedtest-section+&]:pt-5">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
         {extra}
@@ -250,7 +250,7 @@ export function PairView() {
   );
 
   return (
-    <Page title="两机测速" actions={isPairRunning ? <Tag tone="accent">{PHASE_LABEL[pairRun.phase]}</Tag> : undefined}>
+    <Page title="两机测速" actions={isPairRunning ? <Badge variant="accent">{PHASE_LABEL[pairRun.phase]}</Badge> : undefined}>
       <FlashNotices flash={flash} />
       <div className="flex flex-col gap-section">
         <Section title="端点">
@@ -305,7 +305,7 @@ export function PairView() {
             title="实时"
             extra={
               <>
-                <Tag tone={phaseTone(pairRun.phase)}>{PHASE_LABEL[pairRun.phase] || pairRun.phase}</Tag>
+                <Badge variant={phaseTone(pairRun.phase)}>{PHASE_LABEL[pairRun.phase] || pairRun.phase}</Badge>
                 <span className="min-w-0 truncate text-xs text-muted">
                   {pairRun.a ? `${endpointLabel(pairRun.a)} ⇄ ${endpointLabel(pairRun.b || "")}` : ""}
                   {pairRun.path ? `　${RELATION_LABEL[pairRun.path.relation] || pairRun.path.relation} ${pairRun.path.target.ip}` : ""}

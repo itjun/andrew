@@ -4,6 +4,9 @@
  * INTEGRATION:
  * - entry 里的创建/编辑改用本文件导出
  */
+import { Button } from "@/react/components/ui/button";
+import { Input } from "@/react/components/ui/input";
+import { Textarea } from "@/react/components/ui/textarea";
 import { useEffect, useRef, useState } from "react";
 import { api, type sshconfig } from "@/api";
 import { DistroBadge } from "@/react/components/distro-badge";
@@ -13,7 +16,9 @@ import { UNGROUPED_ID, useSession } from "@/react/state/session";
 import { formatErr } from "@/utils/format";
 
 const EDIT_INPUT =
-  "motion-field h-9 w-full rounded-control px-3 text-sm text-ink disabled:text-muted";
+  "h-9 w-full rounded-control px-3 text-sm text-ink disabled:text-muted";
+const DOCK_SAVE_BUTTON =
+  "h-10 w-full rounded-control bg-primary text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-60";
 
 const GROUP_NAME_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 
@@ -22,8 +27,7 @@ const SUCCESS_PAUSE_MS = 1100;
 
 function DockCloseButton({ onClick }: { onClick: () => void }) {
   return (
-    <button
-      type="button"
+    <Button variant="unstyled"
       aria-label="关闭"
       className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-item-hover"
       onClick={onClick}
@@ -42,7 +46,7 @@ function DockCloseButton({ onClick }: { onClick: () => void }) {
         <path d="M18 6L6 18" />
         <path d="M6 6l12 12" />
       </svg>
-    </button>
+    </Button>
   );
 }
 
@@ -223,7 +227,7 @@ export function HostCreateForm({
         {kind === "group" ? (
           <section className="mb-5">
             <div className="mb-2 text-xs text-muted">分组名</div>
-            <input
+            <Input
               className={EDIT_INPUT}
               placeholder="如 04-new-group"
               value={name}
@@ -239,7 +243,7 @@ export function HostCreateForm({
           <>
             <section className="mb-5">
               <div className="mb-2 text-xs text-muted">地址</div>
-              <input
+              <Input
                 className={EDIT_INPUT}
                 placeholder="IP / 域名"
                 value={hostName}
@@ -252,7 +256,7 @@ export function HostCreateForm({
             <section className="mb-5">
               <div className="mb-2 text-xs text-muted">常规</div>
               <div className="flex flex-col gap-2">
-                <input
+                <Input
                   className={EDIT_INPUT}
                   placeholder="别名"
                   value={name}
@@ -271,14 +275,14 @@ export function HostCreateForm({
             <section className="mb-5">
               <div className="mb-2 text-xs text-muted">登录</div>
               <div className="flex flex-col gap-2">
-                <input
+                <Input
                   className={EDIT_INPUT}
                   placeholder="用户"
                   value={user}
                   disabled={busy}
                   onChange={(event) => setUser(event.target.value)}
                 />
-                <input
+                <Input
                   className={EDIT_INPUT}
                   placeholder="密码"
                   type="password"
@@ -291,8 +295,8 @@ export function HostCreateForm({
 
             <section className="mb-2">
               <div className="mb-2 text-xs text-muted">备注</div>
-              <textarea
-                className="motion-field min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
+              <Textarea
+                className="min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
                 placeholder="备注（可选）"
                 value={note}
                 disabled={busy}
@@ -304,14 +308,13 @@ export function HostCreateForm({
       </div>
 
       <div className="shrink-0 border-t border-line p-4">
-        <button
-          type="button"
+        <Button variant="unstyled"
           disabled={busy || !canSave}
-          className="h-10 w-full rounded-control bg-primary text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-60"
+          className={DOCK_SAVE_BUTTON}
           onClick={() => void handleSave()}
         >
           {saveLabel}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -436,7 +439,7 @@ export function HostEditForm({
 
         <section className="mb-5">
           <div className="mb-2 text-xs text-muted">地址</div>
-          <input
+          <Input
             className={EDIT_INPUT}
             placeholder="IP / 域名"
             value={hostName}
@@ -448,7 +451,7 @@ export function HostEditForm({
         <section className="mb-5">
           <div className="mb-2 text-xs text-muted">常规</div>
           <div className="flex flex-col gap-2">
-            <input
+            <Input
               className={EDIT_INPUT}
               placeholder="别名"
               value={alias}
@@ -468,8 +471,8 @@ export function HostEditForm({
           <div className="mb-2 text-xs text-muted">SSH</div>
           <div className="flex items-center gap-2 text-sm text-ink">
             <span>端口</span>
-            <input
-              className="motion-field h-9 w-16 rounded-control px-2 text-center text-sm text-ink disabled:text-muted"
+            <Input
+              className="h-9 w-16 rounded-control px-2 text-center text-sm text-ink disabled:text-muted"
               value={port}
               disabled={busy}
               onChange={(event) => setPort(event.target.value)}
@@ -480,14 +483,14 @@ export function HostEditForm({
         <section className="mb-5">
           <div className="mb-2 text-xs text-muted">登录</div>
           <div className="flex flex-col gap-2">
-            <input
+            <Input
               className={EDIT_INPUT}
               placeholder="用户"
               value={user}
               disabled={busy}
               onChange={(event) => setUser(event.target.value)}
             />
-            <input
+            <Input
               className={EDIT_INPUT}
               placeholder="密码"
               type="password"
@@ -500,8 +503,8 @@ export function HostEditForm({
 
         <section className="mb-2">
           <div className="mb-2 text-xs text-muted">备注</div>
-          <textarea
-            className="motion-field min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
+          <Textarea
+            className="min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
             placeholder="备注"
             value={note}
             disabled={busy}
@@ -511,14 +514,13 @@ export function HostEditForm({
       </div>
 
       <div className="shrink-0 border-t border-line p-4">
-        <button
-          type="button"
+        <Button variant="unstyled"
           disabled={busy || !alias.trim() || !hostName.trim() || !user.trim() || !password}
-          className="h-10 w-full rounded-control bg-primary text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-60"
+          className={DOCK_SAVE_BUTTON}
           onClick={() => void handleSave()}
         >
           {busy ? "检查并保存中" : "检查并保存"}
-        </button>
+        </Button>
       </div>
     </div>
   );

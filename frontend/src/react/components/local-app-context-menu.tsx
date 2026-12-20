@@ -1,3 +1,5 @@
+import { Separator } from "@/react/components/ui/separator";
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useRef } from "react";
 import type { localapps } from "@/api";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
@@ -141,7 +143,7 @@ export function LocalAppContextMenu({
             onClose();
           }}
         />
-        <div className="my-1 border-t border-line" />
+        <Separator className="my-1" />
         <MenuItem label="复制全部信息" onClick={() => void copyAll()} />
         <MenuItem
           label="复制启动命令"
@@ -155,7 +157,7 @@ export function LocalAppContextMenu({
         />
         {canKill ? (
           <>
-            <div className="my-1 border-t border-line" />
+            <Separator className="my-1" />
             <MenuItem
               label="结束进程"
               danger
@@ -183,18 +185,13 @@ function MenuItem({
   danger?: boolean;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant={danger ? "menu-danger" : "menu"}
       disabled={disabled}
-      className={
-        danger
-          ? "block h-9 w-full px-3 text-left text-sm text-danger hover:bg-danger-soft disabled:opacity-40"
-          : "block h-9 w-full px-3 text-left text-sm text-ink hover:bg-item-hover disabled:opacity-40"
-      }
+      className="block h-9 text-sm disabled:opacity-40"
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 

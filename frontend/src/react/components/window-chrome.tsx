@@ -3,6 +3,7 @@
  * 窗口右上角（非 macOS）：最小化、最大化/还原、关闭。
  */
 
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useState, type ReactNode } from "react";
 import { Window } from "@wailsio/runtime";
 import { useSession } from "@/react/state/session";
@@ -72,8 +73,7 @@ function CaptionButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="unstyled"
       data-tip={label}
       aria-label={label}
       className={`no-drag grid h-7 w-[38px] shrink-0 place-items-center rounded-control leading-none text-ink ${
@@ -86,7 +86,7 @@ function CaptionButton({
       <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
         {children}
       </svg>
-    </button>
+    </Button>
   );
 }
 

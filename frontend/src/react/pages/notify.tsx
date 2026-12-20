@@ -7,21 +7,23 @@ import { TH_STICKY_LINE } from "@/react/components/data-table";
 import { MessagesPage } from "@/react/components/notify/messages-page";
 import { SetupPage } from "@/react/components/notify/setup-page";
 import { Page } from "@/react/components/page";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { messageSectionOf, type NotifySource } from "@/react/lib/notify-model";
 import { NotifyRulesPage } from "@/react/components/notify/rules-page";
-import { NotifyPageHeader } from "@/react/components/notify/page-header";
+import { ThresholdField } from "@/react/components/notify/threshold-field";
+import { NotifyWorkspace } from "@/react/components/notify/page-header";
 import {
   subscriptionFocus,
   setSubscriptionFocus,
   useNotifyView,
 } from "@/react/components/notify/view-state";
 import { InputNumber } from "@/react/components/ui/input-number";
+import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
-import "@/react/styles/notify.css";
 import { cn } from "@/react/lib/utils";
 import {
   ALERT_DISK_AVAIL_GB_RANGE,
@@ -263,13 +265,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
 
   return (
     <Page heading={false} flush>
-      <div className="notify-workspace">
-        <NotifyPageHeader
-          title={
-            source === "metric" ? "主机系统 · 主机订阅" : "应用服务 · 应用订阅"
-          }
-        />
-        <div className="notify-sub-toolbar">
+      <NotifyWorkspace title={source === "metric" ? "主机系统 · 主机订阅" : "应用服务 · 应用订阅"}>
+        <div className="flex shrink-0 flex-wrap items-center gap-4 px-6 pt-4 pb-2 @max-[641px]/notify-content:px-4">
           <Select
             aria-label="按主机分组筛选"
             value={groupFilter}
@@ -279,7 +276,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
           />
         </div>
         {focus ? (
-          <div className="notify-sub-focus">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 px-6 pt-1 pb-2 text-[12px] text-muted @max-[641px]/notify-content:px-4">
             <span>
               当前定位：{focus.host} /{" "}
               {source === "metric"
@@ -299,89 +296,89 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
             </Button>
           </div>
         ) : null}
-        <div className="notify-sub-body">
+        <div className="flex min-h-0 min-w-0 flex-1">
           <div
             ref={tableRef}
-            className="notify-sub-table"
+            className="mt-2 ml-6 min-h-0 min-w-0 flex-1 overflow-auto [--notify-group-width:128px] @max-[641px]/notify-content:ml-4"
             onScroll={(event) => {
               if (!focus)
                 setView({ ...view, scrollTop: event.currentTarget.scrollTop });
             }}
           >
-            <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+            <Table className="min-w-[680px]">
               {/* z-20 压过分组、主机列的 z-10，纵向滚动时表头盖住吸左列 */}
-              <thead className="sticky top-0 z-20 bg-surface text-xs font-semibold text-muted">
-                <tr className="h-table-head">
-                  <th
+              <TableHeader className="sticky top-0 z-20 bg-surface text-xs font-semibold text-muted">
+                <TableRow className="h-table-head *:whitespace-nowrap">
+                  <TableHead
                     className={cn(
-                      "relative w-12 px-2 text-center font-semibold",
+                      "relative w-12 min-w-12 px-2 text-center font-semibold",
                       TH_STICKY_LINE,
                     )}
                   >
                     序
-                  </th>
-                  <th
+                  </TableHead>
+                  <TableHead
                     className={cn(
-                      "notify-sub-group sticky left-0 z-10 bg-surface px-3 text-center font-semibold",
+                      "sticky left-0 z-10 w-(--notify-group-width) max-w-(--notify-group-width) min-w-(--notify-group-width) bg-surface px-3 text-center font-semibold",
                       TH_STICKY_LINE,
                     )}
                   >
                     分组
-                  </th>
-                  <th
+                  </TableHead>
+                  <TableHead
                     className={cn(
-                      "notify-sub-host sticky z-10 bg-surface px-3 font-semibold",
+                      "notify-sub-host sticky left-(--notify-group-width) min-w-[180px] z-10 bg-surface px-3 font-semibold",
                       TH_STICKY_LINE,
                     )}
                   >
                     主机
-                  </th>
+                  </TableHead>
                   {kind === "metricSubs" ? (
                     <>
                       {ALERT_RULES.map((rule) => (
-                        <th
+                        <TableHead
                           key={rule.kind}
                           className={cn(
-                            "relative px-3 text-center font-semibold",
+                            "relative min-w-[72px] px-3 text-center font-semibold",
                             TH_STICKY_LINE,
                           )}
                         >
                           {rule.name}
-                        </th>
+                        </TableHead>
                       ))}
                     </>
                   ) : (
                     <>
-                    <th className={cn("relative px-3 font-semibold", TH_STICKY_LINE)}>Java 组件</th>
+                    <TableHead className={cn("relative min-w-[72px] px-3 font-semibold", TH_STICKY_LINE)}>Java 组件</TableHead>
                     {WATCH_SERVICE_ORDER.map((svc) => (
-                      <th
+                      <TableHead
                         key={svc}
                         className={cn(
-                          "relative px-3 text-center font-semibold",
+                          "relative min-w-[72px] px-3 text-center font-semibold",
                           TH_STICKY_LINE,
                         )}
                       >
                         {serviceLabel(svc)}
-                      </th>
+                      </TableHead>
                     ))}
                     </>
                   )}
                   {kind === "metricSubs" ? (
-                    <th
+                    <TableHead
                       className={cn(
-                        "relative w-12 px-2 text-center font-semibold",
+                        "relative w-12 min-w-[72px] px-2 text-center font-semibold",
                         TH_STICKY_LINE,
                       )}
                     >
                       <span className="sr-only">操作</span>
-                    </th>
+                    </TableHead>
                   ) : null}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {rows.length === 0 ? (
-                  <tr className="h-table-row border-b border-line">
-                    <td
+                  <TableRow className="h-table-row border-b border-line">
+                    <TableCell
                       className="px-3 text-muted"
                       colSpan={
                         kind === "metricSubs"
@@ -390,13 +387,13 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       }
                     >
                       没有匹配的主机
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ) : (
                   rows.map(({ host, groupLabel }, index) => {
                     const selected = rowSelected(host);
                     return (
-                      <tr
+                      <TableRow
                         key={host}
                         data-notify-host={host}
                         className={cn(
@@ -404,27 +401,27 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                           selected && "bg-item-selected",
                         )}
                       >
-                        <td className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+                        <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
                           {index + 1}
-                        </td>
-                        <td
+                        </TableCell>
+                        <TableCell
                           className={cn(
-                            "notify-sub-group sticky left-0 z-10 border-r border-line px-3 text-center font-medium",
+                            "sticky left-0 z-10 w-(--notify-group-width) max-w-(--notify-group-width) min-w-(--notify-group-width) border-r border-line px-3 text-center font-medium",
                             selected
                               ? "bg-item-selected text-item-selected-text"
                               : "bg-surface",
                           )}
                         >
                           <span
-                            className="notify-sub-group-label"
+                            className="block max-w-[calc(var(--notify-group-width)-24px)] truncate"
                             title={groupLabel}
                           >
                             {groupLabel}
                           </span>
-                        </td>
-                        <td
+                        </TableCell>
+                        <TableCell
                           className={cn(
-                            "notify-sub-host sticky z-20 px-3",
+                            "notify-sub-host sticky left-(--notify-group-width) min-w-[180px] z-20 px-3",
                             selected
                               ? "bg-item-selected text-item-selected-text"
                               : "bg-surface",
@@ -442,13 +439,13 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                           ) : (
                             host
                           )}
-                        </td>
+                        </TableCell>
                         {kind === "metricSubs" ? (
                           <>
                             {ALERT_RULES.map((rule) => (
-                              <td key={rule.kind} className="p-0">
+                              <TableCell key={rule.kind} className="p-0">
                                 <Checkbox
-                                  className="sub-check"
+                                  variant="matrix"
                                   aria-label={`${host} ${rule.kind}`}
                                   checked={(
                                     settings.hostResourceNotifySubs[host] || []
@@ -462,10 +459,11 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                     )
                                   }
                                 />
-                              </td>
+                              </TableCell>
                             ))}
-                            <td className="px-2 text-center">
-                              <button
+                            <TableCell className="px-2 text-center">
+                              <Button
+                                variant="icon"
                                 type="button"
                                 aria-label={`编辑 ${host} 预警阈值`}
                                 data-tip="编辑预警阈值"
@@ -473,27 +471,22 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                   bandsPresence.mounted &&
                                   dockBandsHost === host
                                 }
-                                className={cn(
-                                  "inline-flex h-7 w-7 items-center justify-center rounded-control text-muted hover:bg-item-hover hover:text-ink",
-                                  bandsPresence.mounted &&
-                                    dockBandsHost === host &&
-                                    "bg-item-selected text-item-selected-text",
-                                )}
+                                className="aria-pressed:bg-item-selected aria-pressed:text-item-selected-text"
                                 onClick={() => setBandsHost(host)}
                               >
                                 <Pencil size={14} aria-hidden="true" />
-                              </button>
-                            </td>
+                              </Button>
+                            </TableCell>
                           </>
                         ) : (
                           <>
-                          <td className="max-w-72 px-3 text-xs" title="在组件监测的 Java 应用详情中管理">
+                          <TableCell className="max-w-72 px-3 text-xs" title="在组件监测的 Java 应用详情中管理">
                             {settings.javaSubscriptions.filter((r) => r.host === host).map((r) => r.name + " ≥ " + r.minimum).join("、") || "—"}
-                          </td>
+                          </TableCell>
                           {WATCH_SERVICE_ORDER.map((svc) => (
-                            <td key={svc} className="p-0">
+                            <TableCell key={svc} className="p-0">
                               <Checkbox
-                                className="sub-check"
+                                variant="matrix"
                                 aria-label={`${host} ${svc}`}
                                 disabled={settings.javaSubscriptions.some((r) => r.host === host && r.legacy === svc)}
                                 checked={(
@@ -508,31 +501,30 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                   )
                                 }
                               />
-                            </td>
+                            </TableCell>
                           ))}
                           </>
                         )}
-                      </tr>
+                      </TableRow>
                     );
                   })
                 )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </div>
         {kind === "metricSubs" &&
         bandsPresence.mounted &&
         dockBandsHost ? (
-          <div className="notify-sub-bands-layer">
-            <button
-              type="button"
-              className="motion-overlay absolute inset-0 bg-scrim"
+          <SheetLayer className="absolute inset-0 z-20 flex justify-end">
+            <SheetOverlay
               data-open={bandsPresence.visible ? "true" : "false"}
               aria-label="关闭预警阈值"
               onClick={() => setBandsHost(undefined)}
             />
-            <aside
-              className="edit-dock notify-sub-bands-dock motion-drawer-panel relative z-10 flex flex-col"
+            <SheetPanel
+              variant="dock"
+              className="@max-[641px]/notify-content:w-[min(320px,46vw)]"
               data-open={bandsPresence.visible ? "true" : "false"}
               aria-label={`${dockBandsHost} 预警阈值`}
             >
@@ -544,10 +536,12 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                   <div className="min-w-0 flex-1 truncate text-lg font-semibold leading-tight text-ink">
                     {dockBandsHost}
                   </div>
-                  <button
+                  <Button
+                    variant="icon"
+                    size="icon-lg"
                     type="button"
                     aria-label="关闭"
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-muted hover:bg-item-hover"
+                    className="hover:text-muted"
                     onClick={() => setBandsHost(undefined)}
                   >
                     <svg
@@ -564,9 +558,9 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       <path d="M18 6L6 18" />
                       <path d="M6 6l12 12" />
                     </svg>
-                  </button>
+                  </Button>
                 </div>
-                <section className="notify-sub-bands-toggle">
+                <section className="mb-4 flex min-h-8 items-center justify-between gap-3 text-[14px] text-ink">
                   <span>使用全局默认</span>
                   <Switch
                     checked={!hostHasCustomBands}
@@ -593,9 +587,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                     }}
                   />
                 </section>
-                <section className="notify-sub-bands-fields">
-                  <span>警告占比</span>
-                  <div>
+                <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 text-[14px] text-ink">
+                  <ThresholdField label="警告占比" layout="dock" unit="%">
                     <InputNumber
                       value={hostBands.warn}
                       min={ALERT_PERCENT_RANGE.min}
@@ -611,10 +604,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       aria-label={`${dockBandsHost} 警告档占比`}
                       className="w-full"
                     />
-                    <span>%</span>
-                  </div>
-                  <span>危险占比</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="危险占比" layout="dock" unit="%">
                     <InputNumber
                       value={hostBands.danger}
                       min={ALERT_PERCENT_RANGE.min}
@@ -630,10 +621,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       aria-label={`${dockBandsHost} 危险档占比`}
                       className="w-full"
                     />
-                    <span>%</span>
-                  </div>
-                  <span>磁盘可用警告</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="磁盘可用警告" layout="dock" unit="GB">
                     <InputNumber
                       value={hostBands.warnGb}
                       min={ALERT_DISK_AVAIL_GB_RANGE.min}
@@ -649,10 +638,8 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       aria-label={`${dockBandsHost} 磁盘可用警告 GB`}
                       className="w-full"
                     />
-                    <span>GB</span>
-                  </div>
-                  <span>磁盘可用危险</span>
-                  <div>
+                  </ThresholdField>
+                  <ThresholdField label="磁盘可用危险" layout="dock" unit="GB">
                     <InputNumber
                       value={hostBands.dangerGb}
                       min={ALERT_DISK_AVAIL_GB_RANGE.min}
@@ -668,14 +655,13 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                       aria-label={`${dockBandsHost} 磁盘可用危险 GB`}
                       className="w-full"
                     />
-                    <span>GB</span>
-                  </div>
+                  </ThresholdField>
                 </section>
               </div>
-            </aside>
-          </div>
+            </SheetPanel>
+          </SheetLayer>
         ) : null}
-      </div>
+      </NotifyWorkspace>
     </Page>
   );
 }

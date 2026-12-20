@@ -2,7 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { api } from "@/api";
-import { Tag } from "@/react/components/ui/tag";
+import { Card, CardContent } from "@/react/components/ui/card";
+import { Badge } from "@/react/components/ui/badge";
 import { cn } from "@/react/lib/utils";
 import { hostAlertPayload } from "@/utils/alertNotify";
 import { LEVEL_LABEL } from "@/utils/alerts";
@@ -44,22 +45,22 @@ export function PreviewMatrix({
     { key: "wecom", title: "企业微信", off: !channels.wecom },
   ];
   return (
-    <div className="notify-preview-examples">
+    <div className="flex flex-col gap-6">
       {rows.map((row) => (
         <article key={row.key} aria-label={`${row.name} · ${row.stage || (row.state === "up" ? "恢复" : "告警")}`}>
           {row.stage || row.muted ? (
-            <div className="notify-preview-example-heading">
-              {row.stage ? <h5>{row.stage}</h5> : null}
-              {row.muted ? <span>{row.muted}</span> : null}
+            <div className="mb-3 flex items-center gap-3 text-sm leading-6">
+              {row.stage ? <h5 className="font-semibold">{row.stage}</h5> : null}
+              {row.muted ? <span className="text-muted">{row.muted}</span> : null}
             </div>
           ) : null}
-          <div className="notify-preview-channels">
+          <div className="grid grid-cols-3 gap-4 @max-[901px]/settings:grid-cols-1">
             {columns.map((column, index) => (
-              <section key={column.key} aria-label={column.title}>
-                <header>
-                  <h5>{column.title}</h5>
-                  <span>{column.off ? "未开启" : "已开启"}</span>
-                  {column.key === "wecom" && channels.wecomMissingWebhook ? <Tag tone="warn">未填写地址</Tag> : null}
+              <section className="flex min-w-0 flex-col gap-3" key={column.key} aria-label={column.title}>
+                <header className="flex min-h-6 flex-wrap items-center gap-2">
+                  <h5 className="text-sm leading-6 font-semibold">{column.title}</h5>
+                  <span className="text-[12px] text-muted">{column.off ? "未开启" : "已开启"}</span>
+                  {column.key === "wecom" && channels.wecomMissingWebhook ? <Badge variant="warn" className="text-muted">未填写地址</Badge> : null}
                 </header>
                 <Cell off={!!row.muted || column.off}>
                   {index === 0 ? <SystemCard message={row.message} /> : index === 1 ? <InAppCard row={row} /> : <WecomCard row={row} />}
@@ -74,22 +75,22 @@ export function PreviewMatrix({
 }
 
 function Cell({ off, children }: { off: boolean; children: ReactNode }) {
-  return <div className={cn("min-w-0", off && "opacity-50")}>{children}</div>;
+  return <div className={cn("min-w-0 flex-1", off && "opacity-50")}>{children}</div>;
 }
 
 function SystemCard({ message }: { message: NotifyMessage }) {
   return (
-    <div className="flex h-full gap-2 rounded-panel bg-raised p-3">
+    <Card variant="plain" className="flex h-full gap-2 rounded-panel bg-raised p-3">
       <span className="flex size-6 shrink-0 items-center justify-center rounded-control bg-accent text-on-accent">
         <Bell size={16} strokeWidth={1.5} aria-hidden />
       </span>
-      <div className="min-w-0 flex-1">
+      <CardContent className="flex-1">
         <p className="text-sm font-semibold leading-5 text-ink">
           {message.title}
         </p>
         <p className="text-xs leading-5 text-ink">{message.body}</p>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -108,9 +109,9 @@ function statusTone(row: PreviewRow): "ok" | "warn" | "danger" {
 function InAppCard({ row }: { row: PreviewRow }) {
   const { message } = row;
   return (
-    <div className="flex h-full flex-col gap-1 rounded-panel bg-raised p-3">
+    <Card variant="plain" className="flex h-full flex-col gap-1 rounded-panel bg-raised p-3">
       <div className="flex items-start gap-2">
-        <Tag tone={statusTone(row)}>{statusWord(row)}</Tag>
+        <Badge variant={statusTone(row)}>{statusWord(row)}</Badge>
         <span className="min-w-0 text-sm font-semibold leading-5 text-ink">
           {message.title}
         </span>
@@ -129,7 +130,7 @@ function InAppCard({ row }: { row: PreviewRow }) {
       ) : (
         <p className="text-xs text-muted">没有勾选读数，只显示标题</p>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -147,9 +148,9 @@ function WecomCard({ row }: { row: PreviewRow }) {
     placeholderData: keepPreviousData,
   });
   return (
-    <div className="h-full rounded-panel bg-raised p-3">
+    <Card variant="plain" className="h-full rounded-panel bg-raised p-3">
       <WecomMarkdown text={markdown.data || ""} />
-    </div>
+    </Card>
   );
 }
 

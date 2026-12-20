@@ -1,7 +1,6 @@
+import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
 import { WorkspaceLayout } from "@/react/components/workspace-layout";
 import { HostNavigator } from "@/react/components/host-navigator";
-import "@/react/styles/workbench.css";
-import "@/react/styles/uiux.css";
 import { DialogHost } from "@/react/components/ui/confirm-dialog";
 import { FlashNotices } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
@@ -214,10 +213,8 @@ function Shell() {
               <WorkspaceBody onCreateHost={openCreateHost} onCreateGroup={openCreateGroup} />
             )}
             {dockMounted ? (
-              <div className="absolute inset-0 z-20 flex justify-end">
-                <button
-                  type="button"
-                  className="motion-overlay absolute inset-0 bg-scrim"
+              <SheetLayer className="absolute inset-0 z-20 flex justify-end">
+                <SheetOverlay
                   data-open={
                     createPresence.visible || editPresence.visible
                       ? "true"
@@ -230,8 +227,7 @@ function Shell() {
                   }}
                 />
                 {createPresence.mounted && createState ? (
-                  <aside
-                    className="edit-dock motion-drawer-panel relative z-10 flex flex-col"
+                  <SheetPanel variant="dock"
                     data-open={createPresence.visible ? "true" : "false"}
                   >
                     <HostCreateForm
@@ -243,11 +239,10 @@ function Shell() {
                         void finishCreate();
                       }}
                     />
-                  </aside>
+                  </SheetPanel>
                 ) : null}
                 {editPresence.mounted && editHost ? (
-                  <aside
-                    className="edit-dock motion-drawer-panel relative z-10 flex flex-col"
+                  <SheetPanel variant="dock"
                     data-open={editPresence.visible ? "true" : "false"}
                   >
                     <HostEditForm
@@ -259,9 +254,9 @@ function Shell() {
                         await session.refresh();
                       }}
                     />
-                  </aside>
+                  </SheetPanel>
                 ) : null}
-              </div>
+              </SheetLayer>
             ) : null}
           </div>
       </WorkspaceLayout>

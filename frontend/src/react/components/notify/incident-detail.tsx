@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
-import { Tag, type TagTone } from "@/react/components/ui/tag";
+import { Badge, type BadgeTone } from "@/react/components/ui/badge";
 import {
   formatClock,
   formatDateTime,
@@ -31,7 +31,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
 
 const CHANNEL_ORDER = ["system", "inApp", "wecom"];
 
-export function statusTone(inc: Incident): TagTone {
+export function statusTone(inc: Incident): BadgeTone {
   switch (inc.status) {
     case "active":
       return inc.level === "warn" ? "warn" : "danger";
@@ -48,9 +48,9 @@ export function statusTone(inc: Incident): TagTone {
 export function LevelTag({ inc }: { inc: Incident }) {
   if (!inc.level) return null;
   return (
-    <Tag tone={inc.level === "danger" ? "danger" : "warn"}>
+    <Badge variant={inc.level === "danger" ? "danger" : "warn"}>
       {LEVEL_LABEL[inc.level]}
-    </Tag>
+    </Badge>
   );
 }
 
@@ -133,10 +133,10 @@ export function IncidentDetail({
       <p className="text-xs text-muted">
         {NOTIFY_SOURCE[notifySourceOf(incident.kind)].label} / {subject}
       </p>
-      <header className="notify-detail-header">
-        <div className="notify-detail-heading">
+      <header className="flex flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-[1_1_280px] flex-col gap-2">
           <div className="flex items-center gap-2">
-            <Tag tone={statusTone(incident)}>{statusLabel(incident)}</Tag>
+            <Badge variant={statusTone(incident)}>{statusLabel(incident)}</Badge>
             <LevelTag inc={incident} />
             <h2 className="min-w-0 truncate text-xl font-semibold text-ink">
               {incident.host || "—"}
@@ -145,7 +145,7 @@ export function IncidentDetail({
           </div>
           <p className="font-mono text-xs text-muted tabular-nums">{headline}</p>
         </div>
-        <div className="notify-detail-actions" role="group" aria-label="当前消息操作">
+        <div className="flex shrink-0 flex-wrap items-center gap-2" role="group" aria-label="当前消息操作">
           {isHostAvailable ? (
             <Button onClick={() => onOpenHost(incident.host)}>打开主机</Button>
           ) : null}
@@ -181,10 +181,11 @@ export function IncidentDetail({
           <ul className="mt-2 flex flex-col">
             {others.map((inc) => (
               <li key={inc.id}>
-                <button
+                <Button
+                  variant="menu"
                   type="button"
                   onClick={() => onSelect(inc.id)}
-                  className="motion-colors flex h-8 w-full items-center gap-3 rounded-control px-2 text-left text-sm hover:bg-item-hover focus-visible:outline-2 focus-visible:outline-accent-focus"
+                  className="motion-colors gap-3 rounded-control px-2 text-sm focus-visible:outline-2 focus-visible:outline-accent-focus"
                 >
                   <StatusLed inc={inc} />
                   <span className="w-36 font-mono text-xs text-muted tabular-nums">
@@ -193,7 +194,7 @@ export function IncidentDetail({
                   <span className="min-w-0 flex-1 truncate">
                     {recentSummary(inc)}
                   </span>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -206,7 +207,7 @@ export function IncidentDetail({
           <div className="flex flex-wrap gap-2">
             {CHANNEL_ORDER.filter((c) => incident.channels.includes(c)).map(
               (c) => (
-                <Tag key={c}>{CHANNEL_LABEL[c]}</Tag>
+                <Badge key={c}>{CHANNEL_LABEL[c]}</Badge>
               ),
             )}
           </div>
@@ -261,7 +262,7 @@ function ResourceReadout({
   const danger = percent !== undefined && usageTone(percent) === "danger";
   return (
     <section>
-      <dl className="notify-incident-readout">
+      <dl className="flex flex-wrap gap-6 *:min-w-[120px] [&_dt]:mb-1.5 [&_dt]:text-[12px] [&_dt]:text-muted [&_dd]:text-xl [&_dd]:font-semibold [&_dd]:tabular-nums">
         <div>
           <dt>{label}</dt>
           <dd className={cn("font-mono", danger && "text-danger")}>
@@ -271,17 +272,17 @@ function ResourceReadout({
             <Meter
               value={percent}
               showValue={false}
-              className="notify-reading-meter"
+              className="mt-2 w-[180px]"
             />
           ) : null}
         </div>
         <div>
           <dt>触发档位</dt>
-          <dd className="text-base">{threshold || "未记录"}</dd>
+          <dd>{threshold || "未记录"}</dd>
         </div>
         <div>
           <dt>{incident.status === "active" ? "已持续" : "持续时间"}</dt>
-          <dd className="text-base">
+          <dd>
             {incident.status === "unclosed" ? "未记录恢复" : duration || "—"}
           </dd>
         </div>

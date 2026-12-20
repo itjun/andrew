@@ -2,6 +2,7 @@
  * ModuleRail — 一级图标栏（docs/design/specification.md §4.1 / §8.2）：72px 通顶，图标 + 下方小字，设置置底。
  */
 
+import { Button } from "@/react/components/ui/button";
 import { Events } from "@wailsio/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -95,7 +96,7 @@ export function ModuleRail() {
   const ws = session.workspace;
 
   return (
-    <aside className="module-rail flex h-full shrink-0 flex-col items-center" aria-label="一级功能">
+    <aside className="module-rail flex h-full w-18 min-w-18 border-r border-rail-line bg-rail shrink-0 flex-col items-center" aria-label="一级功能">
       {/* 顶部 40px 是窗口拖拽区：Mac 放系统红绿灯，Win/Linux 放应用图标 */}
       <div className="module-rail-drag drag-region flex h-10 w-full shrink-0 items-center justify-center">
         {isMac ? null : (
@@ -152,10 +153,9 @@ function RailModule({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button variant="plain"
       aria-current={active ? "page" : undefined}
-      className="module-rail-item shrink-0"
+      className="module-rail-item relative flex h-13 w-14 shrink-0 flex-col gap-1 rounded-control text-xs text-muted transition-[color,background-color] duration-(--duration-base) ease-standard not-aria-[current=page]:hover:bg-item-hover focus-visible:outline-offset-0 motion-reduce:transition-none"
       onClick={onClick}
     >
       {active ? (
@@ -167,13 +167,13 @@ function RailModule({
       )}
       <span className="max-w-full truncate px-1">{label}</span>
       {badge ? (
-        <Tag tone="accent" className="module-rail-badge absolute h-4 px-1 font-mono tabular-nums">
+        <Tag tone="accent" className="module-rail-badge absolute top-0.5 left-8 h-4 px-1 font-mono tabular-nums">
           {badge}
         </Tag>
       ) : null}
       {statusDot ? (
-        <span className="module-rail-dot absolute h-1.5 w-1.5 rounded-full bg-danger" />
+        <span className="module-rail-dot absolute top-1.5 left-9 h-1.5 w-1.5 rounded-full bg-danger" />
       ) : null}
-    </button>
+    </Button>
   );
 }

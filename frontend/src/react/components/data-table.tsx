@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import {
   createColumnHelper,
   tableFeatures,
@@ -45,44 +46,44 @@ export function DataTable<T extends Record<string, unknown>>({
 
   return (
     <div className="uiux-data-table surface-float min-w-0 overflow-auto">
-      <table className="w-full border-collapse text-left text-sm">
+      <Table className="min-w-[560px]">
         {/* 表头无底色，只留下方 1px line（docs/design/specification.md §4.4） */}
-        <thead className="text-xs font-semibold text-muted">
+        <TableHeader className="text-xs font-semibold text-muted">
           {table.getHeaderGroups().map((group) => (
-            <tr key={group.id} className="h-table-head border-b border-line">
+            <TableRow key={group.id} className="h-table-head border-b border-line">
               {group.headers.map((header) => (
-                <th key={header.id} className="px-3 font-semibold">
+                <TableHead key={header.id} className="px-3 font-semibold">
                   {header.isPlaceholder ? null : (
                     <table.FlexRender header={header} />
                   )}
-                </th>
+                </TableHead>
               ))}
-            </tr>
+            </TableRow>
           ))}
-        </thead>
-        <tbody>
+        </TableHeader>
+        <TableBody>
           {rows.length === 0 ? (
-            <tr className="h-table-row">
-              <td
+            <TableRow className="h-table-row">
+              <TableCell
                 colSpan={table.getAllColumns().length || 1}
-                className="px-3 text-muted"
+                className="h-24 px-3 text-center text-muted"
               >
                 {empty}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ) : (
             visibleRows.map((row) => (
-              <tr key={row.id} className="h-table-row border-b border-line">
+              <TableRow key={row.id} className="h-table-row border-b border-line">
                 {row.getAllCells().map((cell) => (
-                  <td key={cell.id} className={cn("px-3 text-ink")}>
+                  <TableCell key={cell.id} className={cn("px-3 text-ink")}>
                     <table.FlexRender cell={cell} />
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))
           )}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -432,18 +433,17 @@ export function InteractiveDataTable<T>({
     // 外边距由页面负责（内容区安全边距），这里只管表格本身
     <div ref={scrollRef} className="surface-float min-h-0 overflow-auto" style={{ flex: "0 1 auto", height: contentHeight }} tabIndex={0} role="region" aria-label="主机列表，可横向滚动">
       <div className="relative" style={{ width: tableWidth }}>
-        <table
+        <Table
           ref={tableRef}
-          className="border-collapse text-left text-sm"
           style={{ tableLayout: "fixed", width: tableWidth }}
         >
           {/* 吸顶表头用 surface 底遮住滚动内容；底线画在 th::after 上，collapse 模式下的边框吸顶时会滚走 */}
-          <thead ref={headRef} className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-            <tr ref={headerRowRef} className="h-table-head">
+          <TableHeader ref={headRef} className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+            <TableRow ref={headerRowRef} className="h-table-head">
               {ordered.map((column) => {
                 const sorted = sortKey === column.key ? sortOrder : null;
                 return (
-                  <th
+                  <TableHead
                     key={column.key}
                     data-col-key={column.key}
                     aria-sort={sorted || undefined}
@@ -479,27 +479,27 @@ export function InteractiveDataTable<T>({
                         resetColumnWidth(column.key);
                       }}
                     />}
-                  </th>
+                  </TableHead>
                 );
               })}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {data.length === 0 ? (
-              <tr className="h-table-row">
-                <td colSpan={ordered.length || 1} className="px-3 text-muted">
+              <TableRow className="h-table-row">
+                <TableCell colSpan={ordered.length || 1} className="px-3 text-muted">
                   {empty}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ) : (
               data.map((row, index) => (
-                <tr
+                <TableRow
                   key={getRowId?.(row, index) ?? String(index)}
                   className={cn("h-table-row border-b border-line bg-surface", onRowDoubleClick && "hover:bg-item-hover")}
                   onDoubleClick={() => onRowDoubleClick?.(row)}
                 >
                   {ordered.map((column) => (
-                    <td
+                    <TableCell
                       key={column.key}
                       className={cn(
                         "px-3 text-ink",
@@ -511,17 +511,17 @@ export function InteractiveDataTable<T>({
                       style={{ width: widths[column.key], ...(column.pinned ? { position: "sticky", left: 0, zIndex: 1, background: "inherit", boxShadow: "1px 0 var(--color-line)" } : {}) }}
                     >
                       {column.render(row, index)}
-                    </td>
+                    </TableCell>
                   ))}
-                </tr>
+                </TableRow>
               ))
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {guideKey && !colDrag ? (
-          <div className="table-col-resize-guide" style={{ left: clampLine(rightEdges[guideKey], 1) }} />
+          <div className="table-col-resize-guide absolute top-0 bottom-0 z-2 w-0.5 -ml-px bg-accent pointer-events-none" style={{ left: clampLine(rightEdges[guideKey], 1) }} />
         ) : null}
-        {insertX != null ? <div className="table-col-insert" style={{ left: insertX }} /> : null}
+        {insertX != null ? <div className="table-col-insert absolute top-0 bottom-0 z-2 w-[3px] -ml-[1.5px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)] pointer-events-none" style={{ left: insertX }} /> : null}
       </div>
     </div>
   );

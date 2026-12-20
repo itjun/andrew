@@ -3,8 +3,6 @@ import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {api} from '@/api';
 import '@/react/styles/globals.css';
-import '@/react/styles/workbench.css';
-import '@/react/styles/uiux.css';
 import {SessionProvider} from '@/react/state/session';
 import {PageRefreshProvider} from '@/react/state/page-refresh';
 import {DiskPage} from '@/react/pages/host-disk';

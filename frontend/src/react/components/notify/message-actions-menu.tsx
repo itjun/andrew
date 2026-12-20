@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from "react";
+import { Button } from "@/react/components/ui/button";
 import { Popup } from "@/react/components/ui/popup";
-import { cn } from "@/react/lib/utils";
+import { Separator } from "@/react/components/ui/separator";
 
 export type MessageAction = {
   label: string;
@@ -73,11 +74,12 @@ export function MessageActionsMenu({ target, label, items, onClose }: {
         >
           {items.map((item, index) => (
             <Fragment key={item.label}>
-              {item.isSeparated && index > 0 ? <div role="separator" className="my-1 border-t border-line" /> : null}
-              <button
+              {item.isSeparated && index > 0 ? <Separator decorative={false} className="my-1 bg-line" /> : null}
+              <Button
+                variant={item.isDanger ? "menu-danger" : "menu"}
                 type="button"
                 role="menuitem"
-                className={cn("notify-menu-item", item.isDanger && "text-danger")}
+                className="h-auto min-h-9 gap-2 py-2 text-[14px] whitespace-nowrap enabled:hover:bg-item-hover focus-visible:bg-item-hover disabled:text-inherit disabled:opacity-50"
                 disabled={item.isDisabled}
                 onClick={() => {
                   close();
@@ -85,7 +87,7 @@ export function MessageActionsMenu({ target, label, items, onClose }: {
                 }}
               >
                 {item.label}
-              </button>
+              </Button>
             </Fragment>
           ))}
         </div>

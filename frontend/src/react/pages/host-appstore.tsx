@@ -1,3 +1,6 @@
+import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
+import { Input } from "@/react/components/ui/input";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
 import { motion } from "motion/react";
@@ -192,11 +195,11 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
           </Button>
           <div className="flex min-w-0 flex-wrap items-center gap-2 border-l border-line pl-3">
             <AppStoreIcon id={item.id} size={32} />
-            <h1 className="uiux-page-title">{item.name} {componentListTitle(item)}</h1>
+            <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">{item.name} {componentListTitle(item)}</h1>
             {item.count && <span className="text-sm text-muted">{item.count}</span>}
           </div>
           <div className="ml-auto flex min-w-0 flex-[1_1_280px] items-center justify-end gap-2">
-            <input type="search" aria-label="搜索进程" className="motion-field h-8 w-64 min-w-0 rounded-control px-3 text-sm"
+            <Input type="search" aria-label="搜索进程" className="h-8 w-64 min-w-0 rounded-control px-3 text-sm"
               placeholder="搜索进程名、PID 或端口" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <Button disabled={isRefreshing} onClick={() => void onRefresh()}>
               <RefreshCw size={14} />{isRefreshing ? "刷新中…" : "刷新"}
@@ -210,24 +213,24 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
           onInspect={(row) => setDialog({ kind: "process", row })} onLogs={(row) => setDialog({ kind: "logs", row })} />
       ) : <>
       <div className="min-h-0 overflow-auto">
-        <table className="w-full min-w-[980px] table-fixed border-collapse text-left text-sm tabular-nums">
+        <Table className="min-w-[980px] table-fixed tabular-nums">
           <colgroup>
             <col className="w-10" /><col className="w-[24%]" /><col className="w-20" /><col className="w-24" />
             <col className="w-20" /><col className="w-28" /><col className="w-48" /><col /><col className="w-24" />
           </colgroup>
-          <thead className="sticky top-0 z-[1] bg-surface text-xs text-muted">
-            <tr className="h-table-head border-b border-line">
+          <TableHeader className="sticky top-0 z-[1] bg-surface text-xs text-muted">
+            <TableRow className="h-table-head border-b border-line">
               {["序", label, "PID", "端口", "CPU", "内存", "启动时间", isDocker ? "镜像" : "路径", "状态"].map((name, i) => (
-                <th key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : ""}`}>{name}</th>
+                <TableHead key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : ""}`}>{name}</TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {visible.map((row, i) => {
               const key = instanceKey(row);
               const path = instancePath(row);
               return (
-                <tr key={key} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.key === key}
+                <TableRow key={key} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.key === key}
                   className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected aria-expanded:hover:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                   onContextMenu={(event) => {
                     event.preventDefault();
@@ -240,27 +243,27 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
                     const rect = event.currentTarget.getBoundingClientRect();
                     setMenu({ key, x: rect.left + 56, y: rect.bottom });
                   }}>
-                  <td className="px-3 text-xs text-muted">{i + 1}</td>
-                  <td className="px-3">
+                  <TableCell className="px-3 text-xs text-muted">{i + 1}</TableCell>
+                  <TableCell className="px-3">
                     <div className="flex items-center gap-1.5">
                       <span className="size-2 shrink-0 rounded-full" style={{ background: colors.get(row.name) }} aria-hidden />
                       <span className="truncate font-semibold" title={row.name}>{row.name}</span>
                     </div>
-                  </td>
-                  <td className="px-3 text-right">{row.pid || "—"}</td>
-                  <td className="truncate px-3 text-right" title={row.ports?.join(", ")}>{listenPorts(row) || "—"}</td>
-                  <td className="px-3 text-right">{row.start ? row.cpu.toFixed(1) + "%" : "—"}</td>
-                  <td className="px-3 text-right">{row.start ? formatBytes(row.rss) : "—"}</td>
-                  <td className="truncate px-3" title={row.startedAt ? formatDurationLong(row.elapsed) : undefined}>
+                  </TableCell>
+                  <TableCell className="px-3 text-right">{row.pid || "—"}</TableCell>
+                  <TableCell className="truncate px-3 text-right" title={row.ports?.join(", ")}>{listenPorts(row) || "—"}</TableCell>
+                  <TableCell className="px-3 text-right">{row.start ? row.cpu.toFixed(1) + "%" : "—"}</TableCell>
+                  <TableCell className="px-3 text-right">{row.start ? formatBytes(row.rss) : "—"}</TableCell>
+                  <TableCell className="truncate px-3" title={row.startedAt ? formatDurationLong(row.elapsed) : undefined}>
                     {row.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "—"}
-                  </td>
-                  <td className="truncate px-3" title={path}>{path || "—"}</td>
-                  <td className="px-3"><Status text={instanceStatus(row)} /></td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="truncate px-3" title={path}>{path || "—"}</TableCell>
+                  <TableCell className="px-3"><Status text={instanceStatus(row)} /></TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         {!filtered.length && <p role="status" className="py-8 text-center text-sm text-muted">
           {item.status.startsWith("检测") ? item.status : filter.trim() ? "没有匹配的进程" : "未发现运行实例"}
         </p>}
@@ -433,7 +436,7 @@ function HostComponents({ host }: { host: string }) {
               </Button>
             ))}
           </div>
-          <input className="motion-field h-8 min-w-[160px] flex-1 rounded-control px-3 text-sm"
+          <Input className="h-8 min-w-[160px] flex-1 rounded-control px-3 text-sm"
             placeholder="搜索组件" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>
       }
@@ -457,8 +460,8 @@ function HostComponents({ host }: { host: string }) {
             }}
             className="aspect-[3/1] min-h-[124px] w-full min-w-0"
           >
-            <button type="button"
-              className="flex h-full w-full items-center gap-4 overflow-hidden bg-raised p-4 text-left transition-colors hover:bg-item-hover aria-pressed:bg-accent-soft"
+            <Button variant="row"
+              className="h-full gap-4 overflow-hidden bg-raised p-4 transition-colors hover:bg-item-hover aria-pressed:bg-accent-soft"
               aria-pressed={isOpen && selected === item.id}
               onClick={() => { setSelected(item.id); setOpen(true); }}>
               <AppStoreIcon id={item.id} size={64} />
@@ -476,17 +479,17 @@ function HostComponents({ host }: { host: string }) {
                   {!item.methods.length && <Tag className="bg-surface">{item.isInstalled ? "已安装" : item.hasActivity ? "未检测到本机安装" : categoryLabel(categories, item.category)}</Tag>}
                 </div>
               </div>
-            </button>
+            </Button>
           </motion.div>
         ))}
         {query.isLoading && <p className="text-sm text-muted">正在检测组件…</p>}
         {data?.supported && !visible.length && <p className="text-sm text-muted">暂无匹配组件</p>}
       </div>
       {presence.mounted && current && data && createPortal(
-        <div className="react-popup fixed inset-0 z-40 flex justify-end">
-          <button type="button" className="motion-overlay absolute inset-0 bg-scrim"
+        <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
+          <SheetOverlay
             data-open={presence.visible} aria-label="关闭详情" onClick={() => setOpen(false)} />
-          <aside className="motion-drawer-panel relative z-10 flex h-full w-1/2 min-w-[360px] max-w-[560px] flex-col border-l border-line bg-surface"
+          <SheetPanel className="h-full w-1/2 min-w-[360px] max-w-[560px] border-l border-line bg-surface"
             data-open={presence.visible} aria-label={current.name + " 组件详情"}>
             <div className="flex shrink-0 items-center gap-3 px-6 py-4">
               <AppStoreIcon id={current.id} size={48} />
@@ -532,8 +535,8 @@ function HostComponents({ host }: { host: string }) {
                 复制 AI 卸载提示词
               </Button>}
             </div>
-          </aside>
-        </div>, document.body)}
+          </SheetPanel>
+        </SheetLayer>, document.body)}
     </Page>
   );
 }

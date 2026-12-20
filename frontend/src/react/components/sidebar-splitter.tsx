@@ -87,7 +87,7 @@ export function SidebarSplitter() {
       aria-valuemax={sidebar.widthMax}
       aria-label="调整侧栏宽度"
       data-tip="拖动调整宽度，双击恢复默认"
-      className={`sidebar-splitter relative z-20 w-0 shrink-0 ${active ? "is-active" : ""} ${isKeyboardNavigation ? "is-keyboard-navigation" : ""}`}
+      className={`sidebar-splitter relative focus-visible:outline-none z-20 w-0 shrink-0 ${active ? "is-active" : ""} ${isKeyboardNavigation ? "is-keyboard-navigation" : ""}`}
       onPointerDown={onPointerDown}
       onDoubleClick={(event) => {
         event.preventDefault();

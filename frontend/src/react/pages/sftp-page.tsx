@@ -1,3 +1,4 @@
+import { Input } from "@/react/components/ui/input";
 import { Events } from "@wailsio/runtime";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type monitor } from "@/api";
@@ -472,8 +473,8 @@ export function SftpPage({ host }: { host: string }) {
   void tick;
 
   return (
-    <div className="uiux-files flex h-full min-h-0 flex-col">
-      <div className="uiux-file-panes content-float gap-card relative grid min-w-0 flex-1 p-[var(--gap-card)]">
+    <div className="uiux-files @container/file-workspace flex h-full bg-surface min-h-0 flex-col">
+      <div className="uiux-file-panes content-float gap-card relative grid min-h-0 min-w-0 flex-1 grid-cols-2 grid-rows-1 @max-[1101px]/file-workspace:grid-cols-1 @max-[1101px]/file-workspace:grid-rows-[repeat(2,minmax(260px,1fr))] @max-[1101px]/file-workspace:overflow-auto p-[var(--gap-card)]">
       <div className="surface-float h-full min-h-0 overflow-hidden">
         <SftpPane
           side="local"
@@ -594,10 +595,10 @@ export function SftpPage({ host }: { host: string }) {
       {createKind ? (
         <Modal title={createKind === "dir" ? "创建目录" : "创建文件"} onClose={() => setCreateKind(null)}>
           <p className="mb-2 text-sm text-muted">{createKind === "dir" ? "目录名称" : "文件名称（创建为空文件）"}</p>
-          <input
+          <Input
             autoFocus
             value={createName}
-            className="motion-field h-8 w-full rounded-control px-2 text-sm text-ink"
+            className="h-8 w-full rounded-control px-2 text-sm text-ink"
             onChange={(event) => setCreateName(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") void submitCreate();

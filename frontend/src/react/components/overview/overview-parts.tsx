@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import type { ReactNode } from "react";
 import type { monitor } from "@/api";
 import { Meter } from "@/react/components/ui/meter";
@@ -43,36 +44,36 @@ export function OverviewTable({
 }) {
   return (
     <div className="overview-table-scroll min-w-0 overflow-auto">
-    <table className="w-full border-collapse text-left text-sm">
-      <thead className="text-xs font-semibold text-muted">
-        <tr className="h-table-head border-b border-line">
+    <Table>
+      <TableHeader className="text-xs font-semibold text-muted">
+        <TableRow className="h-table-head border-b border-line">
           {columns.map((column) => (
-            <th
+            <TableHead
               key={column.key}
               className={`px-3 font-semibold ${column.align === "right" ? "text-right" : ""}`}
             >
               {column.label}
-            </th>
+            </TableHead>
           ))}
-        </tr>
-      </thead>
-      <tbody>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {rows.map((row) => (
-          <tr key={row.id} className="h-table-row border-b border-line">
+          <TableRow key={row.id} className="h-table-row border-b border-line">
             {row.cells.map((cell, index) => (
-              <td
+              <TableCell
                 key={columns[index]?.key || index}
                 className={`max-w-[320px] truncate px-3 ${
                   columns[index]?.align === "right" ? "text-right font-mono tabular-nums" : ""
                 }`}
               >
                 {cell}
-              </td>
+              </TableCell>
             ))}
-          </tr>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
     </div>
   );
 }

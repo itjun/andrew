@@ -24,16 +24,21 @@ function overview(overrides = {}) {
 }
 
 const ordered = buildBoardAppSubItems(
-  ["sapi-agent", "oss", "im"],
-  [instance("sapi-agent", 1), instance("oss", 2), instance("oss", 3), instance("im", 4)],
+  ["sapi-agent", "oss", "std", "im"],
+  [instance("sapi-agent", 1), instance("oss", 2), instance("oss", 3), instance("im", 4), instance("std", 5)],
   true,
 );
 assert.deepEqual(
   ordered?.map((item) => item.name),
-  ["im", "oss", "sapi-agent"],
-  "订阅服务应该使用看板统一顺序",
+  ["im", "std", "sapi-agent", "oss"],
+  "看板按默认服务顺序展示，历史订阅排在末尾",
 );
 assert.equal(ordered?.every((item) => item.status === "healthy"), true);
+assert.deepEqual(
+  buildBoardAppSubItems(["oss", "im", "csp"], [], false)?.map((item) => item.name),
+  ["im", "oss", "csp"],
+  "不在默认清单中的历史服务保持订阅顺序",
+);
 
 const unknown = buildBoardAppSubItems(["oss"], [], false);
 assert.equal(unknown?.[0].status, "unknown", "首轮探活不能把缺失计数当成 0");

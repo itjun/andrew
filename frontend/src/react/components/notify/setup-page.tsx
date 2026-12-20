@@ -8,6 +8,7 @@ import {
 import { NotifyPageHeader } from "@/react/components/notify/page-header";
 import { NotifyPreviewNavigation } from "@/react/components/notify/preview-navigation";
 import { FlashNotices, Page } from "@/react/components/page";
+import { Input } from "@/react/components/ui/input";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { Switch } from "@/react/components/ui/switch";
@@ -42,7 +43,6 @@ import {
   buildNotifyMessage,
   type NotifyTextParts,
 } from "@/utils/notifyMessage";
-import "@/react/styles/settings.css";
 
 const WECOM_WEBHOOK_PREFIX =
   "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=";
@@ -329,41 +329,33 @@ export function SetupPage() {
   return (
     <Page heading={false} flush scrollLabel="发送渠道内容">
       <FlashNotices flash={flash} />
-      <div className="settings-document notify-channel-document">
-        <NotifyPageHeader title="发送渠道" />
+      <div className="@container/settings w-full min-w-0 flex-none p-6">
+        <NotifyPageHeader title="发送渠道" isInset />
         <ChannelSectionBlock id="channels">
-          <div className="notify-channel-rows">
+          <div>
             {CHANNELS.map((channel) => (
-              <div key={channel.key}>
-                <div className="notify-channel-row">
-                  <strong>{channel.label}</strong>
-                  <Switch
-                    checked={settings[channel.key]}
-                    onChange={(checked) => updateSettings({ [channel.key]: checked })}
-                    aria-label={channel.label}
-                  >
-                    {channel.label}
-                  </Switch>
-                </div>
+              <div key={channel.key} className="border-b border-line py-4 first:pt-0 last:border-b-0 last:pb-0">
+                <ChannelSwitch
+                  label={channel.label}
+                  isChecked={settings[channel.key]}
+                  onChange={(checked) => updateSettings({ [channel.key]: checked })}
+                />
               </div>
             ))}
           </div>
         </ChannelSectionBlock>
         <ChannelSectionBlock id="wecom">
-          <div className="notify-callback-provider">
-            <div className="notify-channel-row">
-              <strong>企业微信</strong>
-              <Switch
-                checked={settings.notifyEnabled}
-                onChange={(notifyEnabled) => updateSettings({ notifyEnabled })}
-                aria-label="企业微信"
-              >企业微信</Switch>
-            </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <ChannelSwitch
+              label="企业微信"
+              isChecked={settings.notifyEnabled}
+              onChange={(notifyEnabled) => updateSettings({ notifyEnabled })}
+            />
             <div className="flex min-w-0 flex-wrap gap-2">
               <div className="relative min-w-0 flex-1">
-                <input
+                <Input
                   id="notify-callback-url"
-                  className="motion-field h-8 w-full rounded-control pr-9 pl-3 disabled:opacity-50"
+                  className="h-8 w-full rounded-control pr-9 pl-3 disabled:opacity-50"
                   value={webhookDraft}
                   disabled={!settings.notifyEnabled || isSaving}
                   placeholder="粘贴完整 Webhook 地址，或只填 key"
@@ -378,11 +370,13 @@ export function SetupPage() {
                       void testAndSave();
                   }}
                 />
-                <button
+                <Button
+                  variant="plain"
                   type="button"
                   aria-label="复制完整地址"
                   disabled={!settings.notifyEnabled || !draftExpanded}
-                  className="absolute top-1 right-1 flex size-6 items-center justify-center text-muted disabled:opacity-50"
+                  size="icon-sm"
+                  className="absolute top-1 right-1 text-muted disabled:opacity-50"
                   onClick={() => {
                     void copyText(draftExpanded)
                       .then(() => flash.showToast("已复制完整地址"))
@@ -390,7 +384,7 @@ export function SetupPage() {
                   }}
                 >
                   <Copy size={16} strokeWidth={1.5} aria-hidden />
-                </button>
+                </Button>
               </div>
               <Button
                 variant="primary"
@@ -451,15 +445,35 @@ export function SetupPage() {
   );
 }
 
+function ChannelSwitch({ label, isChecked, onChange }: {
+  label: string;
+  isChecked: boolean;
+  onChange: (isChecked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <strong className="text-[14px] font-semibold">{label}</strong>
+      <Switch
+        aria-label={label}
+        checked={isChecked}
+        onChange={onChange}
+        className="[&>span:last-child]:absolute [&>span:last-child]:size-px [&>span:last-child]:overflow-hidden [&>span:last-child]:[clip-path:inset(50%)]"
+      >
+        {label}
+      </Switch>
+    </div>
+  );
+}
+
 function ChannelSectionBlock({ id, children }: { id: ChannelSection; children: ReactNode }) {
   const section = CHANNEL_SECTIONS.find((item) => item.id === id)!;
   return (
     <section
       id={`notify-channel-${id}`}
       aria-labelledby={`notify-channel-${id}-title`}
-      className="notify-channel-panel"
+      className="min-w-0 py-6 not-first-of-type:border-t not-first-of-type:border-line"
     >
-      <h2 id={`notify-channel-${id}-title`}>{section.label}</h2>
+      <h2 className="mb-4 text-base font-semibold text-ink" id={`notify-channel-${id}-title`}>{section.label}</h2>
       {children}
     </section>
   );

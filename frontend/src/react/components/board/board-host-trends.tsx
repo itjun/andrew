@@ -83,19 +83,19 @@ const TrendPanel = memo(function TrendPanel({ label, host, value, detail, data, 
   const option = useMemo(() => trendOption(data, label, from, to, fontSize, compact), [data, label, from, to, fontSize, compact, theme]);
   const hasData = data.some((p) => p[1] !== null);
   return (
-    <section className="board-trends__panel" aria-label={`${host} ${label}`}>
+    <section className={`board-trends__panel flex min-h-0 min-w-0 flex-col not-first:border-l not-first:border-line ${compact ? "first:pr-[calc(8px*var(--board-scale))] not-first:pl-[calc(8px*var(--board-scale))]" : "first:pr-6 not-first:pl-6 max-[601px]:first:pr-0 max-[601px]:not-first:border-0 max-[601px]:not-first:pl-0"}`} aria-label={`${host} ${label}`}>
       <div className="board-trends__readout">
-        <span className="board-trends__label">{label}</span>
-        {!compact ? <div className="board-trends__values">
+        <span className={`board-trends__label text-muted ${compact ? "text-[length:calc(13px*var(--board-scale))]" : "text-[length:var(--board-text)]"}`}>{label}</span>
+        {!compact ? <div className="board-trends__values flex items-baseline gap-6 flex-wrap mt-1 [&>span]:text-[length:var(--board-small)] [&>span]:text-muted [&_strong]:font-mono [&_strong]:text-[length:var(--board-readout)] [&_strong]:leading-[1.3] [&_strong]:font-semibold">
           <strong className={value !== undefined && usageTone(value) === "danger" ? "is-danger" : undefined}>
             {value !== undefined && Number.isFinite(value) ? `${value.toFixed(1)}%` : "—"}
           </strong>
           <span>{detail}</span>
         </div> : null}
       </div>
-      <div ref={containerRef} className="board-trends__plot" role="img"
+      <div ref={containerRef} className={`board-trends__plot flex-1 ${compact ? "min-h-0" : "mt-2 min-h-[120px] max-[601px]:min-h-[180px]"}`} role="img"
         aria-label={`${host} 最近一小时${label}曲线，${hasData ? "鼠标悬停查看采样时间与数值" : emptyText}`}>
-        {hasData ? <ChartHost option={option} /> : <div className="board-trends__empty">{emptyText}</div>}
+        {hasData ? <ChartHost option={option} /> : <div className={`board-trends__empty flex h-full items-center justify-center text-muted ${compact ? "min-h-0 text-center text-[length:calc(13px*var(--board-scale))]" : "min-h-[120px] text-[length:var(--board-text)]"}`}>{emptyText}</div>}
       </div>
     </section>
   );
@@ -113,22 +113,22 @@ export const BoardHostTrends = memo(function BoardHostTrends({ host, card, histo
   const to = history?.to || 0;
   const emptyText = history?.loading || !history ? "正在读取历史采样…" : history.error ? "历史数据暂不可用" : "最近一小时暂无采样";
   return (
-    <section className={`board-trends${compact ? " board-trends--compact" : ""}`} aria-labelledby={titleId} data-host={host}>
-      {compact ? <h2 id={titleId} className="sr-only">{host} · 近 1 小时趋势</h2> :
-      <header className="board-trends__header">
-        <h2 id={titleId}><span>{host}</span><span className="board-trends__period">近 1 小时趋势</span></h2>
-        <span className="board-trends__freshness">
+    <section className={`board-trends flex min-h-0 flex-1 flex-col ${compact ? "board-trends--compact" : "pt-4"}`} aria-labelledby={titleId} data-host={host}>
+      {compact ? <h2 id={titleId} className="sr-only m-0 flex flex-wrap items-baseline gap-4 text-[24px] leading-[1.3] max-[601px]:text-[20px]">{host} · 近 1 小时趋势</h2> :
+      <header className="board-trends__header flex items-center gap-6 pb-4 border-b border-line shrink-0 max-[601px]:flex-wrap max-[601px]:gap-2">
+        <h2 id={titleId} className="m-0 flex flex-wrap items-baseline gap-4 text-[24px] leading-[1.3] max-[601px]:text-[20px]"><span>{host}</span><span className="board-trends__period text-[length:var(--board-text)]">近 1 小时趋势</span></h2>
+        <span className="board-trends__freshness text-muted text-[length:var(--board-small)] ml-auto whitespace-nowrap max-[601px]:ml-0">
           {history?.loading ? "正在更新…" : history?.updatedAt ? `曲线更新 ${timeLabel(history.updatedAt, true)}` : "等待采样"}
         </span>
       </header>}
       {card.error || history?.error ? (
-        <div className="board-trends__notice" role="status">
+        <div className={`board-trends__notice flex items-center justify-between wrap-anywhere text-warn ${compact ? "gap-2 text-[length:calc(12px*var(--board-scale))] [&>span]:truncate [&_button]:shrink-0" : "gap-4 pt-2 text-[length:var(--board-small)]"}`} role="status">
           <span title={card.error || history?.error}>{compact ? (card.error ? "主机连接异常" : "历史更新失败") : card.error ? `主机连接异常：${card.error}` : `历史数据更新失败：${history?.error}`}
             {points.length ? "；下方保留最近一次成功采样" : ""}</span>
           {history?.error ? <Button size="sm" variant="ghost" onClick={onRetry} disabled={history.loading}>重试</Button> : null}
         </div>
       ) : null}
-      <div className="board-trends__charts">
+      <div className={`board-trends__charts grid min-h-0 flex-1 grid-cols-2 ${compact ? "" : "pt-4 max-[601px]:flex-none max-[601px]:grid-cols-[1fr] max-[601px]:gap-4"}`}>
         <TrendPanel compact={compact} host={host} label="CPU 使用率" value={ov?.cpuPercent}
           detail={ov?.cpuCount ? `${ov.cpuCount} 核` : "等待主机指标"}
           data={series.cpu} from={from} to={to} emptyText={emptyText} />

@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popup } from "@/react/components/ui/popup";
@@ -6,6 +7,11 @@ import { cn } from "@/react/lib/utils";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { HOST_TOOLS, useSession } from "@/react/state/session";
 import { measuredToolIndices } from "@/utils/toolOverflow";
+
+// 可见标签和离屏量尺共用同一套尺寸。字号变更后，溢出菜单立即按实测宽度重新分配。
+const toolTab = "workbench-tab relative flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center px-3 text-[length:var(--app-font-size,14px)] whitespace-nowrap text-muted transition-[color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
+const moreTab = "workbench-more flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[length:var(--app-font-size,14px)] text-muted transition-[color,background-color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
+const inactiveTab = "hover:bg-item-hover hover:text-ink active:bg-item-hover active:text-ink";
 
 export function useIsHostWorkspace(): boolean {
   const session = useSession();
@@ -70,7 +76,7 @@ export function HostToolTabs() {
   }, [hidden.length]);
   useEffect(() => setOpen(false), [session.activeHost, local, selected]);
   return (
-    <div ref={frame} className="workbench-tabs">
+    <div ref={frame} className="workbench-tabs pointer-events-auto relative mr-[calc(var(--window-controls-inset,0px)+16px)] flex h-full min-w-0 flex-1 items-stretch overflow-hidden [--workbench-tab-width:calc(var(--app-font-size,14px)*4+24px)] max-[1051px]:mr-[calc(var(--window-controls-inset,0px)+8px)]">
       <RailSelection horizontal selection={selected} />
       <div
         role="tablist"
@@ -80,15 +86,17 @@ export function HostToolTabs() {
         {visible.map((i) => {
           const tool = tools[i];
           return (
-            <button
+            <Button variant="plain"
               key={tool.id}
               type="button"
               role="tab"
               aria-selected={selected === tool.id}
               tabIndex={selected === tool.id ? 0 : -1}
               className={cn(
-                "workbench-tab",
-                selected === tool.id && "is-active",
+                toolTab,
+                selected === tool.id
+                  ? "is-active rounded-t-control font-semibold text-[color:var(--color-tab-selected-text,var(--color-info))] [.workbench-tabs:not([data-moving])_&]:bg-[var(--color-tab-selected,var(--color-surface))]"
+                  : inactiveTab,
               )}
               onClick={(event) => choose(tool.id, event.currentTarget)}
               onKeyDown={(e) => {
@@ -110,15 +118,15 @@ export function HostToolTabs() {
               }}
             >
               {tool.label}
-            </button>
+            </Button>
           );
         })}
       </div>
       {!!hidden.length && (
-        <button
+        <Button variant="plain"
           ref={anchor}
           type="button"
-          className="workbench-more"
+          className={cn(moreTab, open ? "rounded-t-control bg-item-selected font-semibold text-item-selected-text" : inactiveTab)}
           aria-label={local ? "更多本机工具" : "更多主机工具"}
           aria-expanded={open}
           aria-haspopup="menu"
@@ -135,7 +143,7 @@ export function HostToolTabs() {
         >
           更多
           <ChevronDown size={14} />
-        </button>
+        </Button>
       )}
       <Popup
         open={open && !!hidden.length}
@@ -175,21 +183,20 @@ export function HostToolTabs() {
           }}
         >
           {hidden.map((tool) => (
-            <button
-              type="button"
+            <Button variant="menu"
               role="menuitem"
               key={tool.id}
-              className="flex h-8 w-full items-center rounded-control px-3 text-left text-sm hover:bg-item-hover focus-visible:outline-2 focus-visible:outline-accent-focus"
+              className="rounded-control text-sm focus-visible:outline-2 focus-visible:outline-accent-focus"
               onClick={() => choose(tool.id)}
             >
               {tool.label}
-            </button>
+            </Button>
           ))}
         </div>
       </Popup>
-      <div ref={measureRef} className="workbench-tab-measure" aria-hidden="true">
-        {tools.map(tool => <span data-tool-size className="workbench-tab" key={tool.id}>{tool.label}</span>)}
-        <span data-more-size className="workbench-more">更多<ChevronDown size={14}/></span>
+      <div ref={measureRef} className="workbench-tab-measure pointer-events-none invisible absolute top-0 left-0 flex h-full w-max gap-0 [contain:layout]" aria-hidden="true">
+        {tools.map(tool => <span data-tool-size className={toolTab} key={tool.id}>{tool.label}</span>)}
+        <span data-more-size className={moreTab}>更多<ChevronDown size={14}/></span>
       </div>
     </div>
   );

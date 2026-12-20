@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/react/components/ui/button";
@@ -58,18 +59,18 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
       <span className="ml-2 text-xs text-muted">{groups.length} 个应用 · {rules.length} 个已订阅</span>
     </div>
     <div className="min-h-0 overflow-auto">
-      <table className="w-full min-w-[1020px] table-fixed border-collapse text-left text-sm tabular-nums">
+      <Table className="min-w-[1020px] table-fixed tabular-nums">
         <colgroup>
           <col className="w-10" /><col className="w-[21%]" /><col className="w-20" /><col className="w-24" />
           <col className="w-20" /><col className="w-24" /><col className="w-44" /><col /><col className="w-24" /><col className="w-16" />
         </colgroup>
-        <thead className="sticky top-0 z-[1] bg-surface text-xs text-muted">
-          <tr className="h-table-head border-b border-line">
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs text-muted">
+          <TableRow className="h-table-head border-b border-line">
             {["序", "应用名称", "PID", "端口", "CPU", "内存", "启动时间", "路径", "状态", "订阅"].map((name, i) =>
-              <th key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : i === 9 ? "text-center" : ""}`}>{name}</th>)}
-          </tr>
-        </thead>
-        <tbody>
+              <TableHead key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : i === 9 ? "text-center" : ""}`}>{name}</TableHead>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {visible.map(({ group, id, child, index }) => {
             const count = group.rows.length;
             const isMulti = !child && count > 1;
@@ -81,7 +82,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
             const hasMetrics = items.length && items.every((r) => !!r.start);
             const isShort = !child && group.rule && count < group.rule.minimum;
             const state = isUnknown ? "未知" : !count ? "离线" : isShort ? "实例不足" : "运行中";
-            return <tr key={id} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.id === id}
+            return <TableRow key={id} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.id === id}
               className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -94,32 +95,32 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
                 const rect = e.currentTarget.getBoundingClientRect();
                 setMenu({ id, x: rect.left + 56, y: rect.bottom });
               }}>
-              <td className="px-3 text-xs text-muted">{child ? "" : index}</td>
-              <td className="px-3">
+              <TableCell className="px-3 text-xs text-muted">{child ? "" : index}</TableCell>
+              <TableCell className="px-3">
                 {child ? <span className="pl-7 text-muted">└ PID {child.pid}</span> :
-                  <button type="button" title={group.name} aria-expanded={isMulti ? isExpanded : undefined}
+                  <Button variant="row" title={group.name} aria-expanded={isMulti ? isExpanded : undefined}
                     className="flex w-full items-center gap-1.5 text-left font-semibold hover:text-info"
                     onClick={() => isMulti ? toggle(group.id) : setCharts({ group, id, index })}>
                     {isMulti && (isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
                     <span className="size-2 shrink-0 rounded-full" style={{ background: colors.get(group.name) }} />
                     <span className="truncate">{group.name}</span>
                     {isMulti && <span className="shrink-0 text-xs font-normal text-muted">{count} 实例</span>}
-                  </button>}
-              </td>
-              <td className="px-3 text-right">{row?.pid || "—"}</td>
-              <td className="truncate px-3 text-right" title={ports}>{ports || "—"}</td>
-              <td className="px-3 text-right">{hasMetrics ? items.reduce((n, r) => n + r.cpu, 0).toFixed(1) + "%" : "—"}</td>
-              <td className="px-3 text-right">{hasMetrics ? formatBytes(items.reduce((n, r) => n + r.rss, 0)) : "—"}</td>
-              <td className="truncate px-3">{row?.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "—"}</td>
-              <td className="truncate px-3" title={path}>{path || "—"}</td>
-              <td className="px-3"><Tag tone={state === "运行中" ? "ok" : state === "未知" ? "neutral" : "warn"}>{state}</Tag></td>
-              <td className="text-center">{!child && <Checkbox checked={!!group.rule} disabled={!group.key}
+                  </Button>}
+              </TableCell>
+              <TableCell className="px-3 text-right">{row?.pid || "—"}</TableCell>
+              <TableCell className="truncate px-3 text-right" title={ports}>{ports || "—"}</TableCell>
+              <TableCell className="px-3 text-right">{hasMetrics ? items.reduce((n, r) => n + r.cpu, 0).toFixed(1) + "%" : "—"}</TableCell>
+              <TableCell className="px-3 text-right">{hasMetrics ? formatBytes(items.reduce((n, r) => n + r.rss, 0)) : "—"}</TableCell>
+              <TableCell className="truncate px-3">{row?.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "—"}</TableCell>
+              <TableCell className="truncate px-3" title={path}>{path || "—"}</TableCell>
+              <TableCell className="px-3"><Tag tone={state === "运行中" ? "ok" : state === "未知" ? "neutral" : "warn"}>{state}</Tag></TableCell>
+              <TableCell className="text-center">{!child && <Checkbox checked={!!group.rule} disabled={!group.key}
                 aria-label={"订阅 " + group.name} data-tip={group.key || "缺少稳定的应用标识"}
-                onChange={() => setEditing(group)} />}</td>
-            </tr>;
+                onChange={() => setEditing(group)} />}</TableCell>
+            </TableRow>;
           })}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
       {!lines.length && <p role="status" className="py-8 text-center text-sm text-muted">
         {isUnknown ? "当前无法确认应用状态" : term ? "没有匹配的应用" : scope === "离线" ? "没有离线应用" : scope === "已订阅" ? "暂无订阅" : "未发现运行实例"}
       </p>}
@@ -128,9 +129,9 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
       onOpenProcess={proc ? () => onInspect(proc) : undefined}
       onOpenLogs={proc?.start ? () => onLogs(proc) : undefined}
       onOpen={() => setCharts(target)}
-      extra={<button type="button" role="menuitem" disabled={!target.group.key}
-        className="block h-9 w-full border-t border-line px-3 text-left hover:bg-item-hover disabled:opacity-40"
-        onClick={() => { setMenu(undefined); setEditing(target.group); }}>订阅设置</button>} />}
+      extra={<Button variant="menu" role="menuitem" disabled={!target.group.key}
+        className="block h-9 border-t border-line disabled:opacity-40"
+        onClick={() => { setMenu(undefined); setEditing(target.group); }}>订阅设置</Button>} />}
     {editing && <JavaSubscription group={editing} host={host} onClose={() => setEditing(undefined)} />}
     {charts && <JavaHistory group={charts.group} child={charts.child} host={host} history={history} onClose={() => setCharts(undefined)} />}
   </>;

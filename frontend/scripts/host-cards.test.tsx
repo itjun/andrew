@@ -72,7 +72,7 @@ describe("紧凑主机卡状态", () => {
       const html = renderToStaticMarkup(createElement(HostCardContent, {
         name: "demo", entry: entry({ agentVersion: version }), now, latestAgentVersion: "v0.2.53", onEdit() {},
       }));
-      const agent = html.match(/<span class="host-card-agent"[^>]*>[^<]*<\/span>/)?.[0];
+      const agent = html.match(/<span class="host-card-agent(?: [^"]*)?"[^>]*>[^<]*<\/span>/)?.[0];
       expect(agent).toBeDefined();
       expect(agent).not.toContain('tabindex');
       expect(agent).not.toContain('data-tip');
@@ -145,7 +145,7 @@ describe("紧凑主机卡状态", () => {
       name: "hot", entry: entry({ overview }), now, onEdit() {},
     }));
     for (const label of ["CPU", "内存"]) {
-      const block = html.split('class="host-card-metric"').find(part => part.includes(`>${label}<`));
+      const block = html.split(/class="host-card-metric(?: [^"]*)?"/).find(part => part.includes(`>${label}<`));
       expect(block).toContain('data-tone="danger"');
     }
   });
@@ -155,7 +155,7 @@ describe("紧凑主机卡状态", () => {
     const html = renderToStaticMarkup(createElement(HostCardContent, {
       name: "warm", entry: entry({ overview }), now, onEdit() {},
     }));
-    const block = html.split('class="host-card-metric"').find(part => part.includes(`>CPU<`));
+    const block = html.split(/class="host-card-metric(?: [^"]*)?"/).find(part => part.includes(`>CPU<`));
     expect(block).toContain('data-tone="warn"');
   });
 

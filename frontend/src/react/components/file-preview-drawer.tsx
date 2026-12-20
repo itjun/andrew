@@ -1,3 +1,4 @@
+import { SheetLayer, SheetOverlay, SheetPanel, SheetHeader, SheetTitle } from "@/react/components/ui/sheet";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, type filetext } from "@/api";
@@ -110,22 +111,20 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
 
   // 挂到 body，避免页面动效的堆叠上下文让顶栏浮在蒙层上方。
   return createPortal(
-    <div className="react-popup fixed inset-0 z-40 flex justify-end">
-      <button
-        type="button"
-        className="motion-overlay absolute inset-0 bg-scrim"
+    <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
+      <SheetOverlay
         data-open={visible ? "true" : "false"}
         aria-label="关闭预览"
         onClick={onClose}
       />
-      <aside
-        className="motion-drawer-panel relative z-10 flex h-full w-1/2 min-w-[320px] flex-col border-l border-line bg-surface"
+      <SheetPanel
+        className="h-full w-1/2 min-w-[320px] border-l border-line bg-surface"
         data-open={visible ? "true" : "false"}
       >
-        <div className="flex h-10 shrink-0 items-center gap-2 px-4">
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+        <SheetHeader>
+          <SheetTitle>
             {preview?.name || displayTarget?.name || "预览"}
-          </h2>
+          </SheetTitle>
           <CurrentTextRefresh
             onRefresh={() => setRefreshVersion((version) => version + 1)}
             refreshing={loading}
@@ -134,7 +133,7 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
           <Button size="sm" onClick={onClose}>
             关闭
           </Button>
-        </div>
+        </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">
           {needsNormalize ? (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-surface bg-warn-soft px-3 py-2 text-sm text-warn">
@@ -194,8 +193,8 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
             </span>
           </div>
         </div>
-      </aside>
-    </div>,
+      </SheetPanel>
+    </SheetLayer>,
     document.body,
   );
 }

@@ -1,3 +1,4 @@
+import { overviewLayout } from "@/react/components/overview/overview-layout";
 import { Cable, Network, Repeat2 } from "lucide-react";
 import type { monitor } from "@/api";
 import { DetailFact } from "@/react/components/local/overview-details";
@@ -32,7 +33,7 @@ export function HostOverviewNetwork({ network, privateIP, publicIP, isUnavailabl
       <DetailFact label="Docker 网桥"><OverviewIpList values={network?.dockerIPs} /></DetailFact>
       <DetailFact label="网卡">{interfaces.length} 个</DetailFact>
     </dl>
-    {interfaces.map(iface => <dl key={iface.name} className="local-summary-disk-details">
+    {interfaces.map(iface => <dl key={iface.name} className={overviewLayout.diskDetails}>
       <DetailFact label={iface.name}><OverviewIpList values={iface.ipv4} /></DetailFact>
       <DetailFact label="状态">{iface.state || "未知"}</DetailFact>
     </dl>)}

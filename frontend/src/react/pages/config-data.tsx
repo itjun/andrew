@@ -7,13 +7,15 @@ import {
 import { useMemo, useState } from "react";
 import { api, type main } from "@/api";
 import { CodeSurface } from "@/react/components/code-surface";
-import { TextCopy, TextFileList, TextPage, TextReader, TextViewTabs } from "@/react/components/text-reader";
+import { TextCopy, TextFileList, TextPage, TextReader, TextViewTabs, textReaderStyles } from "@/react/components/text-reader";
 import { SshConfigDiff } from "@/react/components/ssh-config-diff";
 import { TH_STICKY_LINE } from "@/react/components/data-table";
 import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { Button } from "@/react/components/ui/button";
-import { Tag } from "@/react/components/ui/tag";
+import { Alert } from "@/react/components/ui/alert";
+import { Badge } from "@/react/components/ui/badge";
 import { applicationPreferences } from "@/react/lib/application-data";
 import { panelConfigNeedsAttention, panelConfigOverviewQuery } from "@/react/lib/panel-config-overview";
 import { cn } from "@/react/lib/utils";
@@ -21,7 +23,6 @@ import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
 import { copyText } from "@/utils/clipboard";
 import { formatErr } from "@/utils/format";
-import "@/react/styles/config-data.css";
 
 function time(value: number) {
   return new Date(value).toLocaleString("zh-CN", {
@@ -267,13 +268,13 @@ export function ConfigDataPage() {
 
   function restorePreview(item: main.ApplicationBackup) {
     return (
-      <div className="config-data-restore" aria-label="恢复预览">
-        <div className="config-data-restore-copy">
-          <div className="config-data-restore-title">
-            <h3>恢复预览</h3>
-            <Tag tone="warn">将覆盖当前数据</Tag>
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-5 bg-accent-tint px-5 py-4 @max-[761px]/config-data:grid-cols-1 @max-[761px]/config-data:items-start @max-[521px]/config-data:p-3.5" aria-label="恢复预览">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-semibold">恢复预览</h3>
+            <Badge variant="warn">将覆盖当前数据</Badge>
           </div>
-          <div className="config-data-restore-facts">
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-ink [&_strong]:font-semibold">
             <span><strong>{item.hosts}</strong> 台主机</span>
             <span><strong>{item.groups}</strong> 个分组</span>
             <span><strong>{item.dataFiles + item.sshFiles}</strong> 个数据文件</span>
@@ -283,9 +284,9 @@ export function ConfigDataPage() {
           {item.missingSSHFiles > 0 ? (
             <Notice tone="warning" text={`备份时缺失 ${item.missingSSHFiles} 个 SSH 引用文件，恢复后如需使用，请补齐文件。`} />
           ) : null}
-          <p>恢复前会自动保存当前数据，完成后应用重新启动。备份包含密码和密钥，请确认来源可信。</p>
+          <p className="mt-2 text-xs leading-5 text-muted">恢复前会自动保存当前数据，完成后应用重新启动。备份包含密码和密钥，请确认来源可信。</p>
         </div>
-        <div className="config-data-restore-actions">
+        <div className="flex flex-wrap justify-end gap-2 @max-[761px]/config-data:justify-start">
           <Button disabled={busy} onClick={() => setPreview(null)}>取消</Button>
           <Button variant="primary" disabled={busy} onClick={() => void restore()}>
             {busy ? "恢复中" : "确认恢复"}
@@ -313,7 +314,7 @@ export function ConfigDataPage() {
         {overview.error ? <Notice text={isJson ? formatErr(overview.error)
           : `无法读取 SSH 配置。请检查错误中提到的本机路径和文件权限，修正后刷新。${formatErr(overview.error)}`} /> : null}
         {isJson ? <>
-          <p className="text-page-note">密码已隐藏。</p>
+          <p className={textReaderStyles.note}>密码已隐藏。</p>
           <TextReader path={overview.data?.panelPath} text={jsonText} isLoading={appConfig.isPending}
             isRefreshing={appConfig.isFetching}
             error={appConfig.error ? `读取失败：${formatErr(appConfig.error)}` : undefined}
@@ -328,14 +329,14 @@ export function ConfigDataPage() {
               {(fileDiffs.length || overview.data?.configStale) ?
                 <Button size="sm" disabled={busy} onClick={() => void resolveSSH("app")}>按应用记录恢复</Button> : null}
             </>} /> : null}
-          {conflicts.length || lastError ? <details className="config-ssh-conflicts" open={!canUseLocal || undefined}>
-            <summary>{conflicts.length ? `${conflicts.length} 项需要检查` : "上次同步失败的原因"}</summary>
-            <ul>
+          {conflicts.length || lastError ? <details className="max-h-40 shrink-0 overflow-auto text-[13px] text-warn" open={!canUseLocal || undefined}>
+            <summary className="cursor-pointer">{conflicts.length ? `${conflicts.length} 项需要检查` : "上次同步失败的原因"}</summary>
+            <ul className="my-2 pl-6 text-ink">
               {conflicts.map((conflict) => <li key={conflict.id}>{conflict.summary}</li>)}
               {lastError ? <li>{lastError}</li> : null}
             </ul>
           </details> : null}
-          <div className="text-reader-layout">
+          <div className={textReaderStyles.layout}>
             <TextFileList location={overview.data?.sshConfigPath} path={currentFile?.path || ""}
               onSelect={(path) => { setSelectedSSH(path); setSSHView("diff"); }} isLoading={files.isPending}
               files={sshFiles.map((file) => {
@@ -343,17 +344,17 @@ export function ConfigDataPage() {
                 return { path: file.path, name: file.path, diffKind: diff?.kind,
                   detail: diff ? (diff.kind === "added" ? "本机新增" : diff.kind === "removed" ? "本机缺失" : "有差异") : file.generated ? "生成" : "本机" };
               })} />
-            <div className="config-ssh-reader">
-              {currentDiff ? <div className="config-ssh-view-controls">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {currentDiff ? <div className="flex shrink-0 py-0.5">
                 <TextViewTabs label="SSH 配置视图" value={sshView} onChange={setSSHView}
                   items={[{ key: "diff", label: "差异" }, { key: "file", label: "本机文件" }]} />
               </div> : null}
-              {currentDiff && sshView === "diff" ? <section className="text-reader" aria-label="配置对比">
-                <div className="text-reader-location">
-                  <span className="config-ssh-diff-path" title={currentFile?.absolutePath || currentDiff.path}>{currentDiff.path}</span>
+              {currentDiff && sshView === "diff" ? <section className={textReaderStyles.reader} aria-label="配置对比">
+                <div className={textReaderStyles.location}>
+                  <span className="truncate font-mono" title={currentFile?.absolutePath || currentDiff.path}>{currentDiff.path}</span>
                   <TextCopy text={currentFile?.absolutePath || currentDiff.path} label="复制路径" />
                 </div>
-                {files.error ? <p className="text-reader-error" role="alert">读取失败：{formatErr(files.error)}</p> : null}
+                {files.error ? <p className={textReaderStyles.error} role="alert">读取失败：{formatErr(files.error)}</p> : null}
                 <SshConfigDiff before={currentDiff.panelContent || ""} after={currentDiff.externalContent || ""} />
               </section> : <TextReader path={currentFile?.absolutePath || currentFile?.displayPath} text={currentFile?.content || ""}
               isLoading={files.isPending} isRefreshing={files.isFetching} size={currentFile?.size}
@@ -379,13 +380,13 @@ export function ConfigDataPage() {
       <FlashNotices flash={flash} />
 
       {section === "backups" ? (
-        <div className="config-data-page">
-          <header className="config-data-header">
-            <div className="config-data-title">
-              <h1>备份与恢复</h1>
-              <p>保存主机、分组、应用设置、通知历史和可用的 SSH 凭据，可跨设备恢复。</p>
+        <div className="@container/config-data min-h-full w-full min-w-0 p-6 text-sm">
+          <header className="config-data-header flex shrink-0 items-start justify-between gap-6 border-b border-line pb-4 @max-[761px]/config-data:flex-col @max-[761px]/config-data:gap-3">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-semibold @max-[521px]/config-data:text-xl">备份与恢复</h1>
+              <p className="mt-1.5 max-w-[720px] text-muted">保存主机、分组、应用设置、通知历史和可用的 SSH 凭据，可跨设备恢复。</p>
             </div>
-            <div className="config-data-actions">
+            <div className="flex shrink-0 flex-wrap gap-2 @max-[521px]/config-data:w-full @max-[521px]/config-data:*:flex-1">
               <Button variant="primary" disabled={busy} onClick={() => void backup()}>
                 备份应用数据
               </Button>
@@ -395,43 +396,43 @@ export function ConfigDataPage() {
             </div>
           </header>
 
-          <div className="config-data-safety">
-            <ShieldCheck size={20} strokeWidth={1.5} aria-hidden />
-            <div>
-              <strong>恢复前会自动备份当前数据</strong>
-              <span>恢复完成后应用会重新启动，避免旧进程覆盖已恢复的文件。</span>
+          <Alert role="note" className="config-data-safety mt-4 gap-3 rounded-control bg-accent-tint py-3 leading-5 text-accent">
+            <ShieldCheck className="mt-0.5 shrink-0" size={20} strokeWidth={1.5} aria-hidden />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <strong className="font-semibold text-ink">恢复前会自动备份当前数据</strong>
+              <span className="text-muted">恢复完成后应用会重新启动，避免旧进程覆盖已恢复的文件。</span>
             </div>
-          </div>
+          </Alert>
 
           {restoreError.data ? <Notice text={restoreError.data} /> : null}
 
           {preview && !previewIsLocal ? (
-            <section className="config-data-external" aria-label="外部备份">
-              <div className="config-data-external-head">
+            <section className="mt-4 border-y border-line" aria-label="外部备份">
+              <div className="flex items-start justify-between gap-4 border-b border-line p-4">
                 <div>
-                  <h2>已选择外部备份</h2>
-                  <p title={preview.path}>{preview.path}</p>
+                  <h2 className="text-base font-semibold">已选择外部备份</h2>
+                  <p className="mt-1 min-w-0 font-mono text-xs leading-5 wrap-anywhere text-muted" title={preview.path}>{preview.path}</p>
                 </div>
-                <Tag tone="info">{time(preview.createdAt)}</Tag>
+                <Badge variant="info">{time(preview.createdAt)}</Badge>
               </div>
               {restorePreview(preview)}
             </section>
           ) : null}
 
-          <section className="config-data-section" aria-labelledby="application-backups-title">
-            <div className="config-data-section-head">
-              <div>
-                <h2 id="application-backups-title">本地备份</h2>
-                <p>下列文件是本机保留的副本，可直接预览并恢复。点击「备份应用数据」时，还会另存一份到你选择的位置。</p>
+          <section className="mt-6" aria-labelledby="application-backups-title">
+            <div className="flex items-start justify-between gap-4 pb-3">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-semibold" id="application-backups-title">本地备份</h2>
+                <p className="mt-1 text-muted">下列文件是本机保留的副本，可直接预览并恢复。点击「备份应用数据」时，还会另存一份到你选择的位置。</p>
                 {backupDir ? (
-                  <div className="config-data-backup-location">
-                    <Folder size={15} strokeWidth={1.5} aria-hidden />
-                    <span className="config-data-backup-location-label">存储位置</span>
-                    <span className="config-data-backup-location-path" title={backupDir}>{backupDir}</span>
+                  <div className="mt-2 flex min-w-0 items-center gap-2">
+                    <Folder className="shrink-0 text-muted" size={15} strokeWidth={1.5} aria-hidden />
+                    <span className="shrink-0 text-xs leading-5 text-muted">存储位置</span>
+                    <span className="min-w-0 truncate font-mono text-xs leading-5 text-ink select-text" title={backupDir}>{backupDir}</span>
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="config-data-backup-location-action"
+                      className="config-data-backup-location-action shrink-0 text-accent"
                       onClick={() => void openBackupDir()}
                     >
                       打开
@@ -439,7 +440,7 @@ export function ConfigDataPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="config-data-backup-location-action"
+                      className="config-data-backup-location-action shrink-0 text-accent"
                       onClick={() => void copy(backupDir, "已复制备份目录")}
                     >
                       复制
@@ -447,62 +448,60 @@ export function ConfigDataPage() {
                   </div>
                 ) : null}
               </div>
-              <Tag tone="neutral">{backups.data?.length || 0} 份</Tag>
+              <Badge variant="neutral">{backups.data?.length || 0} 份</Badge>
             </div>
 
             {backups.error ? <Notice text={formatErr(backups.error)} /> : null}
-            <div className="config-data-backup-table-wrap">
-              <table className="config-data-backup-table w-full min-w-[720px] table-fixed border-collapse text-left text-sm">
-                <thead className="sticky top-0 z-20 bg-surface text-xs font-semibold text-muted">
-                  <tr className="h-table-head">
-                    <th className={cn("relative px-3 text-left font-semibold", TH_STICKY_LINE)}>备份时间</th>
-                    <th className={cn("relative px-3 text-center font-semibold", TH_STICKY_LINE)}>主机</th>
-                    <th className={cn("relative px-3 text-center font-semibold", TH_STICKY_LINE)}>分组</th>
-                    <th className={cn("relative px-3 text-center font-semibold", TH_STICKY_LINE)}>数据文件</th>
-                    <th className={cn("relative px-3 text-center font-semibold", TH_STICKY_LINE)}>大小</th>
-                    <th className={cn("relative px-3 text-center font-semibold", TH_STICKY_LINE)}>来源</th>
-                    <th className={cn("relative px-3 text-right font-semibold", TH_STICKY_LINE)}>操作</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <div className="mt-2 min-w-0 overflow-x-auto">
+              <Table className="min-w-[720px] table-fixed">
+                <TableHeader className="sticky top-0 z-20 bg-surface text-xs font-semibold text-muted">
+                  <TableRow className="h-table-head">
+                    <TableHead className={cn("relative w-1/5 px-3 text-left font-semibold whitespace-nowrap", TH_STICKY_LINE)}>备份时间</TableHead>
+                    {["主机", "分组", "数据文件", "大小", "来源"].map((label) => (
+                      <TableHead key={label} className={cn("relative w-[12.8%] px-3 text-center font-semibold whitespace-nowrap", TH_STICKY_LINE)}>{label}</TableHead>
+                    ))}
+                    <TableHead className={cn("relative w-[16%] px-3 text-right font-semibold whitespace-nowrap", TH_STICKY_LINE)}>操作</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {backups.isPending ? (
-                    <tr className="h-table-row border-b border-line">
-                      <td className="px-3 text-muted" colSpan={7} role="status">正在读取备份…</td>
-                    </tr>
+                    <TableRow className="h-table-row border-b border-line">
+                      <TableCell className="px-3 text-muted" colSpan={7} role="status">正在读取备份…</TableCell>
+                    </TableRow>
                   ) : null}
                   {!backups.isPending && !backups.error && !backups.data?.length ? (
-                    <tr className="border-b border-line">
-                      <td colSpan={7}>
-                        <div className="config-data-empty">
-                          <DatabaseBackup size={24} strokeWidth={1.5} aria-hidden />
-                          <strong>暂无应用数据备份</strong>
+                    <TableRow className="border-b border-line">
+                      <TableCell colSpan={7} className="h-auto p-0">
+                        <div className="flex min-h-44 flex-col items-center justify-center gap-1.5 p-6 text-center text-muted">
+                          <DatabaseBackup className="mb-1 text-muted" size={24} strokeWidth={1.5} aria-hidden />
+                          <strong className="font-semibold text-ink">暂无应用数据备份</strong>
                           <span>点击上方「备份应用数据」创建第一份完整备份。</span>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ) : null}
                   {(backups.data || []).map((item) => {
                     const expanded = preview?.path === item.path;
                     return (
-                      <tr
+                      <TableRow
                         key={item.path}
                         className={cn(
                           "h-table-row border-b border-line hover:bg-item-hover",
                           expanded && "bg-item-selected hover:bg-item-selected",
                         )}
                       >
-                        <td className="px-3 tabular-nums text-ink" title={item.path}>{time(item.createdAt)}</td>
-                        <td className="px-3 text-center tabular-nums">{item.hosts}</td>
-                        <td className="px-3 text-center tabular-nums">{item.groups}</td>
-                        <td className="px-3 text-center tabular-nums">{item.dataFiles + item.sshFiles}</td>
-                        <td className="px-3 text-center tabular-nums">{fileSize(item.size)}</td>
-                        <td className="px-3 text-center">{sourceOS(item.sourceOS)}</td>
-                        <td className="px-3 text-right">
-                          <div className="config-data-backup-actions">
+                        <TableCell className="px-3 tabular-nums text-ink" title={item.path}>{time(item.createdAt)}</TableCell>
+                        <TableCell className="px-3 text-center tabular-nums">{item.hosts}</TableCell>
+                        <TableCell className="px-3 text-center tabular-nums">{item.groups}</TableCell>
+                        <TableCell className="px-3 text-center tabular-nums">{item.dataFiles + item.sshFiles}</TableCell>
+                        <TableCell className="px-3 text-center tabular-nums">{fileSize(item.size)}</TableCell>
+                        <TableCell className="px-3 text-center">{sourceOS(item.sourceOS)}</TableCell>
+                        <TableCell className="px-3 text-right">
+                          <div className="inline-flex justify-end gap-1">
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="config-data-backup-action"
+                              className="config-data-backup-action text-accent focus-visible:-outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-default"
                               disabled={busy}
                               onClick={() => expanded ? setPreview(null) : void showPreview(item.path)}
                             >
@@ -511,19 +510,19 @@ export function ConfigDataPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="config-data-backup-delete"
+                              className="text-danger focus-visible:-outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-default"
                               disabled={busy}
                               onClick={() => void removeBackup(item)}
                             >
                               删除
                             </Button>
                           </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
             {preview && previewIsLocal ? restorePreview(preview) : null}
           </section>

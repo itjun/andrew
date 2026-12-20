@@ -1,3 +1,5 @@
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
 import { Events, type CancellablePromise } from "@wailsio/runtime";
 import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -168,14 +170,14 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
           <DialogTitle>导出 Nginx 日志</DialogTitle>
           <div inert={busy} aria-hidden={busy || undefined}>
             <div className="mt-4 flex flex-col gap-4 text-sm">
-              <label className="flex flex-col gap-2">
+              <Label className="flex flex-col gap-2">
                 <span>{isLocal ? "本机日志目录" : "远程日志目录"}</span>
-                <input className="motion-field h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={logDir} disabled={busy} onChange={(event) => { isLogDirEdited.current = true; setLogDir(event.target.value); setChecked(null); setMessage(null); }} />
-              </label>
-              <label className="flex flex-col gap-2">
+                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={logDir} disabled={busy} onChange={(event) => { isLogDirEdited.current = true; setLogDir(event.target.value); setChecked(null); setMessage(null); }} />
+              </Label>
+              <Label className="flex flex-col gap-2">
                 <span>{isLocal ? "本机压缩临时目录" : "远程压缩临时目录"}</span>
-                <input className="motion-field h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={temporaryDir} disabled={busy} onChange={(event) => { setTemporaryDir(event.target.value); setChecked(null); setMessage(null); }} />
-              </label>
+                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={temporaryDir} disabled={busy} onChange={(event) => { setTemporaryDir(event.target.value); setChecked(null); setMessage(null); }} />
+              </Label>
               {checked ? (
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 tabular-nums">
                   <dt className="text-muted">文件修改日期</dt><dd>{checked.date}（主机时间）</dd>

@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useEffect, useRef, useState } from "react";
 import { api, type agentcli } from "@/api";
 import { Button } from "@/react/components/ui/button";
@@ -80,18 +81,18 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
           <span>最新版本 <strong className="font-semibold text-ink">{targetVersion ? `v${targetVersion}` : "暂不可用"}</strong></span>
           <span>已选 <strong className="font-semibold text-ink tabular-nums">{selectedRows.length}</strong> 台</span>
         </DialogDescription>
-        <div className="agent-fleet-list">
-          <table className="agent-fleet-table" aria-label="Agent 检查结果">
-            <thead><tr>
-              <th scope="col">
+        <div className="agent-fleet-list mt-4 max-h-[min(60vh,560px)] overflow-auto overscroll-contain">
+          <Table className="agent-fleet-table min-w-[680px] table-fixed text-[13px] leading-[1.5] [&_:is(th,td)]:border-b [&_:is(th,td)]:border-line [&_:is(th,td)]:px-3 [&_:is(th,td)]:py-2.5 [&_:is(th,td)]:text-left [&_:is(th,td)]:align-top [&_:is(th,td)]:wrap-anywhere" aria-label="Agent 检查结果">
+            <TableHeader className="sticky top-0 z-1 bg-surface text-[12px] text-muted [&_th]:font-semibold"><TableRow>
+              <TableHead scope="col" className="w-10">
                 <Checkbox aria-label="全选" disabled={!selectableRows.length}
                   checked={selectableRows.length > 0 && selectedRows.length === selectableRows.length}
                   indeterminate={selectedRows.length > 0 && selectedRows.length < selectableRows.length}
                   onChange={isChecked => setSelected(isChecked ? new Set(selectableRows.map(row => row.host)) : new Set())} />
-              </th>
-              <th scope="col">主机</th><th scope="col">状态</th><th scope="col">版本检查</th><th scope="col">未通过的检查</th>
-            </tr></thead>
-            <tbody>{rows.map(row => {
+              </TableHead>
+              <TableHead scope="col" className="w-[24%]">主机</TableHead><TableHead scope="col" className="w-[14%]">状态</TableHead><TableHead scope="col" className="w-[22%]">版本检查</TableHead><TableHead scope="col">未通过的检查</TableHead>
+            </TableRow></TableHeader>
+            <TableBody>{rows.map(row => {
               const repair = row.report ? agentRepairFor(row.report, latestVersion) : "none";
               const label = row.error ? "检查失败" : !row.report ? "检查中…" : repair === "install" ? "未安装"
                 : repair === "upgrade" ? "需要处理"
@@ -101,26 +102,26 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
               const versionCheck = row.report?.items?.find(item => item.key === "version");
               const currentVersion = row.report?.agentVersion?.trim().replace(/^v/, "");
               const isVersionWarning = !!row.error || (!!row.report && !isMissing && (!currentVersion || versionCheck?.ok === false));
-              return <tr key={row.host}>
-                <td>
+              return <TableRow key={row.host}>
+                <TableCell>
                   <Checkbox aria-label={`选择 ${row.host}`} disabled={!isSelectable(row)}
                     checked={isSelectable(row) && selected.has(row.host)} onChange={isChecked => toggle(row.host, isChecked)} />
-                </td>
-                <th scope="row">{row.host}</th>
-                <td className={repair !== "install" && (row.error || repair !== "none" || (row.report && !row.report.ok)) ? "text-warn" : "text-muted"}>{label}</td>
-                <td className={`tabular-nums ${isVersionWarning ? "text-warn" : row.report ? "text-ink" : "text-muted"}`}>
+                </TableCell>
+                <TableHead scope="row" className="font-semibold text-ink">{row.host}</TableHead>
+                <TableCell className={repair !== "install" && (row.error || repair !== "none" || (row.report && !row.report.ok)) ? "text-warn" : "text-muted"}>{label}</TableCell>
+                <TableCell className={`tabular-nums ${isVersionWarning ? "text-warn" : row.report ? "text-ink" : "text-muted"}`}>
                   {row.report ? <span data-tip={versionCheck?.detail}>
                     {currentVersion ? `v${currentVersion}` : row.report.binaryState === "missing" ? "未安装" : "未能读取"}
                   </span> : row.error ? "未能读取" : "检查中…"}
-                </td>
-                <td className="agent-fleet-failures">
+                </TableCell>
+                <TableCell className="agent-fleet-failures space-y-1 whitespace-pre-wrap text-muted">
                   {row.error ? <span>{row.error}</span> : failures.length ? failures.map(item => (
                     <div key={item.key}><span className="text-ink">{item.name}：</span>{item.detail || "检查未通过"}</div>
                   )) : isMissing ? "不纳入监控" : row.report && !row.report.ok ? row.report.summary : "—"}
-                </td>
-              </tr>;
-            })}</tbody>
-          </table>
+                </TableCell>
+              </TableRow>;
+            })}</TableBody>
+          </Table>
         </div>
         {!isChecking && !targetVersion ? <p className="mt-3 text-xs text-muted">无法读取面板内置版本，暂不能判断是否需要升级。</p> : null}
         <DialogFooter>

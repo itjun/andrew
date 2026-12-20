@@ -1,3 +1,4 @@
+import { Input } from "@/react/components/ui/input";
 import { FileWorkspace } from "./file-workspace";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -49,21 +50,21 @@ type HostLog = ReturnType<typeof useHostLog>;
 
 export function HostLogControls({ log }: { log: HostLog }) {
   return (
-    <>
+    <div className="text-page-filters ml-auto flex min-w-0 flex-wrap items-center gap-2 @max-[681px]/text-page:ml-0 in-[.file-workspace-page]:ml-0 in-[.file-workspace-page]:flex-nowrap">
       <Select<number>
         aria-label="行数"
         value={log.lines}
         onChange={log.setLines}
         options={[100, 500, 1000, 2000].map((count) => ({ value: count, label: `${count} 行` }))}
       />
-      <input
-        className="motion-field h-8 min-w-0 rounded-control px-3 text-ink"
+      <Input
+        className="h-8 w-50 min-w-0 max-w-full rounded-control px-3 text-ink in-[.file-workspace-page]:w-40"
         aria-label="搜索过滤"
         value={log.search}
         placeholder="搜索过滤"
         onChange={(event) => log.setSearch(event.target.value)}
       />
-    </>
+    </div>
   );
 }
 

@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { RadioGroup } from "@/react/components/ui/radio-group";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useSession } from "@/react/state/session";
 import { formatErr } from "@/utils/format";
 
@@ -133,9 +133,9 @@ export function HostBackupRestoreDialog({
                 <span className="tabular-nums">{newHosts.length}</span>，同名{" "}
                 <span className="tabular-nums">{conflicts.length}</span>）
                 {data.includesPasswords ? (
-                  <Tag tone="warn" className="ml-2">
+                  <Badge variant="warn" className="ml-2">
                     含明文密码
-                  </Tag>
+                  </Badge>
                 ) : null}
               </SummaryRow>
               <SummaryRow label="分组">

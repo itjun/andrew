@@ -1,6 +1,7 @@
+import { Separator } from "@/react/components/ui/separator";
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
-import { cn } from "@/react/lib/utils";
 import { useSession } from "@/react/state/session";
 
 export type HostContextMenuState = {
@@ -126,7 +127,7 @@ export function HostContextMenu({
             else session.openSpeedtest("pair", { a: "@local", b: active.host });
           }}
         />
-        <div className="my-1 border-t border-line" />
+        <Separator className="my-1" />
         <MenuItem
           label="断开连接"
           danger
@@ -151,22 +152,13 @@ function MenuItem({
   danger?: boolean;
   disabled?: boolean;
 }) {
-  let stateClass = "text-ink hover:bg-item-hover";
-  if (disabled) {
-    stateClass = "cursor-default text-muted";
-  } else if (danger) {
-    stateClass = "text-danger hover:bg-danger-soft";
-  }
-
   return (
-    <button
-      type="button"
+    <Button variant={danger ? "menu-danger" : "menu"}
       role="menuitem"
       disabled={disabled}
-      className={cn("flex h-8 w-full items-center px-3 text-left", stateClass)}
       onClick={onClick}
     >
       {label}
-    </button>
+    </Button>
   );
 }

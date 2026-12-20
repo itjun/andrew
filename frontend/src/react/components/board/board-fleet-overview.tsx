@@ -42,9 +42,9 @@ export function BoardFleetOverview({ histories, onInlineTrendsChange, onRetry, .
     "--board-card-height": `${layout.cardHeight}px`,
     "--board-grid-gap": `${layout.gap}px`,
   } as CSSProperties;
-  return <section className="board-fleet" style={styles} aria-label="分组总览" data-layout={layout.mode} data-columns={layout.columns} data-capacity={layout.capacity}>
-    <div className="board-fleet__frame" ref={frameRef}>
-      <div className="board-fleet__viewport">
+  return <section className="board-fleet flex flex-col flex-1 min-h-0 min-w-0" style={styles} aria-label="分组总览" data-layout={layout.mode} data-columns={layout.columns} data-capacity={layout.capacity}>
+    <div className="board-fleet__frame relative flex-1 min-h-0 min-w-0" ref={frameRef}>
+      <div className="board-fleet__viewport absolute inset-0 overflow-auto">
         {size.width > 0 && (layout.mode === "table" ? <HostBoardTable {...props} /> :
           <HostBoardGrid {...props} histories={showTrends ? histories : undefined} onRetry={onRetry} />)}
       </div>

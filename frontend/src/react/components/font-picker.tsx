@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "@/api";
+import { Button } from "@/react/components/ui/button";
+import { Input } from "@/react/components/ui/input";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import {
   customFontName,
@@ -139,10 +141,11 @@ export function FontListPanel({
   return (
     <div className="mb-3 flex flex-col gap-2 rounded-panel bg-raised p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <input
+        <Input
           type="text"
           autoFocus
-          className="motion-field motion-field-on-raised h-8 min-w-0 flex-1 rounded-control px-2 text-sm"
+          variant="raised"
+          className="h-8 min-w-0 flex-1 rounded-control px-2 text-sm"
           placeholder="搜索本机字体"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -177,13 +180,14 @@ export function FontListPanel({
             stateClass = "bg-item-hover text-ink";
           }
           return (
-            <button
+            <Button
+              variant="row"
               key={font.family}
               ref={(element) => {
                 itemRefs.current[index] = element;
               }}
               type="button"
-              className={`motion-colors flex h-9 w-full items-center gap-2 rounded-control px-2 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${stateClass}`}
+              className={`motion-colors h-9 gap-2 rounded-control px-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${stateClass}`}
               onClick={() => pick(font.family)}
               onMouseEnter={() => setHighlight(index)}
             >
@@ -200,7 +204,7 @@ export function FontListPanel({
               >
                 {sample}
               </span>
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -231,9 +235,10 @@ function ManualFontInput({
   }
 
   return (
-    <input
+    <Input
       type="text"
-      className="motion-field motion-field-on-raised h-8 w-64 rounded-control px-2 text-sm"
+      variant="raised"
+      className="h-8 w-64 rounded-control px-2 text-sm"
       placeholder={placeholder}
       value={draft}
       onChange={(event) => {

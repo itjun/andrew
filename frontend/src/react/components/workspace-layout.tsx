@@ -20,8 +20,8 @@ export function WorkspaceLayout({ children, isEditing = false }: { children: Rea
 
   return <div className="react-root relative flex h-full min-h-0" data-os={appOs} data-module={module} data-edit={isEditing ? "open" : undefined}>
     <ModuleRail />
-    <div className="shell-columns relative min-h-0 min-w-0 flex-1" style={{ gridTemplateColumns: `${sidebar.width}px minmax(0, 1fr)` }}>
-      <div className="workspace-sidebar">
+    <div className="shell-columns relative grid grid-rows-1 min-h-0 min-w-0 flex-1" style={{ gridTemplateColumns: `${sidebar.width}px minmax(0, 1fr)` }}>
+      <div className="workspace-sidebar flex min-h-0 min-w-0 shrink-0 border-r border-line bg-sidebar">
         <WorkspaceRail />
         <SidebarSplitter />
       </div>
@@ -30,12 +30,12 @@ export function WorkspaceLayout({ children, isEditing = false }: { children: Rea
         data-workspace-toolbar={isRemoteHostWorkspace ? "true" : undefined}
       >
         {isRemoteHostWorkspace ? (
-          <header className="shell-app-toolbar shell-toolbar glass-chrome drag-region flex min-w-0 items-center">
+          <header className="shell-app-toolbar shell-toolbar box-border h-10 min-h-10 max-h-10 shrink-0 py-0 glass-chrome drag-region flex min-w-0 items-center">
             <HostToolTabs />
           </header>
         ) : null}
         {appOs === "mac" ? null : (
-          <div className="shell-window-controls shell-toolbar absolute top-0 right-0 z-30 flex items-center pr-1">
+          <div className="shell-window-controls bg-surface in-data-workspace-toolbar:bg-transparent shell-toolbar box-border h-10 min-h-10 max-h-10 shrink-0 py-0 absolute top-0 right-0 z-30 flex items-center pr-1">
             <WindowControls />
           </div>
         )}

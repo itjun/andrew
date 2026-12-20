@@ -1,3 +1,5 @@
+import { Button } from "@/react/components/ui/button";
+import { Input } from "@/react/components/ui/input";
 import { Search, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
@@ -7,7 +9,8 @@ import { detectAppOs } from "@/react/lib/platform";
 import { filterHostChoices, hostShortcut, stepHostChoice } from "@/react/lib/host-shortcuts";
 import { captureHostPreview, type HostPreview } from "@/react/lib/host-preview";
 import { HOST_TOOLS, useSession } from "@/react/state/session";
-import "@/react/styles/host-navigator.css";
+
+const previewFrame = "host-switch-preview relative aspect-[16/10] overflow-hidden rounded-control border border-line bg-surface";
 
 type Picker = { mode: "open" | "switch"; selected: string } | null;
 
@@ -20,8 +23,8 @@ function Preview({ preview }: { preview: HostPreview }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  return <div ref={frame} className="host-switch-preview" aria-hidden="true">
-    <iframe title="主机页面缩略图" sandbox="" tabIndex={-1} srcDoc={preview.html}
+  return <div ref={frame} className={previewFrame} aria-hidden="true">
+    <iframe className="pointer-events-none absolute top-0 left-0 origin-top-left border-0" title="主机页面缩略图" sandbox="" tabIndex={-1} srcDoc={preview.html}
       style={{ width: preview.width, height: preview.height, transform: `scale(${width / preview.width})` }} />
   </div>;
 }
@@ -165,17 +168,17 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
   }, [picker?.selected, query]);
 
   return <Dialog open={!!picker} onOpenChange={(isOpen) => { if (!isOpen) close(); }}>
-    <DialogContent className={cn("host-navigator", picker?.mode === "switch" ? "host-navigator-switch" : "host-navigator-open")}
+    <DialogContent className={cn("host-navigator flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "host-navigator-switch w-[min(780px,calc(100vw-32px))]" : "host-navigator-open max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
       aria-describedby={undefined}
       onOpenAutoFocus={(event) => { event.preventDefault(); if (pickerRef.current?.mode === "open") input.current?.focus(); else list.current?.focus(); }}
       onCloseAutoFocus={(event) => { event.preventDefault(); if (previousFocus.current?.isConnected) previousFocus.current.focus(); }}>
       <div className="mb-5 flex shrink-0 items-center justify-between gap-4">
         <DialogTitle>{picker?.mode === "switch" ? "切换主机" : "打开远程主机"}</DialogTitle>
-        <button type="button" aria-label="关闭" className="grid h-7 w-7 place-items-center rounded-control text-muted hover:bg-item-hover hover:text-ink" onClick={close}><X size={16} /></button>
+        <Button variant="icon" aria-label="关闭" onClick={close}><X size={16} /></Button>
       </div>
       {picker?.mode === "open" ? <div className="host-open-search mb-4 flex shrink-0 items-center gap-2 rounded-control border border-line-strong px-3 focus-within:border-accent">
         <Search size={17} className="shrink-0 text-muted" />
-        <input ref={input} role="combobox" aria-label="搜索主机名称或分组" placeholder="搜索主机名称或分组"
+        <Input variant="unstyled" ref={input} role="combobox" aria-label="搜索主机名称或分组" placeholder="搜索主机名称或分组"
           aria-autocomplete="list" aria-expanded aria-controls={listId} aria-activedescendant={selected ? `${listId}-${items.indexOf(selected)}` : undefined}
           value={query} onChange={(event) => {
             setQuery(event.target.value);
@@ -185,26 +188,32 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
       </div> : null}
       <div ref={list} id={listId} role="listbox" aria-label={picker?.mode === "switch" ? "已打开的主机" : "远程主机"}
         aria-activedescendant={selected ? `${listId}-${items.indexOf(selected)}` : undefined}
-        tabIndex={picker?.mode === "switch" ? 0 : -1} className={cn("host-navigator-items outline-none", picker?.mode === "switch" && "host-switch-grid")}>
+        tabIndex={picker?.mode === "switch" ? 0 : -1} className={cn("host-navigator-items min-h-0 overflow-y-auto overscroll-contain outline-none", picker?.mode === "switch" && "host-switch-grid grid grid-cols-3 gap-3 max-[641px]:grid-cols-2 max-[401px]:grid-cols-1")}>
         {items.map((host, index) => {
           const isSelected = selected?.name === host.name;
           const tool = HOST_TOOLS.find((item) => item.id === host.tool)?.label;
           const preview = previews.current.get(host.name);
           return <div key={host.name} id={`${listId}-${index}`} role="option" aria-label={`${host.name} ${host.group} ${tool}`} aria-selected={isSelected}
-            className={cn("host-navigator-option", picker?.mode === "switch" ? "host-switch-card" : "host-open-row", isSelected && "is-selected")}
+            className={cn(
+              "host-navigator-option cursor-pointer rounded-control",
+              picker?.mode === "switch"
+                ? "host-switch-card min-w-0 border border-line p-2 aria-selected:border-transparent"
+                : "host-open-row flex min-h-12 items-center gap-4 px-3 py-2 not-first:border-t not-first:border-line max-[641px]:gap-2.5",
+              isSelected ? "is-selected bg-item-selected text-item-selected-text" : "hover:bg-item-hover",
+            )}
             onClick={() => choose(host.name)} onPointerMove={(event) => {
               if (event.movementX || event.movementY) hoveredHost.current = host.name;
             }} onPointerLeave={() => {
               if (hoveredHost.current === host.name) hoveredHost.current = "";
             }}>
             {picker?.mode === "switch" ? <>
-              {preview && preview.tool === host.tool ? <Preview preview={preview} /> : <div className="host-switch-preview flex flex-col items-center justify-center gap-2 text-muted"><DistroBadge boxSize={40} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} /><span className="text-sm">{tool}</span></div>}
+              {preview && preview.tool === host.tool ? <Preview preview={preview} /> : <div className={cn(previewFrame, "flex flex-col items-center justify-center gap-2 text-muted")}><DistroBadge boxSize={40} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} /><span className="text-sm">{tool}</span></div>}
               <div className="mt-2 flex min-w-0 items-center justify-between gap-2 px-1"><span className="truncate font-semibold">{host.name}</span><span className="shrink-0 text-xs text-muted">{tool}</span></div>
               <div className="mt-1 truncate px-1 text-xs text-muted">{host.group}</div>
             </> : <>
               <DistroBadge boxSize={22} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} />
-              <span className="host-open-name min-w-0 truncate font-medium">{host.name}</span>
-              <span className="host-open-group truncate text-muted">{host.group}</span>
+              <span className="host-open-name min-w-0 flex-[0_1_140px] truncate font-medium">{host.name}</span>
+              <span className="host-open-group min-w-0 flex-1 truncate max-[401px]:hidden text-muted">{host.group}</span>
               <span className="w-12 shrink-0 text-right text-muted">{tool}</span>
               <span className="w-14 shrink-0 text-right text-xs text-muted">{host.isOpened ? "已打开" : ""}</span>
             </>}

@@ -54,8 +54,8 @@ test("本机概览的圆环摘要和点击卡片保留磁盘、网络与资源�
     }
     expect(system).not.toContain("SSH");
     expect(html).toContain('aria-label="CPU 详情"');
-    expect(html.match(/class="overview-metric-label"/g)).toHaveLength(4);
-    const captions = Array.from(html.matchAll(/<article class="local-summary-resource">([\s\S]*?)<\/article>/g),
+    expect(html.match(/class="overview-metric-label(?: [^"]*)?"/g)).toHaveLength(4);
+    const captions = Array.from(html.matchAll(/<article class="local-summary-resource(?: [^"]*)?">([\s\S]*?)<\/article>/g),
       ([, article]) => article.slice(article.lastIndexOf("</div>") + 6).replace(/<[^>]+>/g, ""));
     expect(captions).toEqual(["10 核", "10 / 24 GB", "200 / 500 GB", "综合温度"]);
     expect(html).toContain('aria-label="关闭详情"');
@@ -102,7 +102,7 @@ test.each([
     const html = renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(PageRefreshProvider, null, createElement(LocalOverviewPage))));
     expect(html).toContain(`role="img" aria-label="${os}"`);
     expect(html.indexOf('aria-label="系统信息"')).toBeGreaterThan(html.indexOf('aria-label="磁盘详情"'));
-    expect((html.match(/<article class="local-summary-resource">/g) || []).length).toBe(expected === undefined ? 3 : 4);
+    expect((html.match(/<article class="local-summary-resource(?: [^"]*)?">/g) || []).length).toBe(expected === undefined ? 3 : 4);
     if (expected === undefined) {
       expect(html).not.toContain('aria-label="温度详情"');
       expect(html).not.toContain("has-temperature");

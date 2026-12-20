@@ -1,3 +1,5 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Textarea } from "@/react/components/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
 import * as echarts from "echarts";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -459,7 +461,7 @@ function AppsTable({
       </div>
       <div className="overflow-auto">
         <div className="min-w-[1440px]">
-        <table className="w-full table-fixed border-collapse text-left text-sm">
+        <Table className="table-fixed">
           <colgroup>
             {APP_COLUMNS.map((col) => (
               <col
@@ -469,20 +471,20 @@ function AppsTable({
               />
             ))}
           </colgroup>
-          <thead>
-            <tr className="h-table-head border-b border-line text-xs font-semibold text-muted">
+          <TableHeader>
+            <TableRow className="h-table-head border-b border-line text-xs font-semibold text-muted">
               {APP_COLUMNS.map((col, i) => (
-                <th
+                <TableHead
                   key={col.key}
                   colSpan={col.span}
                   className={`${cellPadClass(i)} ${alignClass(col.align)} font-semibold whitespace-nowrap`}
                 >
                   {col.label}
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {visibleRows.map((row, idx) => {
               const latest = latestDeployVerForRow(row, latestByService);
               const latestHit = isLatestDeploy(row.deployVer || "", latest);
@@ -491,7 +493,7 @@ function AppsTable({
               const started = isAppStarted(row);
               const nameColor = nameColors.get(row.service) || "var(--color-ink)";
               return (
-                <tr
+                <TableRow
                   key={`${row.service}-${row.pid}-${row.port}-${idx}`}
                   className={
                     chartsAvailable
@@ -500,10 +502,10 @@ function AppsTable({
                   }
                   onContextMenu={(event) => onRowContextMenu(row, event)}
                 >
-                  <td className="pl-4 pr-2 text-left align-middle font-mono text-xs tabular-nums text-muted">
+                  <TableCell className="pl-4 pr-2 text-left align-middle font-mono text-xs tabular-nums text-muted">
                     {idx + 1}
-                  </td>
-                  <td
+                  </TableCell>
+                  <TableCell
                     className={
                       online
                         ? "px-3 align-middle font-mono text-sm font-semibold text-ink"
@@ -521,10 +523,10 @@ function AppsTable({
                       </span>
                       {row.runtime === "bun" ? <Tag>Bun</Tag> : null}
                     </span>
-                  </td>
+                  </TableCell>
                   {started ? (
                     <>
-                      <td
+                      <TableCell
                         className={
                           latestHit && row.port
                             ? "px-3 text-right align-middle font-mono text-sm font-semibold tabular-nums text-success-text"
@@ -532,8 +534,8 @@ function AppsTable({
                         }
                       >
                         {row.port || ""}
-                      </td>
-                      <td className="px-3 align-middle">
+                      </TableCell>
+                      <TableCell className="px-3 align-middle">
                         {row.deployVer ? (
                           <span className="inline-flex items-center gap-2 whitespace-nowrap">
                             <span
@@ -548,37 +550,37 @@ function AppsTable({
                             {latestHit ? <Tag tone="ok">最新</Tag> : null}
                           </span>
                         ) : null}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         className="truncate px-3 align-middle font-mono text-sm tabular-nums"
                         data-tip={formatStartTimeCell(row.startTime)} data-tip-overflow=""
                       >
                         {formatStartTimeCell(row.startTime)}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         className="truncate px-3 align-middle font-mono text-sm"
                         data-tip={row.screen || ""} data-tip-overflow=""
                       >
                         {row.screen || ""}
-                      </td>
-                      <td
+                      </TableCell>
+                      <TableCell
                         colSpan={2}
                         className="truncate px-3 align-middle font-mono text-sm text-muted"
                         data-tip={row.jarPath || ""} data-tip-overflow=""
                       >
                         {row.jarPath || ""}
-                      </td>
+                      </TableCell>
                     </>
                   ) : (
                     // 未运行：端口 ~ 路径合并成一格，不逐格填破折号
-                    <td colSpan={IDLE_SPAN_COLS} className="px-3 align-middle text-xs text-muted">
+                    <TableCell colSpan={IDLE_SPAN_COLS} className="px-3 align-middle text-xs text-muted">
                       未运行
-                    </td>
+                    </TableCell>
                   )}
-                  <td className="px-3 align-middle">
+                  <TableCell className="px-3 align-middle">
                     {online ? <Tag tone="ok">在线</Tag> : <Tag tone="neutral">离线</Tag>}
-                  </td>
-                  <td
+                  </TableCell>
+                  <TableCell
                     className="px-3 text-center align-middle"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -591,8 +593,8 @@ function AppsTable({
                         onChange={(checked) => onToggleSubscribe(row.service, checked)}
                       />
                     ) : null}
-                  </td>
-                  <td
+                  </TableCell>
+                  <TableCell
                     className="pl-2 pr-4 text-right align-middle"
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -606,12 +608,12 @@ function AppsTable({
                         下架
                       </Button>
                     ) : null}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
         </div>
       </div>
     </section>
@@ -690,42 +692,39 @@ export function AppMenu({
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <button
-        type="button"
+      <Button variant="menu"
         role="menuitem"
         disabled={!onOpenProcess}
-        className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
+        className="block h-9 disabled:opacity-40"
         onClick={() => {
           onClose();
           onOpenProcess?.();
         }}
       >
         进程信息
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button variant="menu"
         role="menuitem"
         disabled={!onOpenLogs}
-        className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
+        className="block h-9 disabled:opacity-40"
         onClick={() => {
           onClose();
           onOpenLogs?.();
         }}
       >
         应用日志
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button variant="menu"
         role="menuitem"
         disabled={!onOpen}
-        className="block h-9 w-full px-3 text-left hover:bg-item-hover disabled:text-muted disabled:opacity-40"
+        className="block h-9 disabled:opacity-40"
         onClick={() => {
           onClose();
           onOpen?.();
         }}
       >
         监控曲线
-      </button>
+      </Button>
       {extra}
     </div>,
     document.body,
@@ -1115,8 +1114,8 @@ export function AppsPage({ host }: { host: string }) {
       <Dialog open={cfgOpen} onOpenChange={(v) => !v && setCfgOpen(false)}>
         <DialogContent className="w-[min(720px,calc(100%-32px))]">
           <DialogTitle>下发 watch.yml</DialogTitle>
-          <textarea
-            className="motion-field mt-3 h-64 w-full rounded-control p-3 font-mono text-xs text-ink"
+          <Textarea
+            className="mt-3 h-64 w-full rounded-control p-3 font-mono text-xs text-ink"
             value={yamlText}
             onChange={(e) => setYamlText(e.target.value)}
           />
@@ -1304,26 +1303,26 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }
             </div>
             {events.length ? (
               <div className="surface-float max-h-[22%] shrink-0 overflow-auto">
-                <table className="w-full border-collapse text-left text-sm">
-                  <thead className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-                    <tr className="h-table-head border-b border-line">
-                      <th className="px-3 font-semibold">序</th>
-                      <th className="px-3 font-semibold">层</th>
-                      <th className="px-3 font-semibold">类型</th>
-                      <th className="px-3 font-semibold">说明</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+                    <TableRow className="h-table-head border-b border-line">
+                      <TableHead className="px-3 font-semibold">序</TableHead>
+                      <TableHead className="px-3 font-semibold">层</TableHead>
+                      <TableHead className="px-3 font-semibold">类型</TableHead>
+                      <TableHead className="px-3 font-semibold">说明</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {events.map((e, i) => (
-                      <tr key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
-                        <td className="px-3 text-center">{i + 1}</td>
-                        <td className="px-3">{e.layer || "—"}</td>
-                        <td className="px-3">{e.kind || "—"}</td>
-                        <td className="px-3">{e.msg || "—"}</td>
-                      </tr>
+                      <TableRow key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
+                        <TableCell className="px-3 text-center">{i + 1}</TableCell>
+                        <TableCell className="px-3">{e.layer || "—"}</TableCell>
+                        <TableCell className="px-3">{e.kind || "—"}</TableCell>
+                        <TableCell className="px-3">{e.msg || "—"}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ) : null}
           </div>

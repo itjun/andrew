@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import { useMemo } from "react";
 import { formatBytesSI } from "@/utils/format";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
@@ -68,11 +69,11 @@ export function SunburstChart({
   const [value, unit] = formatBytesSI((hot || root).size).split(" ");
   return (
     <>
-      <svg width={size} height={size} aria-label="目录空间扇形图">
+      <svg className="absolute inset-0 m-auto" width={size} height={size} aria-label="目录空间扇形图">
         {paths}
       </svg>
-      <button
-        className="ds-center"
+      <Button variant="plain"
+        className="ds-center absolute inset-0 m-auto flex flex-col gap-1.5 rounded-full [&_span]:min-w-0 [&_span]:max-w-[93%] [&_span]:truncate [&_span]:text-[clamp(10px,1.15cqw,14px)] [&_span]:text-muted"
         style={{
           width: size * 0.3,
           height: size * 0.3,
@@ -82,8 +83,8 @@ export function SunburstChart({
         onClick={onUp}
       >
         <span>{hot?.name || root.name}</span>
-        <strong>
-          {value} <small>{unit}</small>
+        <strong className="leading-[1.2] tracking-[-0.04em]">
+          {value} <small className="text-[0.56em] tracking-normal">{unit}</small>
         </strong>
         <span>
           {hot
@@ -92,7 +93,7 @@ export function SunburstChart({
               ? "返回上一级"
               : (root.children?.length || 0) + " 项"}
         </span>
-      </button>
+      </Button>
     </>
   );
 }

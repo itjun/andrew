@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api";
@@ -97,30 +98,30 @@ function HostDiskPage({ host }: { host: string }) {
           <h2 className="mb-3 text-sm font-semibold">分区</h2>
           {isDiskFull(disks.data) ? <Notice text={`有分区使用率达到 ${USAGE_DANGER}%`} tone="warning" /> : null}
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-              <thead className="text-xs text-muted"><tr className="h-table-head border-b border-line">
-                <th className="px-3">挂载点</th><th className="px-3">设备</th><th className="px-3">类型</th>
-                <th className="px-3 text-right">已用 / 总量</th><th className="w-56 px-3">使用率</th><th className="w-32 px-3 text-right">操作</th>
-              </tr></thead>
-              <tbody>{mounts.map((d) => (
-                <tr key={`${d.mount}-${d.filesystem}`} className={`h-table-row border-b border-line ${activeMount === d.mount ? "bg-item-selected" : "hover:bg-item-hover"}`}>
-                  <td className="px-3 py-2">
-                    <button type="button" aria-pressed={activeMount === d.mount} className="max-w-64 truncate text-left font-mono text-accent" title={d.mount} onClick={() => setSelectedMount(d.mount)}>
+            <Table className="min-w-[720px]">
+              <TableHeader className="text-xs text-muted"><TableRow className="h-table-head border-b border-line">
+                <TableHead className="px-3">挂载点</TableHead><TableHead className="px-3">设备</TableHead><TableHead className="px-3">类型</TableHead>
+                <TableHead className="px-3 text-right">已用 / 总量</TableHead><TableHead className="w-56 px-3">使用率</TableHead><TableHead className="w-32 px-3 text-right">操作</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{mounts.map((d) => (
+                <TableRow key={`${d.mount}-${d.filesystem}`} className={`h-table-row border-b border-line ${activeMount === d.mount ? "bg-item-selected" : "hover:bg-item-hover"}`}>
+                  <TableCell className="px-3 py-2">
+                    <Button variant="link" aria-pressed={activeMount === d.mount} className="max-w-64 truncate text-left font-mono text-accent" title={d.mount} onClick={() => setSelectedMount(d.mount)}>
                       {d.mount || "—"}{d.mount === "/" ? <span className="ml-2 font-sans text-ink">根目录</span> : null}
-                    </button>
+                    </Button>
                     <div className="text-xs text-muted">{scanningMount === d.mount ? "扫描中…" : errors[d.mount] ? errors[d.mount] === "扫描已取消" ? "扫描已取消" : "扫描失败" : results[d.mount] ? results[d.mount].incomplete ? "部分结果" : "扫描完成" : "尚未扫描"}</div>
-                  </td>
-                  <td className="px-3 font-mono">{d.filesystem}</td><td className="px-3">{d.fsType || "—"}</td>
-                  <td className="whitespace-nowrap px-3 text-right font-mono">{formatBytes(d.used)} / {formatBytes(d.total)}</td>
-                  <td className="px-3"><Meter value={d.percent ?? Number.NaN} className="w-full" /></td>
-                  <td className="px-3 text-right">{scanningMount === d.mount ? (
+                  </TableCell>
+                  <TableCell className="px-3 font-mono">{d.filesystem}</TableCell><TableCell className="px-3">{d.fsType || "—"}</TableCell>
+                  <TableCell className="whitespace-nowrap px-3 text-right font-mono">{formatBytes(d.used)} / {formatBytes(d.total)}</TableCell>
+                  <TableCell className="px-3"><Meter value={d.percent ?? Number.NaN} className="w-full" /></TableCell>
+                  <TableCell className="px-3 text-right">{scanningMount === d.mount ? (
                     <Button size="sm" onClick={(event) => { if (event.detail > 1 || isCancelRequested.current) return; isCancelRequested.current = true; scanTask.current?.cancel(); }}>取消扫描</Button>
                   ) : (
                     <Button size="sm" variant="primary" disabled={!!scanningMount} onClick={() => void scan(d.mount)}>{results[d.mount] ? "重新扫描" : errors[d.mount] ? "重试扫描" : "扫描大文件"}</Button>
-                  )}</td>
-                </tr>
-              ))}</tbody>
-            </table>
+                  )}</TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
           </div>
           {!mounts.length ? <p className="py-4 text-sm text-muted">{disks.isLoading ? "加载中…" : "暂无分区数据"}</p> : null}
         </section>
@@ -138,18 +139,18 @@ function HostDiskPage({ host }: { host: string }) {
               {scanningMount && !isSelectedScanning ? <p className="mb-4 text-xs text-muted">正在扫描 {scanningMount}，可切回该分区查看或取消。</p> : null}
               {selectedResult && !isSelectedScanning ? files.length ? (
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[580px] table-fixed border-collapse text-left text-sm">
-                    <thead className="text-xs text-muted"><tr className="h-table-head border-b border-line">
-                      <th className="w-12 px-2 text-center font-semibold">序</th><th className="px-3 font-semibold">文件路径</th><th className="w-32 px-3 text-right font-semibold">大小</th>
-                    </tr></thead>
-                    <tbody>{files.map((file, index) => (
-                      <tr key={file.path} className="h-table-row border-b border-line">
-                        <td className="px-2 text-center font-mono text-xs text-muted">{index + 1}</td>
-                        <td className="px-3 font-mono"><span className="inline-block max-w-full select-text truncate align-middle" data-tip={file.path} data-tip-overflow="">{file.path}</span></td>
-                        <td className="px-3 text-right font-mono tabular-nums">{formatBytes(file.size)}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
+                  <Table className="min-w-[580px] table-fixed">
+                    <TableHeader className="text-xs text-muted"><TableRow className="h-table-head border-b border-line">
+                      <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead><TableHead className="px-3 font-semibold">文件路径</TableHead><TableHead className="w-32 px-3 text-right font-semibold">大小</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>{files.map((file, index) => (
+                      <TableRow key={file.path} className="h-table-row border-b border-line">
+                        <TableCell className="px-2 text-center font-mono text-xs text-muted">{index + 1}</TableCell>
+                        <TableCell className="px-3 font-mono"><span className="inline-block max-w-full select-text truncate align-middle" data-tip={file.path} data-tip-overflow="">{file.path}</span></TableCell>
+                        <TableCell className="px-3 text-right font-mono tabular-nums">{formatBytes(file.size)}</TableCell>
+                      </TableRow>
+                    ))}</TableBody>
+                  </Table>
                 </div>
               ) : <p className="py-8 text-sm text-muted">{selectedResult.message || "没有找到文件"}</p> : !isSelectedScanning && !selectedError ? <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-muted"><FileSearch aria-hidden className="size-8" /><p>{activeMount ? "点击分区后的扫描按钮，查看占用空间最大的 10 个文件。" : "暂无可扫描的挂载分区。"}</p></div> : null}
         </section>

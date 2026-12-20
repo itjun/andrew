@@ -1,3 +1,5 @@
+import { TableRow, TableCell, Table, TableHeader, TableHead, TableBody } from "@/react/components/ui/table";
+import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +30,6 @@ import {
 } from "@/utils/format";
 import { LOCAL_LANG_OPTIONS, localLangLabel } from "@/utils/localLang";
 import { appBundlePath, LocalAppIcon } from "./app-icon";
-import "./local.css";
 
 type KillTarget = { pid: number; name?: string; cmd?: string };
 type SortKey =
@@ -500,7 +501,7 @@ export function LocalAppsPage() {
     const isOpen = expanded.has(row.id);
     const selected = selectedId === row.id;
     return (
-      <Fragment key={row.id}><tr
+      <Fragment key={row.id}><TableRow
         className={
           selected
             ? "h-table-row cursor-pointer border-b border-line bg-item-selected text-item-selected-text"
@@ -523,37 +524,36 @@ export function LocalAppsPage() {
           });
         }}
       >
-        <td className="px-2">
+        <TableCell className="px-2">
           <div className="flex min-w-0 items-center gap-2">
-            {depth > 0 ? <span className="local-apps-tree-indent" /> : null}
+            {depth > 0 ? <span className="inline-block w-5" /> : null}
             {hasChildren ? (
-              <button
-                type="button"
+              <Button variant="icon"
                 aria-label={`${isOpen ? "收起" : "展开"}${row.name}`}
                 aria-expanded={isOpen}
-                className="flex size-5 shrink-0 items-center justify-center rounded-control hover:bg-item-hover"
+                className="flex size-5 text-inherit"
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleExpand(row.id);
                 }}
               >
                 {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-              </button>
+              </Button>
             ) : (
               <span className="inline-block w-5" />
             )}
             <LocalAppIcon path={row.iconPath} runtime={row.runtime} isService={row.appKind === "service"} />
             <span className={selected ? "truncate font-semibold" : "truncate"} title={row.name}>{row.name}</span>
           </div>
-        </td>
-        <td className="px-2 text-sm text-muted">
+        </TableCell>
+        <TableCell className="px-2 text-sm text-muted">
           {row.typeLabel}
-        </td>
-        <td className="px-2 text-right font-mono text-sm tabular-nums">{row.pidLabel}</td>
-        <td className="whitespace-nowrap px-2 font-mono text-sm" title={row.ports.join("、")}>
+        </TableCell>
+        <TableCell className="px-2 text-right font-mono text-sm tabular-nums">{row.pidLabel}</TableCell>
+        <TableCell className="whitespace-nowrap px-2 font-mono text-sm" title={row.ports.join("、")}>
           {row.ports.length ? `${row.ports.slice(0, 2).join(", ")}${row.ports.length > 2 ? ` +${row.ports.length - 2}` : ""}` : "—"}
-        </td>
-        <td
+        </TableCell>
+        <TableCell
           className={
             row.cpu > 80
               ? "px-2 text-right font-mono text-sm tabular-nums text-danger"
@@ -563,26 +563,26 @@ export function LocalAppsPage() {
           }
         >
           {Number(row.cpu || 0).toFixed(1)}
-        </td>
-        <td className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
+        </TableCell>
+        <TableCell className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
           {formatBytes(row.rss || 0)}
-        </td>
-        <td className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
+        </TableCell>
+        <TableCell className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
           {formatIoPair(row, "disk")}
-        </td>
-        <td className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
+        </TableCell>
+        <TableCell className="whitespace-nowrap px-2 text-right font-mono text-sm tabular-nums">
           {formatIoPair(row, "net")}
-        </td>
-        <td className="px-2 text-sm">
+        </TableCell>
+        <TableCell className="px-2 text-sm">
           {row.elapsed != null && row.elapsed > 0
             ? formatDurationLong(row.elapsed)
             : "—"}
-        </td>
-      </tr>
-      {isApp && isOpen ? <tr className="border-b border-line bg-raised"><td colSpan={9} className="px-10 py-2 text-xs text-muted">
+        </TableCell>
+      </TableRow>
+      {isApp && isOpen ? <TableRow className="border-b border-line bg-raised"><TableCell colSpan={9} className="px-10 py-2 text-xs text-muted">
         <span className="mr-4">置信度：{row.confidence === "high" ? "高" : row.confidence === "medium" ? "中" : "未知"}</span>
         识别依据：{row.evidence?.join("；") || "未提供"}
-      </td></tr> : null}
+      </TableCell></TableRow> : null}
       </Fragment>
     );
   }
@@ -626,8 +626,8 @@ export function LocalAppsPage() {
               options={languageOptions}
             />
           ) : null}
-          <input
-            className="motion-field ml-auto h-8 w-72 rounded-control px-3 text-sm text-ink"
+          <Input
+            className="ml-auto h-8 w-72 rounded-control px-3 text-sm text-ink"
             value={keyword}
             placeholder="搜索名称 / 命令 / 路径 / 端口"
             onChange={(event) => setKeyword(event.target.value)}
@@ -637,9 +637,9 @@ export function LocalAppsPage() {
         {/* 表格直接铺在内容平面上，吸顶表头用 surface 底遮挡滚动内容 */}
         <div className="surface-float min-h-48 flex-1 overflow-auto">
           <div className="min-w-[1180px]">
-          <table className="w-full table-fixed border-collapse text-left text-sm">
-            <thead className="sticky top-0 z-10">
-              <tr className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
+          <Table className="table-fixed">
+            <TableHeader className="sticky top-0 z-10">
+              <TableRow className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
                 <SortableHeader
                   label="名称"
                   sortKey="name"
@@ -709,25 +709,25 @@ export function LocalAppsPage() {
                   className="w-40 px-2 text-right"
                   align="right"
                 />
-                <th className="w-24 px-2">运行时长</th>
-              </tr>
-            </thead>
-            <tbody>
+                <TableHead className="w-24 px-2">运行时长</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {flatRows.length === 0 ? (
-                <tr className="h-table-row border-b border-line">
-                  <td className="px-3 text-muted" colSpan={9}>
+                <TableRow className="h-table-row border-b border-line">
+                  <TableCell className="px-3 text-muted" colSpan={9}>
                     {query.isLoading
                       ? "正在读取本机进程…"
                       : keyword.trim() || runtime !== "all"
                         ? "无匹配应用"
                         : "未发现本机开发运行时或监听服务"}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 flatRows.map(({ row, depth }) => renderFlatRow(row, depth))
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           </div>
         </div>
 
@@ -854,34 +854,34 @@ export function LocalAppsPage() {
                     </div>
                     <div className="max-h-[min(46vh,560px)] overflow-auto">
                       {(resourcesQuery.data?.resources || []).length ? (
-                        <table className="w-full min-w-[560px] text-left text-xs">
+                        <Table className="min-w-[560px] text-xs">
                           {/* 详情弹窗内的资源 / 线程子表：数据量大且嵌在弹窗里，按 docs/design/specification.md §9 超高密特例用 32px 行 */}
-                          <thead className="sticky top-0 z-10 whitespace-nowrap bg-surface font-semibold text-muted">
-                            <tr className="h-8 border-b border-line">
-                              <th className="w-10 px-2 text-center">序</th>
-                              <th className="px-2">FD</th>
-                              <th className="px-2">类型</th>
-                              <th className="px-2">访问</th>
-                              <th className="px-2">协议 / 状态</th>
-                              <th className="min-w-64 px-2">名称 / 地址</th>
-                            </tr>
-                          </thead>
-                          <tbody>
+                          <TableHeader className="sticky top-0 z-10 whitespace-nowrap bg-surface font-semibold text-muted">
+                            <TableRow className="h-8 border-b border-line">
+                              <TableHead className="w-10 px-2 text-center">序</TableHead>
+                              <TableHead className="px-2">FD</TableHead>
+                              <TableHead className="px-2">类型</TableHead>
+                              <TableHead className="px-2">访问</TableHead>
+                              <TableHead className="px-2">协议 / 状态</TableHead>
+                              <TableHead className="min-w-64 px-2">名称 / 地址</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
                             {(resourcesQuery.data?.resources || []).map((resource, index) => (
-                              <tr
+                              <TableRow
                                 key={resource.fd + ":" + resource.type + ":" + resource.name}
                                 className="border-b border-line align-top"
                               >
-                                <td className="px-2 py-1 text-center font-mono text-muted">
+                                <TableCell className="px-2 py-1 text-center font-mono text-muted">
                                   {index + 1}
-                                </td>
-                                <td className="px-2 py-1 font-mono">{resource.fd || "—"}</td>
-                                <td className="px-2 py-1">{resource.type || "—"}</td>
-                                <td className="px-2 py-1 font-mono">{resource.access || "—"}</td>
-                                <td className="px-2 py-1">
+                                </TableCell>
+                                <TableCell className="px-2 py-1 font-mono">{resource.fd || "—"}</TableCell>
+                                <TableCell className="px-2 py-1">{resource.type || "—"}</TableCell>
+                                <TableCell className="px-2 py-1 font-mono">{resource.access || "—"}</TableCell>
+                                <TableCell className="px-2 py-1">
                                   {[resource.protocol, resource.state].filter(Boolean).join(" / ") || "—"}
-                                </td>
-                                <td className="break-all px-2 py-1">
+                                </TableCell>
+                                <TableCell className="break-all px-2 py-1">
                                   <div>{resource.name || "—"}</div>
                                   {resource.localAddress || resource.remoteAddress ? (
                                     <div className="text-muted">
@@ -890,11 +890,11 @@ export function LocalAppsPage() {
                                       {resource.remoteAddress ? `远端：${resource.remoteAddress}` : ""}
                                     </div>
                                   ) : null}
-                                </td>
-                              </tr>
+                                </TableCell>
+                              </TableRow>
                             ))}
-                          </tbody>
-                        </table>
+                          </TableBody>
+                        </Table>
                       ) : resourcesQuery.isFetching ? null : (
                         <div className="px-3 py-4 text-sm text-muted">未读取到打开资源</div>
                       )}
@@ -905,32 +905,32 @@ export function LocalAppsPage() {
                     <section>
                       <h3 className="mb-2 text-sm font-semibold text-ink">线程</h3>
                       <div className="max-h-40 overflow-auto">
-                        <table className="w-full text-left text-xs">
-                          <thead className="sticky top-0 bg-surface font-semibold text-muted">
-                            <tr className="h-8 border-b border-line">
-                              <th className="w-10 px-2 text-center">序</th>
-                              <th className="px-2">TID</th>
-                              <th className="px-2">名称</th>
-                              <th className="px-2">CPU</th>
-                              <th className="px-2">状态</th>
-                            </tr>
-                          </thead>
-                          <tbody>
+                        <Table className="text-xs">
+                          <TableHeader className="sticky top-0 bg-surface font-semibold text-muted">
+                            <TableRow className="h-8 border-b border-line">
+                              <TableHead className="w-10 px-2 text-center">序</TableHead>
+                              <TableHead className="px-2">TID</TableHead>
+                              <TableHead className="px-2">名称</TableHead>
+                              <TableHead className="px-2">CPU</TableHead>
+                              <TableHead className="px-2">状态</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
                             {(shownDetail.threads || []).map((thread, index) => (
-                              <tr key={thread.tid} className="h-8 border-b border-line">
-                                <td className="px-2 text-center font-mono text-muted">
+                              <TableRow key={thread.tid} className="h-8 border-b border-line">
+                                <TableCell className="px-2 text-center font-mono text-muted">
                                   {index + 1}
-                                </td>
-                                <td className="px-2 font-mono">{thread.tid}</td>
-                                <td className="px-2">{thread.name || "—"}</td>
-                                <td className="px-2 font-mono">
+                                </TableCell>
+                                <TableCell className="px-2 font-mono">{thread.tid}</TableCell>
+                                <TableCell className="px-2">{thread.name || "—"}</TableCell>
+                                <TableCell className="px-2 font-mono">
                                   {Number(thread.cpu || 0).toFixed(1)}
-                                </td>
-                                <td className="px-2">{thread.state || "—"}</td>
-                              </tr>
+                                </TableCell>
+                                <TableCell className="px-2">{thread.state || "—"}</TableCell>
+                              </TableRow>
                             ))}
-                          </tbody>
-                        </table>
+                          </TableBody>
+                        </Table>
                       </div>
                     </section>
                   ) : null}

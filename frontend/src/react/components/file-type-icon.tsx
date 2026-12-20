@@ -1,6 +1,5 @@
 import { cn } from "@/react/lib/utils";
 import { fileIconAssets, fileIconKind } from "@/utils/fileIcon";
-import "./file-type-icon.css";
 
 const assets = import.meta.glob<string>("../../assets/file-icons/*.{svg,png}", {
   eager: true, query: "?url", import: "default",
@@ -20,8 +19,8 @@ export function FileTypeIcon({ name, isDir = false, className }: { name: string;
   const asset = fileIconAssets[kind];
   return (
     <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center", className)} aria-hidden="true">
-      <img src={assetURL(asset.light ?? asset.file)} alt="" draggable={false} className={cn("h-full w-full object-contain", asset.light && "file-type-icon-light")} />
-      {asset.light && <img src={assetURL(asset.file)} alt="" draggable={false} className="file-type-icon-dark h-full w-full object-contain" />}
+      <img src={assetURL(asset.light ?? asset.file)} alt="" draggable={false} className={cn("h-full w-full object-contain", asset.light && "file-type-icon-light [html.dark_&]:hidden")} />
+      {asset.light && <img src={assetURL(asset.file)} alt="" draggable={false} className="file-type-icon-dark hidden [html.dark_&]:block h-full w-full object-contain" />}
     </span>
   );
 }

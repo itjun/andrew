@@ -17,7 +17,7 @@ export function NotifyPreviewNavigation({ state, category, onStateChange, onCate
   onCategoryChange: (category: PreviewCategory) => void;
 }) {
   return (
-    <div className="notify-preview-navigation">
+    <div className="mb-6 flex flex-wrap items-center gap-4">
       <RadioGroup aria-label="消息状态" value={state} onChange={onStateChange} options={stateOptions} />
       <Select aria-label="消息类型" value={category} onChange={onCategoryChange} options={categoryOptions} className="w-40" />
     </div>

@@ -1,6 +1,8 @@
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { speedtest } from "@/api";
+import { Button } from "@/react/components/ui/button";
+import { Label } from "@/react/components/ui/label";
 import { InputNumber } from "@/react/components/ui/input-number";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
@@ -8,7 +10,7 @@ import { cn } from "@/react/lib/utils";
 
 function Row({ label, tip, children }: { label: string; tip?: string; children: ReactNode }) {
   return (
-    <label className="flex min-w-0 items-center gap-3">
+    <Label className="flex min-w-0 items-center gap-3">
       <span className="w-20 shrink-0 text-sm text-muted">
         {tip ? (
           <span data-tip={tip} className="cursor-help underline decoration-dotted underline-offset-4">
@@ -19,7 +21,7 @@ function Row({ label, tip, children }: { label: string; tip?: string; children: 
         )}
       </span>
       <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
-    </label>
+    </Label>
   );
 }
 
@@ -101,15 +103,16 @@ export function ParamsForm({
         ) : null}
       </div>
 
-      <button
+      <Button
+        variant="plain"
         type="button"
         onClick={() => setAdvanced((v) => !v)}
-        className="motion-colors inline-flex w-fit items-center gap-1 rounded-control px-1 py-0.5 text-sm text-muted hover:bg-item-hover hover:text-ink"
+        className="motion-colors w-fit gap-1 rounded-control px-1 py-0.5 text-sm text-muted hover:bg-item-hover hover:text-ink"
         aria-expanded={advanced}
       >
         <ChevronDown className={cn("size-4 motion-colors", advanced ? "" : "-rotate-90")} />
         高级参数
-      </button>
+      </Button>
 
       {advanced ? (
         <div className="motion-fade-in grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-x-8 gap-y-3">

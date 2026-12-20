@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/api";
 import { Notice } from "@/react/components/page";
 import { NginxEmptyState } from "@/react/components/nginx-empty-state";
-import { TextReader } from "@/react/components/text-reader";
+import { TextReader, textReaderStyles } from "@/react/components/text-reader";
 import { FileWorkspace, FileWorkspacePage, NginxViewTabs, type NginxView } from "../file-workspace";
 import { HostLogContent, HostLogControls, useLocalNginxLog } from "../host-log-viewer";
 import { NginxLogDownload } from "../nginx-log-download";
@@ -58,10 +58,10 @@ export function LocalNginxPage() {
       isRefreshVisible={!(info.isSuccess && !info.data.installed)}
       headerControls={isInstalled ? <NginxViewTabs value={view} onChange={setView} /> : undefined}
       actions={isInstalled && isShowingLogs ? <>
-        <div className="text-page-filters"><HostLogControls log={log} /></div>
+        <HostLogControls log={log} />
         <NginxLogDownload isLocal logPath={log.query.data?.source || (view === "nginx_error" ? info.data?.errorLogPath : info.data?.accessLogPath)} />
       </> : undefined}>
-      {info.isPending ? <p className="text-page-note" role="status">正在检查 Nginx…</p>
+      {info.isPending ? <p className={textReaderStyles.note} role="status">正在检查 Nginx…</p>
         : info.error ? <Notice text={`无法检查 Nginx：${formatErr(info.error)}`} />
         : !isInstalled ? <NginxEmptyState isLocal />
         : isShowingLogs ? <HostLogContent log={log} isWorkspace />

@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "@/utils/clipboard";
 import {
@@ -6,7 +7,7 @@ import {
   plainLineBodies,
 } from "@/utils/codeLineBodies";
 import { splitTextLines } from "@/utils/format";
-import "@/react/components/local/local.css";
+import { codePane } from "./local/code-pane";
 
 const LINE_PX = 14 * 1.55; // 与 .local-code-pre 的 font-size / line-height 对齐
 const OVERSCAN = 20;
@@ -81,22 +82,21 @@ export function VirtualCodePane({
   }
 
   return (
-    <div className="local-code-pane">
+    <div className={codePane.frame}>
       {text && showCopy ? (
-        <button
-          type="button"
-          className={copied ? "local-code-copy is-copied" : "local-code-copy"}
+        <Button variant="plain"
+          className={codePane.copy} data-copied={copied || undefined}
           onClick={() => void onCopy()}
           data-tip={copied ? "已复制" : "复制"}
           aria-label={copied ? "已复制" : "复制"}
         >
           {copied ? "✓" : "⧉"}
-        </button>
+        </Button>
       ) : null}
       {text ? (
         <pre
           ref={scrollerRef}
-          className="local-code-pre"
+          className={codePane.pre}
           tabIndex={label ? 0 : -1}
           aria-label={label}
           onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
@@ -118,7 +118,7 @@ export function VirtualCodePane({
           <span style={{ display: "block", height: bottomPad }} aria-hidden="true" />
         </pre>
       ) : (
-        <pre className="local-code-pre muted" tabIndex={label ? 0 : undefined} aria-label={label}>
+        <pre className={`${codePane.pre} text-(color:--code-comment)!`} tabIndex={label ? 0 : undefined} aria-label={label}>
           暂无内容
         </pre>
       )}

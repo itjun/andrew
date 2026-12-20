@@ -1,3 +1,5 @@
+import { Label } from "@/react/components/ui/label";
+import { Input } from "@/react/components/ui/input";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { api } from "@/api";
 import { Button } from "@/react/components/ui/button";
@@ -75,10 +77,10 @@ function HostRenameDialog({ host }: { host: string }) {
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>重命名主机</DialogTitle>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <label className="mt-5 block text-sm" htmlFor="host-rename-name">主机名称</label>
-          <input
+          <Label className="mt-5 block text-sm" htmlFor="host-rename-name">主机名称</Label>
+          <Input
             id="host-rename-name"
-            className="motion-field mt-2 h-9 w-full rounded-control px-3 text-sm text-ink disabled:text-muted"
+            className="mt-2 h-9 w-full rounded-control px-3 text-sm text-ink disabled:text-muted"
             value={name}
             disabled={busy || saved}
             onChange={(event) => { setName(event.target.value); setError(""); }}

@@ -177,7 +177,7 @@ export function LocalMonitorPage() {
       {error && !data ? <Notice text={formatErr(error)} /> : null}
 
       {/* 单元之间 1px 细线分隔（容器 line 底 + 1px 间隙）；宽屏时最后一行（磁盘 IO）吃掉剩余高度 */}
-      <div className="grid grid-cols-1 gap-px bg-line lg:flex-1 lg:grid-cols-2 lg:grid-rows-[auto_auto_1fr]">
+      <div className="grid grid-cols-1 gap-px bg-line lg:@min-[721px]/page-content:flex-1 lg:@min-[721px]/page-content:grid-cols-2 lg:@min-[721px]/page-content:grid-rows-[auto_auto_1fr] @max-[721px]/page-content:[&>section]:col-auto">
         <MonitorPanel
           title="CPU"
           note={cpuNote}

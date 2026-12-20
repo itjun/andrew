@@ -1,3 +1,6 @@
+import { cn } from "@/react/lib/utils";
+import { NativeSelect, NativeSelectOption } from "@/react/components/ui/native-select";
+import { Button } from "@/react/components/ui/button";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -45,6 +48,13 @@ import {
   type DiskSnapshot,
 } from "./disk-result";
 import "./disk-space.css";
+
+// 表头和目录按钮共用四列。窄窗下同步收紧占比和大小列。
+const directoryColumns = "grid w-full grid-cols-[minmax(0,1fr)_59px_82px_13px] items-center gap-1 px-(--pad) text-right @max-[761px]:grid-cols-[minmax(0,1fr)_52px_73px_10px]";
+const pathAction = "gap-1.5 text-muted enabled:hover:text-link";
+const chartMode = "h-[27px] w-18 gap-1.5 rounded-panel text-muted enabled:hover:text-link aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-link @max-[951px]:w-15 @max-[761px]:w-11 @max-[761px]:[&_svg]:hidden";
+const contextAction = "h-auto justify-start gap-1.5 px-2.5 py-[5px] enabled:hover:bg-item-selected";
+const diskPopup = "max-w-[270px] rounded-[8px] border border-line-strong bg-surface text-[12px] leading-[1.7] wrap-anywhere text-ink";
 
 type Volume = { mount: string; total: number; used: number; avail: number };
 type Props = {
@@ -101,50 +111,50 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
   const total = tree?.children?.reduce((sum, n) => sum + n.size, 0) || 0;
   return (
     <header
-      className={"ds-volume " + (!host ? "disk-space-pathbar drag-region" : "")}
+      className={"ds-volume flex h-[74px] flex-none items-center gap-[3cqw] border-b border-line px-6 @max-[951px]:gap-4 @max-[951px]:px-3.5 @max-[761px]:gap-[9px] @max-[761px]:text-[12px] " + (!host ? "disk-space-pathbar drag-region" : "")}
     >
-      <div className="ds-drive no-drag">
+      <div className="ds-drive no-drag relative flex w-[15cqw] min-w-[134px] items-center gap-[13px] text-link focus-within:outline-2 focus-within:outline-link @max-[761px]:min-w-[105px] @max-[761px]:gap-1.5">
         <HardDrive size={30} />
-        <div>
-          <strong>
+        <div className="min-w-0 truncate">
+          <strong className="block min-w-0 truncate text-[16px] text-ink @max-[761px]:text-[14px]">
             {host
               ? v.mount === "/"
                 ? "根分区　/"
                 : v.mount || "暂无分区"
               : "本机"}
-            {mounts && mounts.length > 1 && <ChevronDown size={15} />}
+            {mounts && mounts.length > 1 && <ChevronDown className="ml-[5px] inline" size={15} />}
           </strong>
-          <span>
+          <span className="text-[12px] text-muted">
             {host ||
               (p.roots?.length ? p.roots.length + " 个扫描目录" : "本机磁盘")}
           </span>
         </div>
         {mounts && mounts.length > 1 && (
-          <select
+          <NativeSelect className="absolute inset-0 w-full opacity-0"
             aria-label="挂载点"
             value={v.mount}
             disabled={isBusy}
             onChange={(e) => onMount?.(e.target.value)}
           >
             {mounts.map((d) => (
-              <option key={d.mount} value={d.mount}>
+              <NativeSelectOption key={d.mount} value={d.mount}>
                 {d.mount}　{bytes(d.used)} / {bytes(d.total)}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         )}
       </div>
-      <div className="ds-capacity">
-        <div>
+      <div className="ds-capacity flex-1 text-muted whitespace-nowrap [&_b]:text-ink">
+        <div className="flex items-center gap-[7px] @max-[951px]:gap-1">
           已用 <b>{v.total ? bytes(v.used) : "—"}</b>{" "}
-          <span>/ {v.total ? bytes(v.total) : "—"}</span>{" "}
-          <em>{percent(v.used, v.total)}</em>
-          <span>
+          <span className="@max-[761px]:hidden">/ {v.total ? bytes(v.total) : "—"}</span>{" "}
+          <em className="ml-[5px] font-medium text-link not-italic">{percent(v.used, v.total)}</em>
+          <span className="ml-auto">
             可用 <b>{v.total ? bytes(v.avail) : "—"}</b>
           </span>
         </div>
-        <div className="ds-meter">
-          <div style={{ width: ratio(v.used) }}>
+        <div className="ds-meter h-[9px] mt-2.5 bg-raised rounded-[8px] overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
+          <div className="flex h-full items-center bg-line-strong" style={{ width: ratio(v.used) }}>
             {tree?.children?.map((n) => (
               <i
                 key={n.key}
@@ -158,14 +168,14 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
           </div>
         </div>
       </div>
-      <button
-        className="ds-scan no-drag"
+      <Button variant="plain"
+        className="ds-scan no-drag h-[34px] gap-1.5 rounded-[7px] bg-primary px-[15px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60 @max-[761px]:px-2"
         disabled={isPending || !(isBusy ? onStop : onScan)}
         onClick={isBusy ? onStop : onScan}
       >
         {isBusy ? <Square size={14} /> : <RefreshCw size={15} />}
         {isBusy ? "停止扫描" : snapshot ? "重新扫描" : "开始扫描"}
-      </button>
+      </Button>
     </header>
   );
 }
@@ -201,11 +211,11 @@ function ScanStatus({ p, onDetails }: { p: Props; onDetails: () => void }) {
             ? "已完成"
             : "未扫描";
   return (
-    <footer className="ds-status">
+    <footer className="ds-status flex items-center text-muted border-t border-line h-[37px] gap-[11px] flex-none whitespace-nowrap overflow-auto py-0 px-5.5 text-[12px] @max-[951px]:gap-2 @max-[951px]:px-3">
       {started ? (
-        <i className="scan-dot" />
+        <i className="scan-dot size-[7px] rounded-full bg-link" />
       ) : warning || error ? (
-        <Info className="ds-warn" size={15} />
+        <Info className="ds-warn text-warn" size={15} />
       ) : (
         <CircleCheck size={15} />
       )}
@@ -233,9 +243,9 @@ function ScanStatus({ p, onDetails }: { p: Props; onDetails: () => void }) {
           <span>上次结果 {time(s.time)}</span>
         ))}
       {p.isLegacy && <span>更新 Agent 后可实时显示扫描进度</span>}
-      <button onClick={onDetails}>
+      <Button variant="plain" className="gap-1.5 text-link" onClick={onDetails}>
         扫描详情 <ChevronRight size={14} />
-      </button>
+      </Button>
     </footer>
   );
 }
@@ -264,11 +274,11 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
       <DialogContent aria-describedby={undefined}>
         <div className="flex justify-between">
           <DialogTitle>扫描详情</DialogTitle>
-          <button aria-label="关闭" onClick={onClose}>
+          <Button variant="plain" aria-label="关闭" onClick={onClose}>
             <X size={18} />
-          </button>
+          </Button>
         </div>
-        <dl className="ds-facts">
+        <dl className="ds-facts grid grid-cols-[90px_minmax(0,1fr)] gap-3 text-[13px] my-5 mx-0 wrap-anywhere whitespace-pre-line [&_dt]:text-muted">
           <dt>{p.host ? "挂载点" : "扫描位置"}</dt>
           <dd>{p.host ? p.host + "　" + v.mount : "本机"}</dd>
           {started && (
@@ -315,7 +325,7 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
           <>
             <b>较上次{delta(s.tree.size - previous.tree.size)}</b>
             {changes.map((c) => (
-              <div className="ds-change" key={c.path}>
+              <div className="ds-change flex justify-between gap-2.5 text-[12px] mt-[9px] wrap-anywhere [&_span:last-child]:flex-none" key={c.path}>
                 <span title={c.path}>{middleTruncatePath(c.path, 32)}</span>
                 <span>
                   {c.label} {c.amount > 0 ? "+" : "−"}
@@ -515,23 +525,28 @@ export function SunburstView(p: Props) {
   const Chart = isFan ? SunburstChart : TreemapChart;
   const isUpEnabled = parent && !isBusy;
   return (
-    <div className="ds-space">
+    <div className={cn(
+      "ds-space @container flex flex-col min-h-0 min-w-0 flex-1 overflow-hidden bg-surface text-ink text-[13px] tabular-nums",
+      "[&_:is(button,select):enabled]:cursor-pointer [&_button]:whitespace-nowrap",
+      "[&_button:focus-visible]:-outline-offset-2 [&_button:focus-visible]:outline-link",
+      "[&_svg]:flex-none [&_:is(b,strong)]:font-semibold",
+    )}>
       <VolumeBar p={p} tree={tree} />
-      <div className="ds-body">
-        <section className="ds-visual">
-          <div className="ds-bar">
+      <div className="ds-body grid grid-cols-[minmax(0,1fr)_clamp(300px,30%,360px)] min-h-0 flex-1 @max-[951px]:grid-cols-[minmax(0,1fr)_280px] @max-[761px]:grid-cols-[minmax(0,1fr)_247px]">
+        <section className="ds-visual min-w-0 min-h-0 flex flex-col">
+          <div className="ds-bar flex items-center h-12.5 py-0 px-5.5 gap-[9px] flex-none @max-[951px]:px-3">
             {isUpEnabled && (
-              <button
+              <Button variant="plain" className={pathAction}
                 aria-label="返回上一级"
                 onClick={() => onNavigate(parent.path)}
               >
                 <ArrowLeft size={17} />
-              </button>
+              </Button>
             )}
             <FolderOpen size={19} className="text-link" />
-            <div ref={crumbsRef} className="ds-crumbs">
+            <div ref={crumbsRef} className="ds-crumbs flex items-center overflow-auto [scrollbar-width:none] gap-1.5">
               {crumbs.map((c, i) => (
-                <button
+                <Button variant="plain" className={`${pathAction} disabled:text-[14px] disabled:font-semibold disabled:text-ink`}
                   key={c.path}
                   disabled={isBusy || i === crumbs.length - 1}
                   title={c.path}
@@ -539,38 +554,38 @@ export function SunburstView(p: Props) {
                 >
                   {i > 0 && <ChevronRight size={14} />}
                   {c.name}
-                </button>
+                </Button>
               ))}
             </div>
             {root?.path && (
-              <button aria-label="复制路径" onClick={() => copy(root.path)}>
+              <Button variant="plain" className={pathAction} aria-label="复制路径" onClick={() => copy(root.path)}>
                 {copied === root.path ? (
                   <Check size={16} />
                 ) : (
                   <Copy size={16} />
                 )}
-              </button>
+              </Button>
             )}
-            <div className="ds-modes" role="group" aria-label="图表样式">
-              <button
+            <div className="ds-modes flex items-center ml-auto bg-raised rounded-[8px] flex-none p-[3px]" role="group" aria-label="图表样式">
+              <Button variant="plain" className={chartMode}
                 aria-pressed={isFan}
                 onClick={() => updateSettings({ diskChart: "sunburst" })}
               >
                 <ChartPie size={15} />
                 扇形
-              </button>
-              <button
+              </Button>
+              <Button variant="plain" className={chartMode}
                 aria-pressed={!isFan}
                 onClick={() => updateSettings({ diskChart: "treemap" })}
               >
                 <LayoutGrid size={15} />
                 方格
-              </button>
+              </Button>
             </div>
           </div>
           <div
             ref={canvas}
-            className="ds-canvas"
+            className="ds-canvas flex-1 min-h-0 relative grid place-items-center my-1 mx-5 isolate overflow-hidden @max-[951px]:mx-2.5 @max-[951px]:my-0"
             data-busy={isBusy}
             onPointerMove={(e) => {
               const key =
@@ -617,7 +632,7 @@ export function SunburstView(p: Props) {
                 onUp={isUpEnabled ? () => onNavigate(parent.path) : undefined}
               />
             ) : (
-              <div className="ds-empty">
+              <div className="ds-empty text-muted flex flex-col justify-center items-center gap-[15px]">
                 <HardDrive size={45} strokeWidth={1.4} />
                 {error
                   ? "无法显示扫描结果"
@@ -635,7 +650,7 @@ export function SunburstView(p: Props) {
               </div>
             )}
           </div>
-          <div className="ds-caption">
+          <div className="ds-caption flex items-center text-muted h-[43px] flex-none justify-center gap-[9px] whitespace-nowrap py-0 px-3.5 text-[12px] overflow-hidden @max-[761px]:gap-1 [&>span]:truncate">
             {copied === "复制失败" ? (
               "复制失败"
             ) : isBusy && !hot ? (
@@ -653,9 +668,9 @@ export function SunburstView(p: Props) {
                   <FolderTree size={15} />
                   {!hot && "大目录"}
                   {!hot ? (
-                    <div className="ds-route">
+                    <div className="ds-route flex min-w-0 overflow-hidden">
                       {route.map((c, i) => (
-                        <button
+                        <Button variant="link" className="block min-w-0 truncate hover:underline"
                           key={c.path}
                           onClick={() => onNavigate(c.path)}
                           title={c.path}
@@ -664,11 +679,11 @@ export function SunburstView(p: Props) {
                             ? "/"
                             : ""}
                           {c.name}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   ) : (
-                    <button
+                    <Button variant="link" className="block min-w-0 truncate disabled:text-ink"
                       disabled={
                         !caption.path || !caption.children?.length || isBusy
                       }
@@ -676,9 +691,9 @@ export function SunburstView(p: Props) {
                       onClick={() => drill(caption)}
                     >
                       {middleTruncatePath(caption.path || caption.name, 50)}
-                    </button>
+                    </Button>
                   )}
-                  <b>{bytes(caption.size)}</b>占
+                  <b className="text-ink">{bytes(caption.size)}</b>占
                   {parent ? "本层" : host ? label : "已扫描"}{" "}
                   {percent(caption.size, root!.size)}
                 </>
@@ -686,23 +701,23 @@ export function SunburstView(p: Props) {
             )}
           </div>
         </section>
-        <aside className="ds-side">
-          <div className="ds-title">
-            <strong>
+        <aside className="ds-side min-w-0 min-h-0 flex flex-col border-l border-line [--pad:14px] @max-[951px]:[--pad:9px]">
+          <div className="ds-title flex items-center h-12.5 py-0 px-(--pad) gap-[9px] flex-none">
+            <strong className="flex-none text-[14px] text-ink">
               {snapshot && (isBusy || error || p.isStopped)
                 ? "上次结果"
                 : "目录明细"}
             </strong>
-            <span>
+            <span className="min-w-0 truncate text-[12px] text-muted">
               {rows.length} 项{" "}
               {parent && tree && root
                 ? " / 占" + label + " " + percent(root.size, tree.size)
                 : ""}
             </span>
-            <b>{root ? bytes(root.size) : "—"}</b>
+            <b className="ml-auto text-[14px] whitespace-nowrap">{root ? bytes(root.size) : "—"}</b>
           </div>
-          <div className="ds-columns">
-            <button disabled={isLive} onClick={() => changeSort("name")}>
+          <div className={`ds-columns ${directoryColumns} h-[31px] flex-none bg-canvas text-[12px] text-muted`}>
+            <Button variant="plain" className="justify-start gap-1.5 hover:text-link" disabled={isLive} onClick={() => changeSort("name")}>
               {isLive ? "发现顺序" : "名称"}
               {!isLive &&
                 sort.key === "name" &&
@@ -711,9 +726,9 @@ export function SunburstView(p: Props) {
                 ) : (
                   <ArrowDown size={13} />
                 ))}
-            </button>
+            </Button>
             <span>{isLive ? "占已扫描" : "本层占比"}</span>
-            <button disabled={isLive} onClick={() => changeSort("size")}>
+            <Button variant="plain" className="justify-end gap-1.5 hover:text-link" disabled={isLive} onClick={() => changeSort("size")}>
               大小
               {!isLive &&
                 sort.key === "size" &&
@@ -722,11 +737,11 @@ export function SunburstView(p: Props) {
                 ) : (
                   <ArrowDown size={13} />
                 ))}
-            </button>
+            </Button>
           </div>
-          <div className="ds-list" key={path} onPointerLeave={() => setHot("")}>
+          <div className="ds-list flex-1 overflow-auto min-h-0" key={path} onPointerLeave={() => setHot("")}>
             {isLive && !rows.length && (
-              <div className="ds-wait" aria-label="等待扫描结果">
+              <div className="ds-wait py-0 px-6 [&>div]:my-7 [&>div]:h-[9px] [&>div]:rounded-control [&>div]:bg-raised" aria-label="等待扫描结果">
                 {[68, 47, 77, 55, 38].map((w) => (
                   <div key={w} style={{ width: w + "%" }} />
                 ))}
@@ -743,7 +758,7 @@ export function SunburstView(p: Props) {
                 <div
                   key={n.key}
                   className={
-                    "ds-row " + (hot?.branch === n.key ? "ds-hot" : "")
+                    "ds-row group/dir relative hover:bg-item-selected focus-within:bg-item-selected " + (hot?.branch === n.key ? "ds-hot bg-item-selected" : "")
                   }
                   onPointerEnter={() => setHot(n.key!)}
                   onContextMenu={(e) => {
@@ -752,13 +767,13 @@ export function SunburstView(p: Props) {
                     setMenu({ node: n, x: e.clientX, y: e.clientY });
                   }}
                 >
-                  <button
-                    className="ds-data"
+                  <Button variant="plain"
+                    className={`ds-data ${directoryColumns} h-[42px] pb-1.5 @max-[951px]:text-[12px] [&>svg]:text-muted`}
                     disabled={isBusy || !isDrillable}
                     onClick={() => drill(n)}
                     title={n.path || n.name}
                   >
-                    <span>
+                    <span className="flex min-w-0 items-center gap-2 truncate text-left">
                       <Icon
                         size={16}
                         strokeWidth={1.6}
@@ -766,13 +781,13 @@ export function SunburstView(p: Props) {
                         fillOpacity={0.78}
                         color={n.color}
                       />
-                      <span>{n.name}</span>
+                      <span className="min-w-0 truncate">{n.name}</span>
                     </span>
-                    <span>{percent(n.size, root!.size)}</span>
+                    <span className="text-[12px] text-muted">{percent(n.size, root!.size)}</span>
                     <b>{bytes(n.size)}</b>
                     {isDrillable && !isBusy ? <ChevronRight size={13} /> : null}
-                    <i>
-                      <i
+                    <i className="absolute right-[calc(var(--pad)+17px)] bottom-1 left-[calc(var(--pad)+24px)] h-[3px] rounded-[2px] bg-raised">
+                      <i className="block h-full rounded-[2px]"
                         style={{
                           width:
                             Math.min(100, (n.size / root!.size) * 100) + "%",
@@ -780,10 +795,10 @@ export function SunburstView(p: Props) {
                         }}
                       />
                     </i>
-                  </button>
+                  </Button>
                   {n.path && (
-                    <button
-                      className="ds-copy"
+                    <Button variant="plain"
+                      className="ds-copy size-6.5 absolute right-1.5 top-[5px] bg-item-selected opacity-0 pointer-events-none text-link rounded-control group-hover/dir:pointer-events-auto group-hover/dir:opacity-100 group-focus-within/dir:pointer-events-auto group-focus-within/dir:opacity-100"
                       aria-label={"复制 " + n.path}
                       onClick={() => copy(n.path)}
                     >
@@ -792,31 +807,31 @@ export function SunburstView(p: Props) {
                       ) : (
                         <Copy size={14} />
                       )}
-                    </button>
+                    </Button>
                   )}
                 </div>
               );
             })}
           </div>
           {(error || warning) && (
-            <div className="ds-warning">
+            <div className="ds-warning flex items-center py-[9px] px-2.5 m-2.5 gap-1.5 rounded-panel bg-warn-soft text-warn text-[12px]">
               <TriangleAlert size={15} />
-              <span title={error || warning}>{error || warning}</span>
-              <button
+              <span className="min-w-0 truncate" title={error || warning}>{error || warning}</span>
+              <Button variant="plain" className="ml-auto gap-1.5 text-link"
                 onClick={
                   p.onPrivacy && !error ? p.onPrivacy : () => setDetails(true)
                 }
               >
                 {p.onPrivacy && !error ? "授权" : "查看详情"}
-              </button>
+              </Button>
             </div>
           )}
         </aside>
       </div>
       <ScanStatus p={p} onDetails={() => setDetails(true)} />
-      <div ref={tip} className="ds-tooltip">
+      <div ref={tip} className="ds-tooltip fixed z-35 pointer-events-none hidden">
         {hot && root && tree && (
-          <div key={hotKey}>
+          <div key={hotKey} className={`${diskPopup} px-3 py-[9px]`}>
             <b>{middleTruncatePath(hot.node.path || hot.node.name, 40)}</b>
             <br />
             {bytes(hot.node.size)}　占本层 {percent(hot.node.size, root.size)}
@@ -825,9 +840,9 @@ export function SunburstView(p: Props) {
         )}
       </div>
       {menu && (
-        <div className="ds-dismiss" onPointerDown={() => setMenu(undefined)}>
+        <div className="ds-dismiss fixed z-35 inset-0" onPointerDown={() => setMenu(undefined)}>
           <div
-            className="ds-menu"
+            className={`ds-menu ${diskPopup} fixed z-35 w-[195px] p-[5px]`}
             role="menu"
             onPointerDown={(e) => e.stopPropagation()}
             style={{
@@ -835,15 +850,15 @@ export function SunburstView(p: Props) {
               top: Math.min(menu.y, innerHeight - 110),
             }}
           >
-            <button
+            <Button variant="menu" className={contextAction}
               autoFocus
               role="menuitem"
               onClick={() => copy(menu.node.path)}
             >
               复制路径
-            </button>
+            </Button>
             {!isBusy && p.onReveal && (
-              <button
+              <Button variant="menu" className={contextAction}
                 role="menuitem"
                 onClick={() => {
                   setMenu(undefined);
@@ -851,7 +866,7 @@ export function SunburstView(p: Props) {
                 }}
               >
                 {p.revealLabel}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -866,13 +881,13 @@ export function SunburstView(p: Props) {
           <DialogContent aria-describedby={undefined}>
             <div className="flex justify-between">
               <DialogTitle>其余 {group.length} 项</DialogTitle>
-              <button aria-label="关闭" onClick={() => setGroup(undefined)}>
+              <Button variant="plain" aria-label="关闭" onClick={() => setGroup(undefined)}>
                 <X size={18} />
-              </button>
+              </Button>
             </div>
             <div className="mt-4">
               {group.map((n) => (
-                <button
+                <Button variant="row"
                   key={n.key}
                   className="flex w-full justify-between gap-4 py-2 text-sm enabled:hover:text-link"
                   title={n.path}
@@ -886,7 +901,7 @@ export function SunburstView(p: Props) {
                 >
                   <span className="truncate">{n.name}</span>
                   <span className="shrink-0">{bytes(n.size)}</span>
-                </button>
+                </Button>
               ))}
             </div>
           </DialogContent>

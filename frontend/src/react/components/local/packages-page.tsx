@@ -1,3 +1,5 @@
+import { Input } from "@/react/components/ui/input";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { LocalAppIcon } from "./app-icon";
 import { useMemo, useState } from "react";
@@ -162,8 +164,8 @@ export function LocalPackagesPage() {
               };
             })}
           />
-          <input
-            className="motion-field h-7 rounded-control px-3 text-sm text-ink"
+          <Input
+            className="h-7 rounded-control px-3 text-sm text-ink"
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
             placeholder="搜索名称 / 路径…"
@@ -179,10 +181,10 @@ export function LocalPackagesPage() {
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       {/* 表格直接铺在内容平面上，吸顶表头用 surface 底遮挡滚动内容 */}
       <div className="surface-float min-h-48 flex-1 overflow-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 z-[1]">
-              <tr className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
-                <th className="w-14 px-3 text-center">序</th>
+          <Table>
+            <TableHeader className="sticky top-0 z-[1]">
+              <TableRow className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
+                <TableHead className="w-14 px-3 text-center">序</TableHead>
                 <SortableHeader
                   label="名称"
                   sortKey="name"
@@ -191,7 +193,7 @@ export function LocalPackagesPage() {
                   onSort={changeSort}
                   className="px-3"
                 />
-                <th className="px-3">版本</th>
+                <TableHead className="px-3">版本</TableHead>
                 {showSizes ? (
                   <>
                     <SortableHeader
@@ -214,31 +216,31 @@ export function LocalPackagesPage() {
                     />
                   </>
                 ) : null}
-                <th className="px-3">来源</th>
-                <th className="px-3">路径</th>
-              </tr>
-            </thead>
-            <tbody>
+                <TableHead className="px-3">来源</TableHead>
+                <TableHead className="px-3">路径</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.length === 0 ? (
-                <tr className="h-table-row border-b border-line">
-                  <td className="px-3 text-muted" colSpan={showSizes ? 7 : 5}>
+                <TableRow className="h-table-row border-b border-line">
+                  <TableCell className="px-3 text-muted" colSpan={showSizes ? 7 : 5}>
                     {query.isLoading
                       ? "正在读取已安装软件…"
                       : keyword.trim() || source !== "all"
                         ? "无匹配软件"
                         : "未找到已安装软件"}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 rows.map((item, idx) => (
-                  <tr
+                  <TableRow
                     key={`${item.source}-${item.name}-${item.path}`}
                     className="h-table-row border-b border-line"
                   >
-                    <td className="px-3 text-center font-mono text-muted">
+                    <TableCell className="px-3 text-center font-mono text-muted">
                       {idx + 1}
-                    </td>
-                    <td className="px-3">
+                    </TableCell>
+                    <TableCell className="px-3">
                       <div className="flex items-center gap-2">
                         <LocalAppIcon path={item.path} />
                         <span className="truncate">{item.name}</span>
@@ -246,34 +248,34 @@ export function LocalPackagesPage() {
                           <span className="shrink-0 text-xs text-muted">{item.fileName}</span>
                         ) : null}
                       </div>
-                    </td>
-                    <td className="px-3 font-mono">{item.version || "—"}</td>
+                    </TableCell>
+                    <TableCell className="px-3 font-mono">{item.version || "—"}</TableCell>
                     {showSizes ? (
                       <>
-                        <td className="whitespace-nowrap px-3 text-right font-mono tabular-nums">
+                        <TableCell className="whitespace-nowrap px-3 text-right font-mono tabular-nums">
                           {renderSize(item, "appSize")}
-                        </td>
-                        <td className="whitespace-nowrap px-3 text-right font-mono tabular-nums">
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-3 text-right font-mono tabular-nums">
                           {renderSize(item, "dataSize")}
-                        </td>
+                        </TableCell>
                       </>
                     ) : null}
-                    <td className="px-3">
+                    <TableCell className="px-3">
                       <Tag>{sourceLabel(item.source)}</Tag>
-                    </td>
-                    <td className="max-w-[360px] px-3 font-mono text-muted">
+                    </TableCell>
+                    <TableCell className="max-w-[360px] px-3 font-mono text-muted">
                       <div className="flex min-w-0 items-center gap-1">
                         <span className="min-w-0 truncate" data-tip={item.path || ""} data-tip-overflow="">
                           {item.path || "—"}
                         </span>
                         {item.path ? <TextCopy text={item.path} label={`复制路径（${item.name}）`} /> : null}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
       </div>
     </Page>
   );

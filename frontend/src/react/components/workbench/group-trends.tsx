@@ -1,3 +1,4 @@
+import { Button } from "@/react/components/ui/button";
 import {
   AlertCircle,
   CheckCircle2,
@@ -31,7 +32,7 @@ export function GroupTrends({
 }) {
   return (
     <div
-      className={`group-trend-grid${names.length === 1 ? " is-single" : ""}`}
+      className={`group-trend-grid grid grid-cols-2 @max-[901px]/workbench-group:grid-cols-1${names.length === 1 ? " is-single grid-cols-1!" : ""}`}
     >
       {names.map((name) => {
         const snap = snapshots.get(name);
@@ -52,19 +53,18 @@ export function GroupTrends({
                   ? `${alerts.join("、")}达到危险档`
                   : "运行正常";
         return (
-          <article className="group-trend-host" key={name}>
-            <header className="group-trend-heading">
-            <button
-              type="button"
-              className="group-trend-name"
+          <article className="group-trend-host min-w-0 border-b border-line py-3 pr-5 even:border-l even:pr-0 even:pl-5 @max-[901px]/workbench-group:pr-0 @max-[901px]/workbench-group:even:border-l-0 @max-[901px]/workbench-group:even:pl-0" key={name}>
+            <header className="group-trend-heading flex items-center justify-between flex-wrap gap-y-2 gap-x-3 mb-2">
+            <Button variant="plain"
+              className="group-trend-name min-w-0 flex items-center gap-2 text-[16px] min-h-8.5 max-w-full text-left focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2"
               onClick={() => onOpen(name)}
             >
               <Server size={26} />
-              <strong>{name}</strong>
+              <strong className="truncate font-semibold">{name}</strong>
               <ChevronRight size={16} />
-            </button>
+            </Button>
             <p
-              className={`group-trend-status ${bad || alerts.length ? "text-danger" : ov ? "text-success-text" : "text-muted"}`}
+              className={`group-trend-status flex items-center gap-[7px] text-[12px] m-0 ${bad || alerts.length ? "text-danger" : ov ? "text-success-text" : "text-muted"}`}
               title={snap?.error}
             >
               {bad || alerts.length ? (
@@ -83,7 +83,7 @@ export function GroupTrends({
               to={to}
               onOpen={(metric) => onOpen(name, metric)}
             />
-            <footer>
+            <footer className="mt-1 flex flex-wrap items-center gap-4 border-t border-line pt-2 text-[12px] text-muted [&_span]:flex [&_span]:items-center [&_span]:gap-1.5">
               <span>
                 <HardDrive size={15} />
                 磁盘 {disk ? `${disk.percent.toFixed(1)}%` : "—"}

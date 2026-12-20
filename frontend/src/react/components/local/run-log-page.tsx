@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
@@ -115,54 +116,54 @@ export function RunLogPage() {
 
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold text-ink">按日汇总</h2>
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="text-xs font-semibold text-muted">
-              <tr className="h-table-head">
-                <th className={TH}>日期</th>
-                <th className={cn(TH, "w-32 text-right")}>启动次数</th>
-                <th className={cn(TH, "w-48 text-right")}>在线时长</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table>
+            <TableHeader className="text-xs font-semibold text-muted">
+              <TableRow className="h-table-head">
+                <TableHead className={TH}>日期</TableHead>
+                <TableHead className={cn(TH, "w-32 text-right")}>启动次数</TableHead>
+                <TableHead className={cn(TH, "w-48 text-right")}>在线时长</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {days.length === 0 ? (
                 <EmptyRow colSpan={3} />
               ) : (
                 days.map((d) => (
-                  <tr key={d.day} className="h-table-row border-b border-line">
-                    <td className="px-3 font-mono tabular-nums">{formatDayLabel(d.day, now)}</td>
-                    <td className="px-3 text-right font-mono tabular-nums">{d.launches}</td>
-                    <td className="px-3 text-right font-mono tabular-nums">{formatSpan(d.totalMs)}</td>
-                  </tr>
+                  <TableRow key={d.day} className="h-table-row border-b border-line">
+                    <TableCell className="px-3 font-mono tabular-nums">{formatDayLabel(d.day, now)}</TableCell>
+                    <TableCell className="px-3 text-right font-mono tabular-nums">{d.launches}</TableCell>
+                    <TableCell className="px-3 text-right font-mono tabular-nums">{formatSpan(d.totalMs)}</TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </section>
 
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-semibold text-ink">启动明细</h2>
-          <table className="w-full border-collapse text-left text-sm">
-            <thead className="text-xs font-semibold text-muted">
-              <tr className="h-table-head">
-                <th className={cn(TH, "w-12 text-center")}>序</th>
-                <th className={TH}>启动时间</th>
-                <th className={TH}>退出时间</th>
-                <th className={cn(TH, "text-right")}>在线时长</th>
-                <th className={TH}>退出方式</th>
-                <th className={TH}>版本</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table>
+            <TableHeader className="text-xs font-semibold text-muted">
+              <TableRow className="h-table-head">
+                <TableHead className={cn(TH, "w-12 text-center")}>序</TableHead>
+                <TableHead className={TH}>启动时间</TableHead>
+                <TableHead className={TH}>退出时间</TableHead>
+                <TableHead className={cn(TH, "text-right")}>在线时长</TableHead>
+                <TableHead className={TH}>退出方式</TableHead>
+                <TableHead className={TH}>版本</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {inRange.length === 0 ? (
                 <EmptyRow colSpan={6} />
               ) : (
                 inRange.map((e, index) => (
-                  <tr key={e.id} className="h-table-row border-b border-line">
-                    <td className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+                  <TableRow key={e.id} className="h-table-row border-b border-line">
+                    <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
                       {index + 1}
-                    </td>
-                    <td className="px-3 font-mono tabular-nums">{formatDateTime(e.startAt)}</td>
-                    <td className="px-3 font-mono tabular-nums">
+                    </TableCell>
+                    <TableCell className="px-3 font-mono tabular-nums">{formatDateTime(e.startAt)}</TableCell>
+                    <TableCell className="px-3 font-mono tabular-nums">
                       {e.status === "running" ? (
                         <span className="text-muted">—</span>
                       ) : (
@@ -170,17 +171,17 @@ export function RunLogPage() {
                           {formatDateTime(e.endAt)}
                         </span>
                       )}
-                    </td>
-                    <td className="px-3 text-right font-mono tabular-nums">{formatSpan(e.durationMs)}</td>
-                    <td className="px-3">
+                    </TableCell>
+                    <TableCell className="px-3 text-right font-mono tabular-nums">{formatSpan(e.durationMs)}</TableCell>
+                    <TableCell className="px-3">
                       <Tag tone={STATUS_META[e.status].tone}>{STATUS_META[e.status].label}</Tag>
-                    </td>
-                    <td className="px-3 font-mono text-xs text-muted">{e.version || "—"}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="px-3 font-mono text-xs text-muted">{e.version || "—"}</TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </section>
       </div>
     </Page>
@@ -211,10 +212,10 @@ function StatBlock({
 
 function EmptyRow({ colSpan }: { colSpan: number }) {
   return (
-    <tr className="h-table-row border-b border-line">
-      <td className="px-3 text-muted" colSpan={colSpan}>
+    <TableRow className="h-table-row border-b border-line">
+      <TableCell className="px-3 text-muted" colSpan={colSpan}>
         所选范围内没有记录
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
