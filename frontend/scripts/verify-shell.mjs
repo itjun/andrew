@@ -74,7 +74,10 @@ if (app.includes("<HostWorkbenchHeader") ||
 }
 ok("React shell and workspace navigation markers present");
 
-const shellStyles = fs.readFileSync(path.join(root, "src/react/styles/globals.css"), "utf8");
+const styleDir = path.join(root, "src/react/styles");
+const shellStyles = fs.readFileSync(path.join(styleDir, "globals.css"), "utf8")
+  .replace(/@import\s+["'](\.\/[^"']+\.css)["'];/g, (_, name) =>
+    fs.readFileSync(path.join(styleDir, name), "utf8"));
 if (shellStyles.includes("--shell-gutter")) fail("collapsed shell gutter should be gone");
 if (!shellStyles.includes(".glass-chrome")) fail("shared chrome rule missing");
 if (!rail.includes("glass-chrome")) fail("sidebar chrome is missing");
@@ -93,8 +96,12 @@ if (!/background-color:\s*var\(--color-surface\)/.test(shellStyles)) {
 if (!/\.glass-chrome-main\s*\{[^}]*var\(--color-surface\)/s.test(shellStyles)) {
   fail("content must retain the opaque surface background in every material mode");
 }
-const overviewStyles = fs.readFileSync(path.join(root, "src/react/components/overview/device-overview.css"), "utf8");
-if (overviewStyles.includes("--color-canvas")) {
+const overviewDir = path.join(root, "src/react/components/overview");
+const overviewStyles = fs.readdirSync(overviewDir)
+  .filter(file => /\.(tsx?|css)$/.test(file))
+  .map(file => fs.readFileSync(path.join(overviewDir, file), "utf8"))
+  .join("\n");
+if (overviewStyles.includes("--color-canvas") || /\bbg-canvas\b/.test(overviewStyles)) {
   fail("overview must inherit the surface content plane; canvas is reserved for window chrome");
 }
 ok("overview retains the shared content surface");
@@ -129,7 +136,7 @@ const sidebarState = fs.readFileSync(path.join(root, "src/react/state/sidebar.ts
 if (/WindowChrome|useNavHistory|useSidebar|Backslash|KeyB/.test(chrome)) fail("removed navigation actions must not remain in the window controls");
 if (/matchMedia|closeOverlay|SIDEBAR_OPEN_KEY/.test(sidebarState)) fail("B must stay visible, including narrow windows and old saved collapsed state");
 if (!sidebarState.includes("1pannel-sidebar-widths")) fail("sidebar widths must persist per module");
-if (!/grid-template-rows:\s*minmax\(0, 1fr\)/.test(shellStyles)) fail("B/C must fill the height without a reserved toolbar row");
+if (!/className="shell-columns [^"]*\bgrid\b[^"]*\bgrid-rows-1\b/.test(layout)) fail("B/C must fill the height without a reserved toolbar row");
 if (!/\.workspace-sidebar \.glass-chrome button\[aria-current="page"\][^{]*\{[^}]*var\(--color-nav-selected-gradient\)[^}]*var\(--color-nav-selected-text\)/s.test(shellStyles)) {
   fail("the active navigation row must use the secondary navigation selection colors");
 }

@@ -1,11 +1,5 @@
-import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import * as RadioPrimitive from "@radix-ui/react-radio-group";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/react/lib/utils";
 
 export type RadioOption<T extends string> = {
@@ -14,20 +8,25 @@ export type RadioOption<T extends string> = {
   disabled?: boolean;
 };
 
-/**
- * 按钮式单选组（照 TDesign RadioGroup variant="default-filled"）：少量互斥选项。
- *
- * - raised 底轨道 + 2px 内边距；选项 28px 高；选中项使用内容区选中底色和文字 + 600 字重。
- * - 选中底块在选项间滑动（--duration-moderate）；减少动态效果时直接跳。
- * - role="radiogroup"，左右 / 上下键切换并聚焦，Tab 只停在选中项上。
- */
+export function RadioGroupItem({ className, ...props }: ComponentProps<typeof RadioPrimitive.Item>) {
+  return (
+    <RadioPrimitive.Item
+      data-slot="radio-group-item"
+      className={cn(
+        "relative z-10 inline-flex h-7 items-center rounded-tag px-3 text-sm whitespace-nowrap motion-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-focus disabled:cursor-not-allowed",
+        "data-[state=checked]:font-semibold data-[state=checked]:text-item-selected-text",
+        "data-[state=unchecked]:text-ink data-[state=unchecked]:enabled:hover:bg-item-hover",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+// 分段单选的底块随所选项宽度和位置移动。
 export function RadioGroup<T extends string>({
-  value,
-  onChange,
-  options,
-  disabled = false,
-  className,
-  "aria-label": ariaLabel,
+  value, onChange, options, disabled = false, className, "aria-label": ariaLabel,
 }: {
   value: T;
   onChange: (value: T) => void;
@@ -36,88 +35,73 @@ export function RadioGroup<T extends string>({
   className?: string;
   "aria-label"?: string;
 }) {
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [indicator, setIndicator] = useState<CSSProperties>({ opacity: 0 });
+  const root = useRef<HTMLDivElement>(null);
   const selectedIndex = options.findIndex((item) => item.value === value);
+  const stepping = useRef(false);
+  const [indicator, setIndicator] = useState<CSSProperties>({ opacity: 0 });
 
-  // 选中底块跟随选中项的位置和宽度
   useLayoutEffect(() => {
-    const el = itemRefs.current[selectedIndex];
+    const el = root.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
     if (!el) {
       setIndicator({ opacity: 0 });
       return;
     }
-    setIndicator({ left: el.offsetLeft, width: el.offsetWidth, opacity: 1 });
-  }, [selectedIndex, options]);
-
-  function move(from: number, step: 1 | -1) {
-    const count = options.length;
-    let index = from;
-    for (let i = 0; i < count; i += 1) {
-      index = (index + step + count) % count;
-      if (!options[index].disabled) {
-        onChange(options[index].value);
-        itemRefs.current[index]?.focus();
-        return;
-      }
+    function measure() {
+      if (el) setIndicator({ left: el.offsetLeft, width: el.offsetWidth, opacity: 1 });
     }
-  }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value, options]);
 
-  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      move(index, 1);
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      move(index, -1);
-    }
+  // Radix 默认在下一帧移动焦点。快速按下又松开方向键时，可能只聚焦而没有选中。
+  // 桌面分段控件在同一次按键中移动并选择，仍由原语统一派发值和表单事件。
+  function move(event: KeyboardEvent<HTMLButtonElement>) {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
+      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step || !root.current) return;
+    event.preventDefault();
+    const items = Array.from(root.current.querySelectorAll<HTMLButtonElement>('button[role="radio"]:enabled'));
+    if (!items.length) return;
+    const next = items[(items.indexOf(event.currentTarget) + step + items.length) % items.length];
+    stepping.current = true;
+    next.focus();
+    stepping.current = false;
+    next.click();
   }
 
   return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
+    <RadioPrimitive.Root
+      ref={root}
+      data-slot="radio-group"
+      value={value}
+      onValueChange={(next) => onChange(next as T)}
+      disabled={disabled}
+      tabIndex={-1}
       aria-disabled={disabled || undefined}
-      className={cn(
-        "relative inline-flex rounded-control bg-raised p-0.5",
-        disabled && "opacity-50",
-        className,
-      )}
+      aria-label={ariaLabel}
+      className={cn("relative inline-flex rounded-control bg-raised p-0.5", disabled && "opacity-50", className)}
     >
       <span
         aria-hidden
         style={indicator}
-        className="motion-segment absolute top-0.5 bottom-0.5 rounded-tag bg-item-selected"
+        className="absolute inset-y-0.5 rounded-tag bg-item-selected transition-[left,width] duration-(--duration-moderate) ease-standard motion-reduce:transition-none"
       />
-      {options.map((item, index) => {
-        const selected = index === selectedIndex;
-        let tabIndex = -1;
-        if (selected || (selectedIndex < 0 && index === 0)) {
-          tabIndex = 0;
-        }
-        return (
-          <button
-            key={item.value}
-            ref={(el) => {
-              itemRefs.current[index] = el;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            tabIndex={tabIndex}
-            disabled={disabled || item.disabled}
-            onClick={() => onChange(item.value)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-            className={cn(
-              "relative z-10 inline-flex h-7 items-center rounded-tag px-3 text-sm whitespace-nowrap motion-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-focus disabled:cursor-not-allowed",
-              selected ? "font-semibold text-item-selected-text" : "text-ink enabled:hover:bg-item-hover",
-              item.disabled && "text-muted",
-            )}
-          >
-            {item.label}
-          </button>
-        );
-      })}
-    </div>
+      {options.map((item, index) => (
+        <RadioGroupItem
+          key={item.value}
+          value={item.value}
+          disabled={item.disabled}
+          tabIndex={index === Math.max(0, selectedIndex) ? 0 : -1}
+          onKeyDown={move}
+          onFocus={(event) => { if (stepping.current) event.preventDefault(); }}
+          onClick={index === selectedIndex ? () => onChange(item.value) : undefined}
+          className={item.disabled ? "disabled:data-[state=checked]:text-muted disabled:data-[state=unchecked]:text-muted" : undefined}
+        >
+          {item.label}
+        </RadioGroupItem>
+      ))}
+    </RadioPrimitive.Root>
   );
 }

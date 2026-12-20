@@ -84,13 +84,13 @@ describe("概览资源展示", () => {
     expect(visibleText(html)).not.toContain("资源状态");
     expect(displayedValues(html)).toEqual(["2.16", "28.3%", "42.1%", "38.2%"]);
     expect((html.match(/role="meter"/g) || []).length).toBe(4);
-    const rings = html.match(/<svg viewBox="0 0 128 128"[\s\S]*?<\/svg>/g) || [];
+    const rings = html.match(/<svg[^>]* viewBox="0 0 128 128"[\s\S]*?<\/svg>/g) || [];
     expect(rings).toHaveLength(4);
     for (const ring of rings) {
       expect(ring).not.toContain("<rect");
       expect(ring.match(/<circle /g)).toHaveLength(2);
     }
-    expect(html.match(/class="overview-metric-label">[^<]+<\/span>/g)).toHaveLength(4);
+    expect(html.match(/class="overview-metric-label(?: [^"]*)?">[^<]+<\/span>/g)).toHaveLength(4);
     expect(visibleText(html)).not.toContain("运行正常");
     expect(overviewStatusSentence(metrics())).toEqual({ text: "运行正常", tone: "ok" });
   });
@@ -290,7 +290,7 @@ test("概览进程保持采集顺序，只取前五，失败和读取中不给�
   expect(visibleText(ready)).not.toContain("全部进程");
   expect(ready).toContain('aria-label="全部进程"');
   expect(ready).not.toContain("结束进程");
-  const body = ready.match(/<tbody>[\s\S]*<\/tbody>/)?.[0] || "";
+  const body = ready.match(/<tbody[^>]*>[\s\S]*<\/tbody>/)?.[0] || "";
   expect((body.match(/<tr /g) || []).length).toBe(5);
   const empty = renderToStaticMarkup(createElement(HostOverviewProcesses, { phase: "ready", rows: [], onOpenAll: () => {} }));
   expect(visibleText(empty)).toContain("没有进程");

@@ -6,12 +6,13 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { cn } from "@/react/lib/utils";
 
 /*
-  确认框 / 提示框（照 TDesign DialogPlugin.confirm / alert），替代系统原生弹窗。
+  确认框 / 提示框，替代系统原生弹窗。
 
   - confirmDialog({...}) 返回 Promise<boolean>：点确认为 true，取消 / Esc / 点遮罩为 false。
   - alertDialog({...}) 只有一个「知道了」，关闭后 resolve。
@@ -130,14 +131,14 @@ export function DialogHost() {
               className={cn("mt-0.5 size-5 shrink-0", THEME_ICON_CLASS[current.theme])}
               strokeWidth={1.5}
             />
-            <div className="min-w-0 flex-1">
+            <DialogHeader>
               <DialogTitle>{current.title}</DialogTitle>
               {current.body ? (
                 <DialogDescription className="mt-2 text-sm break-words whitespace-pre-line text-muted">
                   {current.body}
                 </DialogDescription>
               ) : null}
-            </div>
+            </DialogHeader>
           </div>
           <DialogFooter>
             {current.kind === "confirm" ? (

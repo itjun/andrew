@@ -4,10 +4,12 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ComponentProps,
   type ReactNode,
   type RefObject,
 } from "react";
-import { createPortal } from "react-dom";
+import { Portal } from "@radix-ui/react-portal";
+import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { animateSmooth, REDUCED_MOTION, SMOOTH, type SmoothFlight } from "@/react/lib/smooth";
 import { cn } from "@/react/lib/utils";
 
@@ -231,18 +233,14 @@ export function Popup({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  // 外点 / Esc 关闭
+  // Wails 的全局快捷键和外层 Dialog 也监听 Escape，先在 window 捕获。
   useEffect(() => {
     if (!open) return;
-
     function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (panel?.contains(target)) return;
-      if (anchorRef.current?.contains(target)) return;
+      const target = event.target;
+      if (!(target instanceof Node) || panel?.contains(target) || anchorRef.current?.contains(target)) return;
       onCloseRef.current();
     }
-
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       // 在 window 捕获阶段拦下，Esc 只关浮层，不会顺带关掉外层 Dialog
@@ -262,22 +260,33 @@ export function Popup({
 
   if (!open && !isRetained) return null;
 
-  // pointer-events-auto：Radix 模态 Dialog 打开时会把 body 设成 pointer-events: none，
-  // 浮层挂在 body 上要自己放开；React 事件沿组件树冒泡，Dialog 不会把它当成外部点击。
-  return createPortal(
-    <div
-      ref={setPanel}
-      data-placement={placement}
-      data-open={open}
-      inert={!open}
-      style={style}
+  return (
+    <Portal asChild container={document.body}>
+      <PopoverContent
+        ref={setPanel}
+        data-placement={placement}
+        data-open={open}
+        inert={!open}
+        style={style}
+        className={className}
+      >
+        {children}
+      </PopoverContent>
+    </Portal>
+  );
+}
+
+// Portal 中的面板属于 Dialog 内部。用 Branch 标记点击范围，关闭时就把 Esc 交还给 Dialog，
+// 避免退场动画保留的面板继续占用 Radix 最上层。
+export function PopoverContent({ className, ...props }: ComponentProps<typeof DismissableLayerBranch>) {
+  return (
+    <DismissableLayerBranch
+      data-slot="popover-content"
       className={cn(
-        "react-popup motion-popup pointer-events-auto z-50 box-border rounded-panel border border-line bg-surface text-sm text-ink",
+        "react-popup motion-popup pointer-events-auto z-50 box-border rounded-panel border border-border bg-popover text-sm text-popover-foreground",
         className,
       )}
-    >
-      {children}
-    </div>,
-    document.body,
+      {...props}
+    />
   );
 }

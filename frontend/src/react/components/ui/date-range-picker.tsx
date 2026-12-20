@@ -20,7 +20,7 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 type Side = 0 | 1;
 
 /**
- * 日期时间区间选择器（结构与交互照 TDesign DateRangePicker + enableTimePicker，外观走本仓库 token）。
+ * 日期时间区间选择器，日期和时分秒共用一个确认动作。
  *
  * - 触发器一个输入框，显示「开始 ~ 结束」。
  * - 面板：上方开始 / 结束两个框（当前编辑侧 accent 描边）；左边月历，右边时 / 分两列；底部「此刻」「确定」。
@@ -112,9 +112,9 @@ export function DateRangePicker({
 
   return (
     <>
-      <button
+      <Button
         ref={triggerRef}
-        type="button"
+        variant="field"
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -126,7 +126,7 @@ export function DateRangePicker({
           }
         }}
         className={cn(
-          "motion-field inline-flex h-8 items-center gap-2 rounded-control pl-3 pr-2 text-left text-sm text-ink disabled:cursor-not-allowed disabled:text-muted",
+          "inline-flex h-8 items-center gap-2 pl-3 pr-2 disabled:text-muted",
           open && "motion-field-active",
           className,
         )}
@@ -137,7 +137,7 @@ export function DateRangePicker({
           {end ? formatDisplay(end) : <span className="text-muted">结束时间</span>}
         </span>
         <Calendar aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
-      </button>
+      </Button>
 
       <Popup open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} className="p-3">
         <div className="mb-3 flex gap-2">
@@ -189,13 +189,13 @@ export function DateRangePicker({
         </div>
 
         <div className="mt-3 flex items-center justify-between border-t border-line pt-3">
-          <button
-            type="button"
+          <Button
+            variant="link"
             onClick={pickNow}
-            className="rounded-control px-2 py-1 text-sm text-link motion-colors hover:bg-item-hover"
+            className="rounded-control px-2 py-1 text-sm motion-colors hover:bg-item-hover"
           >
             此刻
-          </button>
+          </Button>
           <Button variant="primary" size="sm" disabled={!canConfirm} onClick={confirm}>
             确定
           </Button>
@@ -218,16 +218,16 @@ function SideField({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="field"
       onClick={onClick}
       className={cn(
-        "motion-field h-8 flex-1 rounded-control px-3 text-left font-mono text-sm tabular-nums text-ink",
+        "h-8 flex-1 px-3 font-mono tabular-nums",
         active && "motion-field-active",
       )}
     >
       {value ? formatDisplay(value) : <span className="text-muted">{label}</span>}
-    </button>
+    </Button>
   );
 }
 
@@ -324,21 +324,21 @@ function CalendarPanel({
           }
 
           return (
-            <button
+            <Button
               key={day.getTime()}
-              type="button"
+              variant="cell"
               onClick={() => onPickDay(day)}
               onMouseEnter={() => onHoverDay(startOfDay(day))}
               aria-label={formatDisplay(day).slice(0, 10)}
               aria-pressed={isEndpoint}
               className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-control text-sm tabular-nums motion-colors",
+                "size-8",
                 cellClass,
                 isToday && !isEndpoint && "border border-accent",
               )}
             >
               {day.getDate()}
-            </button>
+            </Button>
           );
         })}
       </div>
@@ -356,14 +356,14 @@ function NavButton({
   children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="icon"
       aria-label={label}
       onClick={onClick}
-      className="flex h-7 w-7 items-center justify-center rounded-control text-muted motion-colors hover:bg-item-hover hover:text-ink"
+      className="flex"
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -391,17 +391,17 @@ function TimeColumn({
     // 高度 = 月历高度（标题 28 + 8 + 星期 28 + 6 行 × 32），两边齐平
     <div ref={listRef} className="h-64 w-12 overflow-y-auto">
       {items.map((n) => (
-        <button
+        <Button
           key={n}
-          type="button"
+          variant="cell"
           onClick={() => onPick(n)}
           className={cn(
-            "flex h-7 w-full items-center justify-center rounded-control text-sm tabular-nums motion-colors",
+            "h-7 w-full",
             n === selected ? "bg-item-selected text-item-selected-text" : "text-ink hover:bg-item-hover",
           )}
         >
           {pad2(n)}
-        </button>
+        </Button>
       ))}
     </div>
   );

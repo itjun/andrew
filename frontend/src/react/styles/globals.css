@@ -1,4 +1,27 @@
 @import "tailwindcss";
+@import "./workspace.css";
+
+@custom-variant dark (&:where(.dark, .dark *, .board-mode, .board-mode *, .board-dialog, .board-dialog *, .board-http, .board-http *));
+
+/* shadcn 的语义色直接读取所在区域的 Andrew 色板，切换外观和大屏局部主题时一起更新。 */
+@theme inline {
+  --color-background: var(--color-canvas);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-surface);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary-foreground: var(--color-on-accent);
+  --color-secondary: var(--color-raised);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted-foreground: var(--color-muted);
+  --color-accent-foreground: var(--color-on-accent);
+  --color-border: var(--color-line);
+  --color-input: var(--color-line-strong);
+  --color-ring: var(--color-accent-focus);
+  --color-destructive: var(--color-danger);
+  --color-destructive-foreground: var(--color-on-danger);
+}
 
 /* static：Tailwind 4 默认只输出被工具类引用到的变量，这里的 token 还会被
    JS（lib/utils.ts readThemeColor）、内联样式和图表库直接读，必须全部落到 :root。 */
@@ -685,548 +708,36 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
 }
 .io-readout-write::before { background: var(--color-io-write); }
 
-/* 小字号主按钮的浅色悬停保留实底，深色悬停改配白字。 */
-[data-variant="primary"]:hover:not(:active) {
-  outline: 1px solid var(--color-primary-hover);
-  outline-offset: -1px;
-}
-html.dark [data-variant="primary"]:hover:not(:active),
-:is(.board-mode, .board-dialog) [data-variant="primary"]:hover:not(:active) {
-  background-color: var(--color-primary-hover);
-  color: var(--color-on-accent-hover);
-}
-[data-variant="primary"]:focus-visible {
-  outline: 2px solid var(--color-accent-focus);
-  outline-offset: 2px;
-}
-
-/* 通栏里的 secondary 按钮和输入框用内容面底色。 */
-.shell-app-toolbar [data-variant="secondary"]:not([aria-pressed="true"]),
+/* 通栏输入框落在内容区底色上，路径条保持透明。 */
 .shell-app-toolbar .motion-field:not(.motion-field-quiet) {
-  background-color: var(--color-surface);
-}
-
-.shell-app-toolbar :is([data-variant="secondary"], [data-variant="ghost"]):not([aria-pressed="true"]):not(:disabled):hover {
-  background-color: var(--color-item-hover);
+  @apply bg-surface;
 }
 
 /* 侧栏边缘平时靠底色区分，调宽时显示交互提示。 */
 .sidebar-splitter:hover .sidebar-splitter-line {
-  background-color: var(--color-accent-focus);
-  width: 2px;
-  left: -1px;
+  @apply -left-px w-0.5 bg-ring;
 }
 
 .sidebar-splitter.is-keyboard-navigation:focus-visible .sidebar-splitter-line {
-  background-color: var(--color-accent);
-  width: 2px;
-  left: -1px;
+  @apply -left-px w-0.5 bg-accent;
 }
 
 .sidebar-splitter.is-active .sidebar-splitter-line {
-  background-color: var(--color-accent);
-  width: 3px;
-  left: -1.5px;
+  @apply -left-[1.5px] w-[3px] bg-accent;
 }
 
-/* 顶栏以下的内容体：贴边可滚动，直接落在 surface 内容平面上。 */
+/* 工作台的滚动视口贴边，外壳负责控制溢出。 */
 .content-float {
-  flex: 1 1 0%;
-  min-width: 0;
-  min-height: 0;
+  @apply min-h-0 min-w-0 flex-1 overscroll-contain;
   overflow: auto;
-  overscroll-behavior: contain;
 }
 
-/* 区块表面（docs/design/specification.md §8.1）：扁平化后与内容平面同色，无描边、无圆角、无阴影，卡片自然消失。
-   需要裁切内容时再加 overflow-hidden（表格/列表）。 */
-.surface-float {
-  border-radius: var(--radius-surface);
-  background-color: var(--color-surface);
+@utility surface-float {
+  @apply rounded-surface bg-card;
 }
 
-.gap-card {
+@utility gap-card {
   gap: var(--gap-card);
-}
-
-/* 首页横向机柜（docs/design/specification.md §9）：机柜纵向堆叠，组内主机横向排列。
-   分组按主机数跨列，按已有顺序自然换行，不密集回填；列数由实际内容宽度计算。 */
-.host-rack-lane {
-  position: relative;
-  display: grid;
-  align-items: start;
-  gap: var(--gap-card);
-}
-
-/* 空机柜仍能接收分组，包含只有置顶块的机柜。 */
-.host-rack-lane[data-rack-active="true"] {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-  border-radius: var(--radius-panel);
-}
-
-.host-rack-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--host-rack-column);
-  max-width: 100%;
-  min-height: 56px;
-  border: 1px dashed var(--color-line-strong);
-  border-radius: var(--radius-panel);
-  color: var(--color-muted);
-}
-
-/* 两排之间「在此插入新排」：横向 3px 线落在排间距中线，外圈 accent-soft 柔光保证一眼可见 */
-.host-rack-lane-insert {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(var(--gap-section) / -2 - 1.5px);
-  height: 3px;
-  background-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-soft);
-}
-
-/* 拖拽分组时最后一排下方的「新建一排」落区 */
-.host-rack-new-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 56px;
-  border: 1px dashed var(--color-line-strong);
-  border-radius: var(--radius-panel);
-  color: var(--color-muted);
-  transition:
-    color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard),
-    border-color var(--duration-base) var(--ease-standard);
-}
-
-.host-rack-new-row[data-active="true"] {
-  border-color: var(--color-accent);
-  background-color: var(--color-accent-soft);
-  color: var(--color-accent);
-}
-
-.host-rack-block {
-  position: relative;
-  min-width: 0;
-  max-width: 100%;
-  padding: var(--gap-card);
-  border-radius: var(--radius-panel);
-  background-color: var(--color-raised);
-  transition:
-    background-color var(--duration-base) var(--ease-standard),
-    opacity var(--duration-base) var(--ease-standard);
-}
-
-.host-home-dragging,
-.host-home-dragging * {
-  cursor: grabbing !important;
-}
-
-.host-rack-block[data-drag-source],
-.host-rack-row[data-drag-source] {
-  opacity: 0.45;
-}
-
-.host-rack-row {
-  transition:
-    background-color var(--duration-base) var(--ease-standard),
-    color var(--duration-base) var(--ease-standard),
-    opacity var(--duration-base) var(--ease-standard);
-  touch-action: none;
-}
-
-.host-rack-row:focus-visible {
-  outline-style: solid;
-  outline-offset: -2px;
-}
-
-.host-home-page [data-group-head] {
-  touch-action: none;
-}
-
-.host-rack-host-insert {
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--color-accent);
-  pointer-events: none;
-  animation: motion-fade-in var(--duration-base) var(--ease-out);
-}
-
-.host-rack-host-insert[data-side="before"] { top: 0; }
-.host-rack-host-insert[data-side="after"] { bottom: 0; }
-
-/* A translucent name follows the pointer without intercepting drop targets. */
-.host-drag-preview {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 110;
-  width: max-content;
-  max-width: min(var(--host-rack-column), calc(100vw - 16px));
-  pointer-events: none;
-  user-select: none;
-  will-change: transform;
-}
-
-.host-drag-label {
-  overflow: hidden;
-  padding: 0 12px;
-  border-radius: var(--radius-control);
-  background: var(--color-accent-soft);
-  color: var(--color-ink);
-  line-height: 40px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0.75;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .host-rack-block,
-  .host-rack-row,
-  .host-rack-new-row {
-    transition: none !important;
-    animation: none !important;
-  }
-  .host-rack-host-insert { animation: none !important; }
-}
-
-.host-rack-block[data-drop-active="true"] {
-  background-color: var(--color-accent-soft);
-  outline: 2px solid var(--color-accent);
-  outline-offset: -2px;
-}
-
-/* 分组拖拽插入线：落在目标块左侧（或排末块右侧）的间距中线，高度取该块高度；
-   3px accent 线 + accent-soft 柔光，排首 / 排末的线落在内容区 16px 安全边距内，不会被裁切 */
-.host-rack-insert {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-soft);
-}
-
-.host-rack-insert[data-side="before"] {
-  left: calc(var(--gap-card) / -2 - 1.5px);
-}
-
-.host-rack-insert[data-side="after"] {
-  right: calc(var(--gap-card) / -2 - 1.5px);
-}
-
-/* 表格列宽拖拽标记：悬停列边界热区 / 拖动时出现，贯穿表头与全部行；left 为列边界 x */
-.table-col-resize-guide {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  width: 2px;
-  margin-left: -1px;
-  background-color: var(--color-accent);
-  pointer-events: none;
-}
-
-/* 表格列顺序拖拽插入线：与首页分组插入线同款（3px accent + accent-soft 柔光），left 为落点列边界 x */
-.table-col-insert {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  width: 3px;
-  margin-left: -1.5px;
-  background-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent-soft);
-  pointer-events: none;
-}
-
-/* 行内编辑按钮：仅行悬停 / 行内键盘聚焦时出现，始终占位避免跳动 */
-.host-rack-edit {
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--duration-base) var(--ease-standard),
-    visibility var(--duration-base) var(--ease-standard),
-    color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard);
-}
-
-.host-rack-row:hover .host-rack-edit,
-.host-rack-row:focus-within .host-rack-edit {
-  opacity: 1;
-  visibility: visible;
-}
-
-/* B 区列表项：企微会话行式，左右各 8px 内缩、圆角 6、行高 44（H2）。 */
-.rail-item {
-  position: relative;
-  width: calc(100% - 16px);
-  margin-left: 8px;
-  margin-right: 8px;
-  border-radius: var(--radius-panel);
-  min-height: 44px;
-}
-
-.rail-host-lamp {
-  display: inline-grid;
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  place-items: center;
-}
-
-.rail-host-lamp::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-muted);
-}
-
-.rail-host-lamp[data-tone="ok"]::before { background: var(--meter-ok); }
-.rail-host-lamp[data-tone="warn"]::before { background: var(--meter-warn); }
-.rail-host-lamp[data-tone="danger"]::before { background: var(--meter-danger); }
-
-
-/* 一级图标栏（docs/design/specification.md §4.1）：72px 通顶，企微式冷蓝灰 + 右发丝线 */
-.module-rail {
-  width: 72px;
-  min-width: 72px;
-  background-color: var(--color-rail);
-  border-right: 1px solid var(--color-rail-line);
-}
-
-/* A：未选灰图标；当前项淡蓝浅底 + 蓝图标（企微一级栏，不是重蓝块）。 */
-.module-rail-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 56px;
-  height: 52px;
-  border-radius: var(--radius-control);
-  color: var(--color-muted);
-  font-size: 12px;
-  line-height: 16px;
-  transition:
-    color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard);
-}
-
-.module-rail-item:not([aria-current]):hover {
-  background-color: var(--color-item-hover);
-}
-
-.rail-selection {
-  display: none;
-  position: absolute;
-  top: 0;
-  pointer-events: none;
-  border-radius: var(--radius-control);
-  background-color: var(--color-rail-selected);
-}
-
-[data-moving] > .rail-selection {
-  display: block;
-}
-
-.workspace-sidebar .rail-selection {
-  z-index: -1;
-  border-radius: var(--radius-panel);
-  background-image: var(--color-nav-selected-gradient);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rail-selection { display: none; }
-  .module-rail-item { transition: none; }
-}
-
-html:not(.dark) .module-rail-item:not([aria-current]) {
-  color: var(--color-rail-label);
-}
-html:not(.dark) .module-rail-item:not([aria-current]) > svg {
-  color: var(--color-rail-icon);
-}
-.module-rail .module-rail-item[aria-current="page"] {
-  transition-property: color;
-  background-color: var(--color-rail-selected);
-  color: var(--color-rail-selected-label, var(--color-rail-selected-text));
-  font-weight: 600;
-}
-.module-rail .module-rail-item[aria-current="page"] > svg {
-  color: var(--color-rail-selected-text);
-}
-
-.workspace-sidebar :is(.rail-item:not([aria-pressed]), .settings-navigation button, .notify-nav-entry, .notify-channel-entry):not([aria-current]):hover,
-.workspace-sidebar .rail-item[data-hovered]:not([aria-current]):not([aria-pressed="true"]) {
-  background-color: var(--color-item-hover);
-}
-
-/* B：当前项企微会话行渐变（左亮蓝 → 右淡出到栏底），白字 */
-.workspace-sidebar .rail-item[aria-pressed="true"],
-.workspace-sidebar .glass-chrome button[aria-current="page"],
-.workspace-sidebar .settings-navigation button[aria-current="page"],
-.workspace-sidebar .notify-nav-entry[aria-current="page"] {
-  background-color: transparent;
-  background-image: var(--color-nav-selected-gradient);
-  color: var(--color-nav-selected-text);
-  font-weight: 600;
-}
-.workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"], .settings-navigation button[aria-current="page"], .notify-nav-entry[aria-current="page"]) svg {
-  color: var(--color-nav-selected-icon, var(--color-nav-selected-text));
-}
-
-/* 滑动时只绘制一份选中底，悬停底色不能挡住它。 */
-.module-rail [data-moving] .module-rail-item,
-.workspace-sidebar .glass-chrome [data-moving] button:is(.rail-item, [aria-current]) {
-  background: transparent;
-  transition: none;
-}
-html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] svg {
-  color: inherit;
-}
-
-.module-rail-item:focus-visible {
-  outline: 2px solid var(--color-accent-focus);
-  outline-offset: 0;
-}
-
-.workspace-sidebar .glass-chrome button[aria-current="page"]:focus-visible,
-.workspace-sidebar .settings-navigation button[aria-current="page"]:focus-visible {
-  outline: 2px solid var(--color-nav-selected-text);
-  outline-offset: -3px;
-}
-
-/* 未读 Tag 与配置红点：贴在图标右上角 */
-.module-rail-badge {
-  top: 2px;
-  left: 32px;
-}
-
-.module-rail-dot {
-  top: 6px;
-  left: 36px;
-}/* 编辑抽屉：浮在内容区上（不挤布局），贴右边，只画左侧 1px line，无圆角无阴影 */
-.edit-dock {
-  width: 380px;
-  flex-shrink: 0;
-  height: 100%;
-  min-height: 0;
-  background-color: var(--color-surface);
-  border-left: 1px solid var(--color-line);
-  overflow: hidden;
-}
-
-/* 顶部通栏：固定 40px，与 macOS 红绿灯带对齐。
-   不另加上下 padding，控件在这 40px 里居中，上下留白相同。
-   窗控导航按钮用 h-10 贴满通栏；其余 h-8 上下各 4px、h-7 各 6px。 */
-.shell-toolbar {
-  box-sizing: border-box;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  align-items: center;
-  padding-top: 0;
-  padding-bottom: 0;
-  flex-shrink: 0;
-}
-
-/* A 已独立通顶；B/C 使用两列整高布局，不按平台预留空标题栏。 */
-.shell-columns {
-  display: grid;
-  grid-template-rows: minmax(0, 1fr);
-}
-/* 内容面及挂载到 body 的浮层共用工作区画布。 */
-.glass-chrome-main, body > :not(#app) { --color-canvas: var(--color-surface); }
-.workspace-sidebar {
-  min-width: 0;
-  background: var(--color-sidebar);
-  border-right: 1px solid var(--color-line);
-}
-/* B 顶与 A 区系统红绿灯带同高 40px，标题与窗控视觉对齐 */
-.workspace-rail-heading {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  height: 40px;
-  min-height: 40px;
-  max-height: 40px;
-  padding: 0 16px;
-  flex-shrink: 0;
-  color: var(--color-ink);
-}
-.workspace-rail-heading h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 24px;
-}
-
-.host-home-page > .content-float {
-  padding-top: 16px;
-}
-
-/* Windows/Linux 窗控固定在右上角，只横向占位，不增加页面高度。 */
-.react-root:is([data-os="win"], [data-os="linux"]) {
-  --window-controls-inset: 124px;
-}
-.shell-window-controls { background-color: var(--color-surface); }
-.shell-content[data-workspace-toolbar] > .shell-window-controls { background-color: transparent; }
-
-/* 无主机标签时，页面首行与窗控共用顶部；抽屉打开后由抽屉标题让位。 */
-.react-root:is([data-os="win"], [data-os="linux"]):not([data-edit]) .shell-content:not([data-workspace-toolbar]) :is(.uiux-page-tools, .settings-page .settings-header, .workbench-group-heading, .notify-page-header, .config-data-header, .disk-space-pathbar) {
-  padding-right: var(--window-controls-inset);
-}
-/* 文件工具行会横向滚动，缩小视口才能保证滚动后的按钮也不钻到窗控下。 */
-.react-root:is([data-os="win"], [data-os="linux"]):not([data-edit]) .shell-content:not([data-workspace-toolbar]) .text-page-header {
-  margin-right: var(--window-controls-inset);
-}
-.react-root:is([data-os="win"], [data-os="linux"]) .shell-content:not([data-workspace-toolbar]) .host-form-heading {
-  padding-right: var(--window-controls-inset);
-}
-
-/* 模块标题与页内标题可拖动窗口，交互控件仍可操作。 */
-.workspace-rail-heading,
-.uiux-page-tools,
-.settings-header,
-.host-home-toolbar,
-.workbench-group-heading,
-.notify-page-header,
-.config-data-header,
-.text-page-header,
-.host-form-heading,
-.shell-app-toolbar,
-.disk-space-toolbar.drag-region,
-.disk-space-pathbar.drag-region {
-  --wails-draggable: drag;
-  -webkit-app-region: drag;
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.workspace-rail-heading :is(button, a, input, textarea, select, label, [role="button"]),
-.uiux-page-tools :is(button, a, input, textarea, select, label, [role="button"]),
-.settings-header :is(button, a, input, textarea, select, label, [role="button"]),
-.host-home-toolbar :is(button, a, input, textarea, select, label, [role="button"]),
-.workbench-group-heading :is(button, a, input, textarea, select, label, [role="button"]),
-.notify-page-header :is(button, a, input, textarea, select, label, [role="button"]),
-.config-data-header :is(button, a, input, textarea, select, label, [role="button"]),
-.text-page-header :is(button, a, input, textarea, select, label, [role="button"], [role="tab"]),
-.host-form-heading :is(button, a, input, textarea, select, label, [role="button"]),
-.shell-app-toolbar :is(button, a, input, textarea, select, label, [role="button"]),
-.disk-space-toolbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag),
-.disk-space-pathbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag) {
-  --wails-draggable: no-drag;
-  -webkit-app-region: no-drag;
 }
 
 /* ---------- 动效工具类（机柜面板规范 docs/design/specification.md §5） ---------- */
@@ -1427,110 +938,35 @@ html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] 
   animation: motion-fade-out var(--duration-base) var(--ease-in) both;
 }
 
-.motion-colors {
-  transition:
-    color var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard),
-    border-color var(--duration-base) var(--ease-standard),
-    opacity var(--duration-base) var(--ease-standard);
+@utility motion-colors {
+  @apply transition-[color,background-color,border-color,opacity] duration-(--duration-base) ease-standard motion-reduce:transition-none;
 }
 
-/* 输入框（填充式，docs/design/specification.md §8.2）：平时 raised 底 + 透明边框；
-   悬停显 line 边，聚焦换主色边、铺 surface 底并加 2px 焦点环。 */
-.motion-field {
-  position: relative;
-  border: 1px solid transparent;
-  background-color: var(--color-raised);
+/* 文本框、带前后缀的输入组和可编辑路径条共用一组状态。 */
+@utility motion-field {
+  @apply relative border border-transparent bg-secondary outline-none;
+  @apply transition-[border-color,box-shadow,background-color] duration-(--duration-base) ease-standard motion-reduce:transition-none;
   box-shadow: 0 0 0 0 var(--color-accent-focus);
-  outline: none;
-  transition:
-    border-color var(--duration-base) var(--ease-standard),
-    box-shadow var(--duration-base) var(--ease-standard),
-    background-color var(--duration-base) var(--ease-standard);
-}
 
-.motion-field:hover {
-  border-color: var(--color-line);
-}
-
-.motion-field:focus,
-.motion-field:focus-within {
-  z-index: 1;
-  border-color: var(--color-accent);
-  background-color: var(--color-surface);
-  box-shadow: 0 0 0 2px var(--color-accent-focus);
-}
-
-/* 路径条平时没有边框，点进去才收成输入框。同一容器上改边框，过渡才接得上。 */
-.motion-field.motion-field-quiet {
-  border-color: transparent;
-  background-color: transparent;
-}
-
-.motion-field.motion-field-quiet:not(.motion-field-active):not(:focus-within):hover {
-  border-color: transparent;
-  background-color: var(--color-item-hover);
-}
-
-/* 放在 raised 底上的输入框（如设置页字体列表面板）：平时铺 surface 底，否则与面板融在一起 */
-.motion-field.motion-field-on-raised {
-  background-color: var(--color-surface);
-}
-
-.motion-field.motion-field-active,
-.motion-field.motion-field-quiet:focus-within {
-  z-index: 1;
-  border-color: var(--color-accent);
-  background-color: var(--color-surface);
-  box-shadow: 0 0 0 2px var(--color-accent-focus);
-}
-
-.motion-width {
-  transition: width var(--duration-base) var(--ease-standard);
-}
-
-.motion-transform {
-  transition: transform var(--duration-moderate) var(--ease-standard);
-}
-
-/*
-  订阅矩阵整格可点（notify.tsx）：格子本身就是 <Checkbox className="sub-check">，
-  悬停 / 勾选 / 键盘聚焦时整格换底色。框本身的样式在 components/ui/checkbox.tsx。
-*/
-.sub-check {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 3rem;
-  cursor: pointer;
-  transition: background-color var(--duration-base) var(--ease-standard);
-}
-
-.sub-check:not(:has(input:disabled)):hover {
-  background-color: var(--color-item-hover);
-}
-
-/* 勾选格用 info-track，与选中行 item-selected 区分（见 specification.md §8 多选框） */
-.sub-check:has(input:checked), .sub-check:has(input:checked):hover {
-  background-color: var(--color-info-track);
-}
-
-.sub-check:has(input:focus-visible) {
-  outline: 2px solid var(--color-accent-focus);
-  outline-offset: -2px;
-}
-
-/* Switch 圆钮位移（components/ui/switch.tsx） */
-.motion-switch-knob {
-  transition: transform var(--duration-base) var(--ease-standard);
-}
-
-/* 按钮式单选组的选中底块滑动（components/ui/radio-group.tsx） */
-.motion-segment {
-  transition:
-    left var(--duration-moderate) var(--ease-standard),
-    width var(--duration-moderate) var(--ease-standard);
+  &:hover {
+    @apply border-border;
+  }
+  &.motion-field-quiet {
+    @apply border-transparent bg-transparent;
+  }
+  &.motion-field-quiet:not(.motion-field-active):not(:focus-within):hover {
+    @apply border-transparent bg-item-hover;
+  }
+  &.motion-field-on-raised {
+    @apply bg-surface;
+  }
+  &:focus,
+  &:focus-within,
+  &.motion-field-active,
+  &.motion-field-quiet:focus-within {
+    @apply z-[1] border-accent bg-surface;
+    box-shadow: 0 0 0 2px var(--color-accent-focus);
+  }
 }
 
 /* 磁盘扫描：胶囊圆点呼吸。短弧在 SVG 里用路径转动，不用 CSS transform（WebKit 会画成一条线）。时长见 specification.md §9「磁盘扇形图」。 */
@@ -1543,12 +979,6 @@ html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] 
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sub-check,
-  .motion-switch-knob,
-  .motion-segment {
-    transition: none !important;
-  }
-
   .scan-dot {
     animation: none !important;
   }
@@ -1569,15 +999,7 @@ html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] 
     animation: none !important;
   }
 
-  .motion-overlay,
-  .motion-colors,
-  .motion-width,
-  .motion-transform,
-  .motion-field {
-    transition: none !important;
-  }
-
-  .motion-ring-stroke {
+  .motion-overlay {
     transition: none !important;
   }
 
@@ -1586,44 +1008,5 @@ html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] 
   .motion-menu-panel,
   .motion-drawer-panel {
     transform: none !important;
-  }
-}
-
-/* ---------- LED 分段条 Meter（docs/design/specification.md §4.7，组件 components/ui/meter.tsx） ----------
-   格 4px 高（--meter-cell-h）、间隔 2px、圆角 1px；颜色由组件按 --meter-* 内联写入。
-   不做逐格点亮 / 呼吸等动画，只允许亮格颜色在数值变化时用 --duration-base 过渡。 */
-.meter {
-  --meter-cell-h: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.meter-track {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 1 1 64px;
-  min-width: 0;
-}
-
-.meter-cell {
-  display: block;
-  flex: 1 1 0;
-  min-width: 6px;
-  height: var(--meter-cell-h);
-  border-radius: 1px;
-  transition: background-color var(--duration-base) var(--ease-standard);
-}
-
-.meter-value {
-  flex-shrink: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .meter-cell {
-    transition: none !important;
   }
 }

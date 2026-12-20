@@ -1,3 +1,6 @@
+import { Button } from "./button";
+import { TableHead } from "./table";
+
 export type SortDirection = "asc" | "desc";
 
 export function SortableHeader<K extends string>({
@@ -20,13 +23,13 @@ export function SortableHeader<K extends string>({
   const active = sortKey === activeKey;
   const arrow = active ? (direction === "asc" ? "↑" : "↓") : "↕";
   return (
-    <th
+    <TableHead
       aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}
       className={className}
     >
-      <button
-        type="button"
-        className={`flex w-full items-center gap-1 text-left focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent ${align === "right" ? "justify-end text-right" : "justify-start"} ${active ? "text-ink" : "text-muted"}`}
+      <Button
+        variant="row"
+        className={`gap-1 focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent ${align === "right" ? "justify-end text-right" : "justify-start"} ${active ? "text-ink" : "text-muted"}`}
         onClick={() => onSort(sortKey)}
         data-tip={`${label}：点击排序，再次点击切换升降序`}
       >
@@ -34,7 +37,7 @@ export function SortableHeader<K extends string>({
         <span aria-hidden="true" className="text-xs text-muted">
           {arrow}
         </span>
-      </button>
-    </th>
+      </Button>
+    </TableHead>
   );
 }

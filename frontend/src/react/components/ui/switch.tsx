@@ -1,80 +1,54 @@
+import * as SwitchPrimitive from "@radix-ui/react-switch";
 import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/react/lib/utils";
+import { Label } from "./label";
 
-/**
- * 开关（照 TDesign Switch medium）：表示「开 / 关」这类立即生效的状态。
- *
- * - 36×20 胶囊轨道，16px 白色圆钮；关 = line-strong，开 = accent；圆钮位移走 --duration-base。
- * - loading 时圆钮里转圈并禁止切换；disabled 半透明。
- * - 传 children 时在右侧显示文字，点文字同样切换。
- */
-export function Switch({
-  checked,
-  onChange,
-  disabled = false,
-  loading = false,
-  className,
-  children,
-  "aria-label": ariaLabel,
-}: {
+export type SwitchProps = Omit<ComponentProps<typeof SwitchPrimitive.Root>, "onChange" | "defaultChecked"> & {
   checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
   loading?: boolean;
-  className?: string;
   children?: ReactNode;
-  "aria-label"?: string;
-}) {
-  const inactive = disabled || loading;
+  onChange?: (checked: boolean) => void;
+};
 
-  const button = (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
+export function Switch({
+  checked, onChange, onCheckedChange, disabled = false, loading = false, className, children, ...props
+}: SwitchProps) {
+  const isInactive = disabled || loading;
+  const control = (
+    <SwitchPrimitive.Root
+      data-slot="switch"
+      checked={checked}
+      onCheckedChange={onCheckedChange ?? onChange}
       aria-busy={loading || undefined}
-      disabled={inactive}
-      onClick={() => onChange(!checked)}
+      disabled={isInactive}
       className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full motion-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-focus",
-        checked ? "bg-accent" : "bg-line-strong",
-        inactive ? "cursor-not-allowed" : "cursor-pointer",
+        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full motion-colors",
+        "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-focus disabled:cursor-not-allowed",
+        "data-[state=checked]:bg-accent data-[state=unchecked]:bg-line-strong",
         disabled && "opacity-50",
       )}
+      {...props}
     >
-      <span
+      <SwitchPrimitive.Thumb
+        data-slot="switch-thumb"
         aria-hidden
         className={cn(
-          "motion-switch-knob absolute top-0.5 left-0.5 flex size-4 items-center justify-center rounded-full",
-          checked ? "translate-x-4 bg-on-accent" : "bg-surface",
+          "absolute top-0.5 left-0.5 flex size-4 items-center justify-center rounded-full",
+          "data-[state=checked]:translate-x-4 data-[state=checked]:bg-on-accent data-[state=unchecked]:bg-surface",
+          "transition-transform duration-(--duration-base) ease-standard motion-reduce:transition-none",
         )}
       >
-        {loading ? (
-          <Loader2
-            className={cn("size-3 animate-spin", checked ? "text-accent" : "text-muted")}
-            strokeWidth={2}
-          />
-        ) : null}
-      </span>
-    </button>
+        {loading ? <Loader2 className={cn("size-3 animate-spin", checked ? "text-accent" : "text-muted")} strokeWidth={2} /> : null}
+      </SwitchPrimitive.Thumb>
+    </SwitchPrimitive.Root>
   );
 
-  if (!children) {
-    return <span className={cn("inline-flex", className)}>{button}</span>;
-  }
-
+  if (!children) return <span className={cn("inline-flex", className)}>{control}</span>;
   return (
-    <label
-      className={cn(
-        "inline-flex items-center gap-2 text-sm text-ink select-none",
-        inactive ? "cursor-not-allowed" : "cursor-pointer",
-        className,
-      )}
-    >
-      {button}
+    <Label variant="choice" className={cn(isInactive ? "cursor-not-allowed" : "cursor-pointer", className)}>
+      {control}
       <span>{children}</span>
-    </label>
+    </Label>
   );
 }

@@ -1,12 +1,24 @@
-import type { HTMLAttributes } from "react";
+import { Slot } from "@radix-ui/react-slot";
+import type { ComponentProps } from "react";
 import { cn } from "@/react/lib/utils";
 
-/** 区块（docs/design/specification.md §8.2）：扁平化后无圆角、无阴影，与内容平面同色；悬停 / 聚焦也不显示边框 */
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+type CardProps = ComponentProps<"div"> & { asChild?: boolean; variant?: "default" | "plain" };
+
+export function Card({ className, asChild, variant = "default", ...props }: CardProps) {
+  const Comp = asChild ? Slot : "div";
   return (
-    <div
-      className={cn("surface-float p-5 text-ink", className)}
-      {...props}
-    />
+    <Comp data-slot="card" className={cn(variant === "default" && "rounded-surface bg-card p-5 text-card-foreground", className)} {...props} />
   );
+}
+
+export function CardHeader({ className, ...props }: ComponentProps<"div">) {
+  return <div data-slot="card-header" className={cn("flex items-center justify-between gap-2", className)} {...props} />;
+}
+
+export function CardTitle({ className, ...props }: ComponentProps<"div">) {
+  return <div data-slot="card-title" className={cn("truncate text-sm font-semibold text-ink", className)} {...props} />;
+}
+
+export function CardContent({ className, ...props }: ComponentProps<"div">) {
+  return <div data-slot="card-content" className={cn("min-w-0", className)} {...props} />;
 }

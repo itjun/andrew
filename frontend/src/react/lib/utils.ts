@@ -1,7 +1,18 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 import { applyColorPalette, paletteTokens, type ColorTheme, type PaletteMode } from "./color-palettes";
 import { readColorTheme } from "./use-theme-mode";
+
+// Tailwind 自定义 token 也参与同组覆盖，例如 Card 的 rounded-surface 可以由调用者换成 rounded-panel。
+const twMerge = extendTailwindMerge({
+  extend: {
+    theme: {
+      radius: ["panel", "surface", "control", "tag"],
+      spacing: ["section", "table-head", "table-row"],
+    },
+    classGroups: { gap: ["gap-card"] },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

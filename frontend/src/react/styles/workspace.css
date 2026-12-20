@@ -1,0 +1,113 @@
+.host-home-dragging,
+.host-home-dragging * {
+  cursor: grabbing !important;
+}
+
+/* 二级栏的选中块在列表项后方移动，滑动时按钮自身不画背景。 */
+.workspace-sidebar .rail-selection {
+  z-index: -1;
+  border-radius: var(--radius-panel);
+  background-image: var(--color-nav-selected-gradient);
+}
+
+html:not(.dark) .module-rail-item:not([aria-current]) {
+  color: var(--color-rail-label);
+}
+html:not(.dark) .module-rail-item:not([aria-current]) > svg {
+  color: var(--color-rail-icon);
+}
+.module-rail .module-rail-item[aria-current="page"] {
+  transition-property: color;
+  background-color: var(--color-rail-selected);
+  color: var(--color-rail-selected-label, var(--color-rail-selected-text));
+  font-weight: 600;
+}
+.module-rail .module-rail-item[aria-current="page"] > svg {
+  color: var(--color-rail-selected-text);
+}
+
+.workspace-sidebar :is(.rail-item:not([aria-pressed]), .settings-navigation button, .notify-nav-entry, .notify-channel-entry):not([aria-current]):hover,
+.workspace-sidebar .rail-item[data-hovered]:not([aria-current]):not([aria-pressed="true"]) {
+  background-color: var(--color-item-hover);
+}
+
+/* B：当前项企微会话行渐变（左亮蓝 → 右淡出到栏底），白字 */
+.workspace-sidebar .rail-item[aria-pressed="true"],
+.workspace-sidebar .glass-chrome button[aria-current="page"],
+.workspace-sidebar .settings-navigation button[aria-current="page"],
+.workspace-sidebar .notify-nav-entry[aria-current="page"] {
+  background-color: transparent;
+  background-image: var(--color-nav-selected-gradient);
+  color: var(--color-nav-selected-text);
+  font-weight: 600;
+}
+.workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"], .settings-navigation button[aria-current="page"], .notify-nav-entry[aria-current="page"]) svg {
+  color: var(--color-nav-selected-icon, var(--color-nav-selected-text));
+}
+
+/* 滑动时只绘制一份选中底，悬停底色不能挡住它。 */
+.module-rail [data-moving] .module-rail-item,
+.workspace-sidebar .glass-chrome [data-moving] button:is(.rail-item, [aria-current]) {
+  background: transparent;
+  transition: none;
+}
+html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] svg {
+  color: inherit;
+}
+.workspace-sidebar .glass-chrome button[aria-current="page"]:focus-visible,
+.workspace-sidebar .settings-navigation button[aria-current="page"]:focus-visible {
+  outline: 2px solid var(--color-nav-selected-text);
+  outline-offset: -3px;
+}
+/* 内容面及挂载到 body 的浮层共用工作区画布。 */
+.glass-chrome-main, body > :not(#app) { --color-canvas: var(--color-surface); }
+/* Windows/Linux 窗控固定在右上角，只横向占位，不增加页面高度。 */
+.react-root:is([data-os="win"], [data-os="linux"]) {
+  --window-controls-inset: 124px;
+}
+/* 无主机标签时，页面首行与窗控共用顶部；抽屉打开后由抽屉标题让位。 */
+.react-root:is([data-os="win"], [data-os="linux"]):not([data-edit]) .shell-content:not([data-workspace-toolbar]) :is(.uiux-page-tools, .settings-page .settings-header, .workbench-group-heading, .notify-page-header, .config-data-header, .disk-space-pathbar) {
+  padding-right: var(--window-controls-inset);
+}
+/* 文件工具行会横向滚动，缩小视口才能保证滚动后的按钮也不钻到窗控下。 */
+.react-root:is([data-os="win"], [data-os="linux"]):not([data-edit]) .shell-content:not([data-workspace-toolbar]) .text-page-header {
+  margin-right: var(--window-controls-inset);
+}
+.react-root:is([data-os="win"], [data-os="linux"]) .shell-content:not([data-workspace-toolbar]) .host-form-heading {
+  padding-right: var(--window-controls-inset);
+}
+
+/* 模块标题与页内标题可拖动窗口，交互控件仍可操作。 */
+.workspace-rail-heading,
+.uiux-page-tools,
+.settings-header,
+.host-home-toolbar,
+.workbench-group-heading,
+.notify-page-header,
+.config-data-header,
+.text-page-header,
+.host-form-heading,
+.shell-app-toolbar,
+.disk-space-toolbar.drag-region,
+.disk-space-pathbar.drag-region {
+  --wails-draggable: drag;
+  -webkit-app-region: drag;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.workspace-rail-heading :is(button, a, input, textarea, select, label, [role="button"]),
+.uiux-page-tools :is(button, a, input, textarea, select, label, [role="button"]),
+.settings-header :is(button, a, input, textarea, select, label, [role="button"]),
+.host-home-toolbar :is(button, a, input, textarea, select, label, [role="button"]),
+.workbench-group-heading :is(button, a, input, textarea, select, label, [role="button"]),
+.notify-page-header :is(button, a, input, textarea, select, label, [role="button"]),
+.config-data-header :is(button, a, input, textarea, select, label, [role="button"]),
+.text-page-header :is(button, a, input, textarea, select, label, [role="button"], [role="tab"]),
+.host-form-heading :is(button, a, input, textarea, select, label, [role="button"]),
+.shell-app-toolbar :is(button, a, input, textarea, select, label, [role="button"]),
+.disk-space-toolbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag),
+.disk-space-pathbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag) {
+  --wails-draggable: no-drag;
+  -webkit-app-region: no-drag;
+}

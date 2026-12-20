@@ -2,15 +2,16 @@ import {
   cloneElement,
   useEffect,
   useState,
+  type ComponentProps,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import { useAnchorPosition } from "@/react/components/ui/popup";
+import { Portal } from "@radix-ui/react-portal";
+import { useAnchorPosition, type Placement } from "@/react/components/ui/popup";
 import { cn } from "@/react/lib/utils";
 
 /*
-  文字提示（照 TDesign Tooltip 默认主题），替代浏览器原生 title。
+  文字提示，替代浏览器原生 title。
 
   用法：在元素上写 data-tip="说明"（或用下面的 <Tooltip> / <Ellipsis>），
   全局只挂一个 <TooltipLayer />，用事件委托统一处理，不用给每个元素包一层。
@@ -38,7 +39,7 @@ function findTipTarget(node: EventTarget | null): HTMLElement | null {
 export function TooltipLayer() {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [text, setText] = useState("");
-  const [bubble, setBubble] = useState<HTMLDivElement | null>(null);
+  const [bubble, setBubble] = useState<HTMLSpanElement | null>(null);
   const { style, placement, arrowLeft } = useAnchorPosition(target !== null, target, bubble, {
     prefer: "top",
     gap: 8,
@@ -74,7 +75,7 @@ export function TooltipLayer() {
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("focusin", onFocusIn, true);
     document.addEventListener("focusout", hide, true);
-    // 点下去就收起（TDesign 同样行为），避免挡住随后弹出的菜单
+    // 点下去就收起，避免挡住随后弹出的菜单
     document.addEventListener("pointerdown", hide, true);
     window.addEventListener("blur", hide);
     return () => {
@@ -107,24 +108,40 @@ export function TooltipLayer() {
 
   if (!target || !text) return null;
 
-  return createPortal(
-    <div
-      ref={setBubble}
+  return (
+    <Portal asChild container={document.body}>
+      <TooltipContent
+        ref={setBubble}
+        style={style}
+        side={placement}
+        arrowLeft={arrowLeft}
+        className="react-popup z-[1000] max-w-80 whitespace-pre-line break-words"
+      >
+        {text}
+      </TooltipContent>
+    </Portal>
+  );
+}
+
+export function TooltipContent({
+  className, children, side = "top", arrowLeft = "50%", ...props
+}: ComponentProps<"span"> & { side?: Placement; arrowLeft?: string | number }) {
+  return (
+    <span
+      data-slot="tooltip-content"
+      data-side={side}
       role="tooltip"
-      style={style}
-      className="react-popup pointer-events-none z-[1000] max-w-80 whitespace-pre-line break-words rounded-control bg-tooltip px-2 py-1 text-xs leading-5 text-tooltip-text"
+      className={cn("pointer-events-none rounded-control bg-tooltip px-2 py-1 text-xs leading-5 text-tooltip-text", className)}
+      {...props}
     >
-      {text}
+      {children}
       <span
+        data-slot="tooltip-arrow"
         aria-hidden
         style={{ left: arrowLeft }}
-        className={cn(
-          "absolute size-2 -translate-x-1/2 rotate-45 bg-tooltip",
-          placement === "top" ? "-bottom-1" : "-top-1",
-        )}
+        className={cn("absolute size-2 -translate-x-1/2 rotate-45 bg-tooltip", side === "top" ? "-bottom-1" : "-top-1")}
       />
-    </div>,
-    document.body,
+    </span>
   );
 }
 
@@ -143,7 +160,7 @@ export function Tooltip({
 }
 
 /**
- * 单行省略号文本，只有真的被截断时鼠标移上去才显示全名（照 TDesign Typography ellipsis）。
+ * 单行省略号文本，只有真的被截断时鼠标移上去才显示全名。
  */
 export function Ellipsis({
   text,

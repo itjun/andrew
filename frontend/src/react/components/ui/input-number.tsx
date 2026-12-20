@@ -1,9 +1,11 @@
 import { Minus, Plus } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
+import { Button } from "./button";
+import { Input } from "./input";
 import { cn } from "@/react/lib/utils";
 
 /**
- * 数字输入框（照 TDesign InputNumber theme="row"）：[-] 数值 [+]。
+ * 数字输入框：[-] 数值 [+]。
  *
  * - 外框沿用 `.motion-field`；中间是普通文本框（inputMode=numeric），没有系统上下箭头。
  * - 输入时只接受数字；失焦 / Enter / 点 +- / ↑↓ 键时按 min、max 夹住并通过 onCommit 提交。
@@ -64,28 +66,26 @@ export function InputNumber({
     }
   }
 
-  const stepButton =
-    "flex w-8 shrink-0 items-center justify-center text-muted motion-colors enabled:hover:bg-item-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted";
-
   return (
     <div
+      data-slot="input-number"
       className={cn(
         "motion-field inline-flex h-8 w-32 items-stretch overflow-hidden rounded-control text-sm",
         disabled && "opacity-50",
         className,
       )}
     >
-      <button
-        type="button"
+      <Button
+        variant="stepper"
         tabIndex={-1}
         aria-label="减少"
         disabled={disabled || value <= min}
         onClick={() => commit(value - step)}
-        className={stepButton}
       >
         <Minus className="size-4" strokeWidth={1.5} />
-      </button>
-      <input
+      </Button>
+      <Input
+        variant="inline"
         type="text"
         inputMode="numeric"
         aria-label={ariaLabel}
@@ -98,18 +98,17 @@ export function InputNumber({
         onChange={(event) => setText(event.target.value.replace(/[^\d-]/g, ""))}
         onBlur={commitText}
         onKeyDown={onKeyDown}
-        className="min-w-0 flex-1 bg-transparent text-center text-ink tabular-nums outline-none"
+        className="text-center tabular-nums"
       />
-      <button
-        type="button"
+      <Button
+        variant="stepper"
         tabIndex={-1}
         aria-label="增加"
         disabled={disabled || value >= max}
         onClick={() => commit(value + step)}
-        className={stepButton}
       >
         <Plus className="size-4" strokeWidth={1.5} />
-      </button>
+      </Button>
     </div>
   );
 }

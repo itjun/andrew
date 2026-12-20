@@ -73,7 +73,7 @@ export function Meter({
     cells.push(
       <span
         key={i}
-        className="meter-cell"
+        className="meter-cell block h-(--meter-cell-h) min-w-[6px] flex-[1_1_0] rounded-[1px] transition-[background-color] duration-(--duration-base) ease-standard motion-reduce:transition-none"
         style={{ backgroundColor: on ? litColor : "var(--meter-off)" }}
       />,
     );
@@ -81,7 +81,8 @@ export function Meter({
 
   return (
     <span
-      className={cn("meter", className)}
+      data-slot="meter"
+      className={cn("meter inline-flex min-w-0 max-w-full items-center gap-2 [--meter-cell-h:4px]", className)}
       role={hasValue ? "meter" : undefined}
       aria-valuenow={hasValue ? percent : undefined}
       aria-valuemin={hasValue ? 0 : undefined}
@@ -89,12 +90,12 @@ export function Meter({
       aria-valuetext={hasValue ? text ?? undefined : undefined}
       data-tip={title}
     >
-      <span className="meter-track" aria-hidden="true">
+      <span className="meter-track inline-flex min-w-0 flex-[1_1_64px] items-center gap-0.5" aria-hidden="true">
         {cells}
       </span>
       {!hasValue && text === null ? <span className="sr-only">暂无数据</span> : null}
       {text !== null ? (
-        <span className="meter-value font-mono text-xs text-muted tabular-nums">{text}</span>
+        <span className="meter-value shrink-0 font-mono text-xs text-muted tabular-nums">{text}</span>
       ) : null}
     </span>
   );
