@@ -43,19 +43,6 @@ func (s *System) SetTrafficLightsHidden(hidden bool) {
 	}
 }
 
-// GetAskBeforeQuit ⌘Q / 应用菜单退出前是否先确认（挂后台或彻底退出）。
-func (s *System) GetAskBeforeQuit() bool {
-	return loadAskBeforeQuit()
-}
-
-// SetAskBeforeQuit 设置「退出前询问」；与确认框内勾选写入同一份配置。
-func (s *System) SetAskBeforeQuit(ask bool) {
-	saveAskBeforeQuit(ask)
-	if s.app != nil {
-		s.app.Event.Emit("ask-before-quit-changed", ask)
-	}
-}
-
 // SetThemeAppearance 同步窗口原生外观：light / dark / auto（跟随系统）。
 func (s *System) SetThemeAppearance(mode string) {
 	next := macui.AppearanceLight

@@ -566,11 +566,6 @@ const apiImpl = {
   setTrafficLightsHidden: async (hidden: boolean): Promise<void> => {
     await System.SetTrafficLightsHidden(hidden);
   },
-  /** ⌘Q / Ctrl+Q 退出前是否先确认 */
-  getAskBeforeQuit: (): Promise<boolean> => System.GetAskBeforeQuit(),
-  setAskBeforeQuit: async (ask: boolean): Promise<void> => {
-    await System.SetAskBeforeQuit(ask);
-  },
   getLaunchAtLoginState: (): Promise<main.LaunchAtLoginState> => must(System.GetLaunchAtLoginState()),
   setLaunchAtLogin: (enabled: boolean): Promise<main.LaunchAtLoginState> => must(System.SetLaunchAtLogin(enabled)),
   /** 同步原生窗口外观 light/dark/auto */

@@ -8,7 +8,6 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"andrew/internal/agentcli"
@@ -105,8 +104,6 @@ type App struct {
 	resizeSave   *time.Timer
 	mainBounds   windowBounds
 	mainBoundsOK bool
-
-	allowQuit atomic.Bool // 托盘/设置「退出应用」为 true；⌘Q 与关窗默认 false
 }
 
 // 按 grilling 时定下的策略：
@@ -219,7 +216,6 @@ func NewApp(resources Resources) *application.App {
 		}
 	}
 	desktop.SetService(ns)
-	initAskBeforeQuit()
 
 	// 主窗口等待材质和颜色就绪；1.5 秒后仍未就绪则显示经典骨架。
 	if bounds, ok := loadMainWindowBounds(); ok {
@@ -410,10 +406,6 @@ func NewApp(resources Resources) *application.App {
 	app.Event.On("app-hide-to-background", func(*application.CustomEvent) {
 		core.hideToBackground()
 	})
-	app.Event.On("app-request-quit", func(*application.CustomEvent) {
-		core.requestQuitFromFrontend()
-	})
-
 	// 必须显式设菜单：Wails 在 nil 时会装 DefaultApplicationMenu（含 View→Reload），
 	// 会抢走 ⌘R。macOS 留 App 菜单 + Edit（否则 ⌘C/⌘V 无法进 WebView 输入框）。
 	// Linux（GTK4）菜单为 nil 时窗口不挂菜单栏，installMinimalMenu 内直接跳过。
@@ -631,7 +623,6 @@ func (a *App) installMinimalMenu(app *application.App) {
 // restartApp 杀掉当前进程并重新启动应用：
 // 先在后台拉起新实例，再 os.Exit(0)。子进程 fork 后由系统接管。
 func (a *App) restartApp() {
-	a.allowQuit.Store(true)
 	a.endAppSession()
 	exe, err := updater.RestartExecutable()
 	if err != nil {

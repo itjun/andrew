@@ -45,7 +45,6 @@ export function SettingsPage() {
   const session = useSession();
   const settings = useSettings();
   const os = detectAppOs();
-  const [ask, setAsk] = useState(true);
   const flash = useFlashMessage();
   const [boardEnabled, setBoardEnabled] = useState(true);
   const [boardPort, setBoardPort] = useState(8888);
@@ -90,15 +89,6 @@ export function SettingsPage() {
 
 
   useQuery({
-    queryKey: ["ask-before-quit"],
-    queryFn: async () => {
-      const value = await api.getAskBeforeQuit();
-      setAsk(value);
-      return value;
-    },
-  });
-
-  useQuery({
     queryKey: ["board-http-config"],
     queryFn: async () => {
       const cfg = await api.getBoardHTTPConfig();
@@ -114,8 +104,7 @@ export function SettingsPage() {
     settings.fontFamily !== SETTINGS_DEFAULTS.fontFamily ||
     settings.monoFontFamily !== SETTINGS_DEFAULTS.monoFontFamily ||
     settings.fontSize !== SETTINGS_DEFAULTS.fontSize ||
-    (launchAtLogin.data?.supported && !launchAtLogin.data.enabled) ||
-    !ask;
+    (launchAtLogin.data?.supported && !launchAtLogin.data.enabled);
 
   const resetButton = (
           <Button
@@ -125,8 +114,6 @@ export function SettingsPage() {
               void (async () => {
                 try {
                   resetSettings();
-                  await api.setAskBeforeQuit(true);
-                  setAsk(true);
                   if (launchAtLogin.data?.supported && !launchAtLogin.data.enabled) {
                     await setLaunchAtLogin.mutateAsync(true);
                   }
@@ -296,16 +283,6 @@ export function SettingsPage() {
               <Button onClick={() => session.setConfigSection("ssh")}>查看 SSH 配置</Button>
             </SettingRow>
             <TerminalOpenSettings />
-            <SettingRow label="退出前询问">
-              <Switch
-                aria-label="退出前询问"
-                checked={ask}
-                onChange={(next) => {
-                  setAsk(next);
-                  void api.setAskBeforeQuit(next);
-                }}
-              />
-            </SettingRow>
         </SettingsSectionBlock> : null}
 
         {session.settingsSection === "shortcuts" ? <SettingsSectionBlock id="shortcuts">

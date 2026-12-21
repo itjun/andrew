@@ -38,13 +38,6 @@ export function GetAppInfo(): $CancellablePromise<$models.AppInfo> {
 }
 
 /**
- * GetAskBeforeQuit ⌘Q / 应用菜单退出前是否先确认（挂后台或彻底退出）。
- */
-export function GetAskBeforeQuit(): $CancellablePromise<boolean> {
-    return $Call.ByID(980120226);
-}
-
-/**
  * GetBoardHTTPConfig 返回当前看板 HTTP 开关与端口。
  */
 export function GetBoardHTTPConfig(): $CancellablePromise<$models.BoardHTTPConfig> {
@@ -157,13 +150,6 @@ export function PrepareHostSetupCommand(host: string): $CancellablePromise<strin
  */
 export function PreviewHostAlertMarkdown($in: $models.HostAlertNotify): $CancellablePromise<string> {
     return $Call.ByID(1481862450, $in);
-}
-
-/**
- * SetAskBeforeQuit 设置「退出前询问」；与确认框内勾选写入同一份配置。
- */
-export function SetAskBeforeQuit(ask: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2789681286, ask);
 }
 
 /**

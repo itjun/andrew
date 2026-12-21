@@ -11,7 +11,6 @@ Object.defineProperty(navigator, "platform", { configurable: true, value: os ===
 Object.defineProperty(navigator, "userAgent", { configurable: true, value: os === "mac" ? "Macintosh" : os === "win" ? "Windows NT 10.0" : "Linux" });
 localStorage.setItem("1pannel-react-nav", JSON.stringify({ workspace: "remote", settingsOpen: true, settingsSection: params.get("section") || "look" }));
 let board = { enabled: true, port: 8888 };
-let ask = true;
 let launchAtLogin = params.get("startup") !== "off";
 let operation = "尚无原生写入";
 const record = (value: string) => { operation = value; window.dispatchEvent(new Event("settings-qa-operation")); };
@@ -21,8 +20,6 @@ Object.assign(api, {
   getPanelConfigOverview: async () => ({}),
   getMyEgress: async () => ({ ip: "203.0.113.8", location: "本机出口示例" }),
   getPanelConfigStatus: async () => ({ needsReview: false }),
-  getAskBeforeQuit: async () => ask,
-  setAskBeforeQuit: async (value: boolean) => { ask = value; record(`退出前询问：${value}`); },
   getLaunchAtLoginState: async () => ({ enabled: launchAtLogin, supported: true, reason: "" }),
   setLaunchAtLogin: async (value: boolean) => {
     if (params.has("startup-error")) throw new Error("系统拒绝更改开机启动");

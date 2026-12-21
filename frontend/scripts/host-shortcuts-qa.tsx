@@ -33,7 +33,6 @@ Object.assign(api, {
   getPanelConfigStatus: async () => ({ needsReview: false }),
   getMyEgress: async () => ({ ip: "203.0.113.8", location: "示例" }),
   getLaunchAtLoginState: async () => ({ enabled: false, supported: true, reason: "" }),
-  getAskBeforeQuit: async () => true,
   getBoardHTTPConfig: async () => ({ enabled: false, port: 8888 }),
   getAppInfo: async () => ({ appName: "Andrew", description: "桌面运维工作台", version: "本地验证", os: "darwin", arch: "arm64", copyright: "Andrew", goVersion: "go1.25", commit: "fixture", agentVer: "1.0" }),
   listSystemFonts: async () => [],
