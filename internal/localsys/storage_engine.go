@@ -12,26 +12,29 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 // 存储扫描通用引擎（macOS / Windows / Linux 共用）：
 // 状态机、缓存、目录树、Top-N 大文件堆与扫描骨架都在这里；
-// 平台差异（扫描根、容器容量、应用归并、Reveal、文件占用口径）由各平台文件提供：
+// 平台差异（扫描根、容器容量、应用归并、Reveal、文件占用口径、完全磁盘访问权限）由各平台文件提供：
 //   - defaultStorageRoots() / storageContainerSummary()
 //   - statKey() / diskSizeOf() / buildStorageApps()
 //   - StorageReveal() / StorageOpenPrivacy()
+//   - StorageAccessSnapshot() / storagePathFilter()
 
 const (
 	storageLargeTopN        = 300
+	storageDirTopFiles      = 12
 	storageTreeMaxKids      = 200
 	storageSunburstMaxKids  = 48
 	storageSunburstDefDepth = 4
 	storageDeniedKeep       = 40
 	storageCacheApp         = "Andrew"
 	storageCacheFile        = "storage_scan.json"
-	storageCacheVer         = 1
+	storageCacheVer         = 2
 )
 
 // 扫描中把目录大小推给扇形图的最短间隔。太密会抢锁，太疏扇区不长。
@@ -40,26 +43,31 @@ const storagePublishEvery = 120 * time.Millisecond
 // ---- 扫描状态（单例） ----
 
 type storageEngine struct {
-	mu       sync.RWMutex
-	loadOnce sync.Once
-	cancel   context.CancelFunc
-	stopped  chan struct{}
+	mu        sync.RWMutex
+	loadOnce  sync.Once
+	cancel    context.CancelFunc
+	stopped   chan struct{}
+	liveBytes atomic.Uint64
+	liveFiles atomic.Int64
+	liveDirs  atomic.Int64
+	livePath  atomic.Pointer[string]
 	storageResult
 }
 
 // 每轮使用独立的目录表和堆，停止时可直接恢复上一轮，避免复制整棵树。
 type storageResult struct {
-	currentPath  string
-	state        string
-	errMsg       string
-	startedAt    int64
-	finishedAt   int64
-	roots        []string
-	scannedBytes uint64
-	scannedFiles int64
-	scannedDirs  int64
-	deniedDirs   int
-	deniedPaths  []string
+	currentPath   string
+	state         string
+	errMsg        string
+	startedAt     int64
+	finishedAt    int64
+	roots         []string
+	scannedBytes  uint64
+	scannedFiles  int64
+	scannedDirs   int64
+	isLimitedScan bool
+	deniedDirs    int
+	deniedPaths   []string
 
 	containerTotal uint64
 	containerUsed  uint64
@@ -73,6 +81,11 @@ type storageResult struct {
 	apps      []StorageApp
 }
 
+type scanFile struct {
+	Name string `json:"n"`
+	Size uint64 `json:"s"`
+}
+
 type scanDir struct {
 	path  string
 	name  string
@@ -81,6 +94,8 @@ type scanDir struct {
 	dirs  int
 	// 子目录名（相对本节点）
 	kids []string
+	// 当前目录最大的若干直属文件（扫描时记录，展示扇形图时不再触碰磁盘）
+	topFiles []scanFile
 
 	// 只在扫描协程里用，快照进 dirs 时不带上
 	parent  *scanDir
@@ -97,6 +112,7 @@ type storageCache struct {
 	ScannedBytes   uint64            `json:"scannedBytes"`
 	ScannedFiles   int64             `json:"scannedFiles"`
 	ScannedDirs    int64             `json:"scannedDirs"`
+	LimitedScan    bool              `json:"limitedScan,omitempty"`
 	DeniedDirs     int               `json:"deniedDirs"`
 	DeniedPaths    []string          `json:"deniedPaths"`
 	ContainerTotal uint64            `json:"containerTotal"`
@@ -108,12 +124,13 @@ type storageCache struct {
 }
 
 type storageCacheDir struct {
-	Path  string   `json:"path"`
-	Name  string   `json:"name"`
-	Size  uint64   `json:"size"`
-	Files int      `json:"files"`
-	Dirs  int      `json:"dirs"`
-	Kids  []string `json:"kids"`
+	Path     string     `json:"path"`
+	Name     string     `json:"name"`
+	Size     uint64     `json:"size"`
+	Files    int        `json:"files"`
+	Dirs     int        `json:"dirs"`
+	Kids     []string   `json:"kids"`
+	TopFiles []scanFile `json:"topFiles,omitempty"`
 }
 
 var storage = &storageEngine{storageResult: storageResult{
@@ -159,12 +176,13 @@ func (e *storageEngine) loadCache() error {
 	dirs := make(map[string]*scanDir, len(c.Dirs))
 	for _, d := range c.Dirs {
 		dirs[d.Path] = &scanDir{
-			path:  d.Path,
-			name:  d.Name,
-			size:  d.Size,
-			files: d.Files,
-			dirs:  d.Dirs,
-			kids:  append([]string(nil), d.Kids...),
+			path:     d.Path,
+			name:     d.Name,
+			size:     d.Size,
+			files:    d.Files,
+			dirs:     d.Dirs,
+			kids:     append([]string(nil), d.Kids...),
+			topFiles: append([]scanFile(nil), d.TopFiles...),
 		}
 	}
 	e.mu.Lock()
@@ -180,6 +198,7 @@ func (e *storageEngine) loadCache() error {
 	e.scannedBytes = c.ScannedBytes
 	e.scannedFiles = c.ScannedFiles
 	e.scannedDirs = c.ScannedDirs
+	e.isLimitedScan = c.LimitedScan
 	e.deniedDirs = c.DeniedDirs
 	e.deniedPaths = append([]string(nil), c.DeniedPaths...)
 	e.containerTotal = c.ContainerTotal
@@ -199,12 +218,13 @@ func (e *storageEngine) saveCacheLocked() error {
 	dirs := make([]storageCacheDir, 0, len(e.dirs))
 	for _, d := range e.dirs {
 		dirs = append(dirs, storageCacheDir{
-			Path:  d.path,
-			Name:  d.name,
-			Size:  d.size,
-			Files: d.files,
-			Dirs:  d.dirs,
-			Kids:  append([]string(nil), d.kids...),
+			Path:     d.path,
+			Name:     d.name,
+			Size:     d.size,
+			Files:    d.files,
+			Dirs:     d.dirs,
+			Kids:     append([]string(nil), d.kids...),
+			TopFiles: append([]scanFile(nil), d.topFiles...),
 		})
 	}
 	c := storageCache{
@@ -215,6 +235,7 @@ func (e *storageEngine) saveCacheLocked() error {
 		ScannedBytes:   e.scannedBytes,
 		ScannedFiles:   e.scannedFiles,
 		ScannedDirs:    e.scannedDirs,
+		LimitedScan:    e.isLimitedScan,
 		DeniedDirs:     e.deniedDirs,
 		DeniedPaths:    append([]string(nil), e.deniedPaths...),
 		ContainerTotal: e.containerTotal,
@@ -235,19 +256,26 @@ func (e *storageEngine) saveCacheLocked() error {
 	return os.Rename(tmp, path)
 }
 
-func StorageScanStart() (*StorageStatus, error) {
+func StorageScanStart(isLimited bool) (*StorageStatus, error) {
 	ensureStorageLoaded()
 	roots := defaultStorageRoots()
 	ct, cu, ca := storageContainerSummary()
+	access := StorageAccessSnapshot()
+	// 「仅扫描可访问目录」是本轮的上限。等待期间权限变化也不能擅自扩大范围。
+	isLimited = access.FullDiskAccessSupported && (isLimited || !access.FullDiskAccess)
 	storage.mu.Lock()
 	if storage.cancel == nil {
 		previous := storage.storageResult
 		ctx, cancel := context.WithCancel(context.Background())
 		storage.cancel = cancel
 		storage.stopped = make(chan struct{})
-		storage.storageResult = storageResult{state: "running", startedAt: time.Now().Unix(), roots: roots,
+		storage.liveBytes.Store(0)
+		storage.liveFiles.Store(0)
+		storage.liveDirs.Store(0)
+		storage.livePath.Store(nil)
+		storage.storageResult = storageResult{state: "running", isLimitedScan: isLimited, startedAt: time.Now().Unix(), roots: roots,
 			containerTotal: ct, containerUsed: cu, containerAvail: ca, dirs: map[string]*scanDir{}, large: &fileMinHeap{}}
-		go storage.runScan(ctx, roots, previous)
+		go storage.runScan(ctx, roots, previous, !isLimited)
 	}
 	storage.mu.Unlock()
 	return StorageStatusSnapshot(), nil
@@ -269,6 +297,7 @@ func StorageScanStop() (*StorageStatus, error) {
 func StorageStatusSnapshot() *StorageStatus {
 	ensureStorageLoaded()
 	ct, cu, ca := storageContainerSummary()
+	access := StorageAccessSnapshot()
 	storage.mu.RLock()
 	defer storage.mu.RUnlock()
 	denied := append([]string(nil), storage.deniedPaths...)
@@ -278,12 +307,24 @@ func StorageStatusSnapshot() *StorageStatus {
 	if ct > 0 {
 		total, used, avail = ct, cu, ca
 	}
+	currentPath := storage.currentPath
+	scannedBytes := storage.scannedBytes
+	scannedFiles := storage.scannedFiles
+	scannedDirs := storage.scannedDirs
+	if storage.state == "running" {
+		scannedBytes = storage.liveBytes.Load()
+		scannedFiles = storage.liveFiles.Load()
+		scannedDirs = storage.liveDirs.Load()
+		if p := storage.livePath.Load(); p != nil {
+			currentPath = *p
+		}
+	}
 	return &StorageStatus{
-		CurrentPath:    storage.currentPath,
+		CurrentPath:    currentPath,
 		State:          storage.state,
-		ScannedBytes:   storage.scannedBytes,
-		ScannedFiles:   storage.scannedFiles,
-		ScannedDirs:    storage.scannedDirs,
+		ScannedBytes:   scannedBytes,
+		ScannedFiles:   scannedFiles,
+		ScannedDirs:    scannedDirs,
 		DeniedDirs:     storage.deniedDirs,
 		DeniedPaths:    denied,
 		Error:          storage.errMsg,
@@ -293,6 +334,8 @@ func StorageStatusSnapshot() *StorageStatus {
 		ContainerTotal: total,
 		ContainerUsed:  used,
 		ContainerAvail: avail,
+		StorageAccess:  access,
+		LimitedScan:    storage.isLimitedScan,
 	}
 }
 
@@ -340,9 +383,18 @@ func StorageTree(path string) (*StorageNode, error) {
 			children = append(children, cn)
 		}
 	}
-	// 当前层文件：浅层 ReadDir（不递归）
-	entries, err := os.ReadDir(path)
-	if err == nil {
+	// 当前层文件：仅在允许访问时浅层 ReadDir；未授完全磁盘访问权限时避免触发系统文件夹弹窗，回退扫描快照。
+	filter := storagePathFilter(!storage.isLimitedScan && StorageAccessSnapshot().FullDiskAccess)
+	isSkipped := false
+	if filter != nil {
+		isSkipped, _ = filter(path)
+	}
+	var entries []os.DirEntry
+	var readErr error = os.ErrPermission
+	if !isSkipped {
+		entries, readErr = os.ReadDir(path)
+	}
+	if readErr == nil {
 		seenDir := map[string]bool{}
 		for _, c := range children {
 			seenDir[c.Name] = true
@@ -353,6 +405,11 @@ func StorageTree(path string) (*StorageNode, error) {
 				continue
 			}
 			full := filepath.Join(path, name)
+			if filter != nil {
+				if skip, _ := filter(full); skip {
+					continue
+				}
+			}
 			info, err := e.Info()
 			if err != nil {
 				continue
@@ -379,6 +436,15 @@ func StorageTree(path string) (*StorageNode, error) {
 				Name:  name,
 				Path:  full,
 				Size:  sz,
+				IsDir: false,
+			})
+		}
+	} else if d != nil {
+		for _, f := range d.topFiles {
+			children = append(children, StorageNode{
+				Name:  f.Name,
+				Path:  filepath.Join(path, f.Name),
+				Size:  f.Size,
 				IsDir: false,
 			})
 		}
@@ -507,7 +573,6 @@ func (e *storageEngine) listSunburstChildrenLocked(path string) []StorageNode {
 	}
 	var children []StorageNode
 	d := e.dirs[path]
-	seenDir := map[string]bool{}
 	if d != nil {
 		for _, name := range d.kids {
 			cp := filepath.Join(path, name)
@@ -519,63 +584,24 @@ func (e *storageEngine) listSunburstChildrenLocked(path string) []StorageNode {
 				cn.Dirs = cd.dirs
 			}
 			children = append(children, cn)
-			seenDir[name] = true
 		}
 	}
-	// 扫描中只读已经发布的快照，避免每次轮询在读锁内重复遍历磁盘。
+	// 扫描中只读已经发布的目录快照，避免在读锁内触碰磁盘。
 	if e.state == "running" {
 		sort.SliceStable(children, func(i, j int) bool { return children[i].Size > children[j].Size })
 		return children
 	}
-	// 当前层大文件：浅读目录，避免扇形缺「大文件扇区」；小文件不逐个展开
-	entries, err := os.ReadDir(path)
-	if err == nil {
-		type fileHit struct {
-			name string
-			full string
-			size uint64
-		}
-		var files []fileHit
-		for _, ent := range entries {
-			name := ent.Name()
-			if name == "." || name == ".." || seenDir[name] {
+	// 扫描完成后同样只读扫描快照里缓存的直属大文件，绝不再 os.ReadDir 触碰磁盘
+	// （避免打开页面时反复触发 macOS 下载 / 照片 / 音乐等目录权限弹窗）。
+	if d != nil {
+		for _, f := range d.topFiles {
+			if f.Size == 0 {
 				continue
-			}
-			full := filepath.Join(path, name)
-			info, err := ent.Info()
-			if err != nil {
-				continue
-			}
-			mode := info.Mode()
-			if mode&os.ModeSymlink != 0 {
-				continue
-			}
-			if ent.IsDir() {
-				cn := StorageNode{Name: name, Path: full, IsDir: true}
-				if cd := e.dirs[full]; cd != nil {
-					cn.Size = cd.size
-					cn.Files = cd.files
-					cn.Dirs = cd.dirs
-				}
-				children = append(children, cn)
-				continue
-			}
-			sz := diskSizeOf(info)
-			if sz == 0 {
-				continue
-			}
-			files = append(files, fileHit{name: name, full: full, size: sz})
-		}
-		sort.Slice(files, func(i, j int) bool { return files[i].size > files[j].size })
-		const keepFiles = 12
-		for i, f := range files {
-			if i >= keepFiles {
-				break
 			}
 			children = append(children, StorageNode{
-				Name:  f.name,
-				Path:  f.full,
-				Size:  f.size,
+				Name:  f.Name,
+				Path:  filepath.Join(path, f.Name),
+				Size:  f.Size,
 				IsDir: false,
 			})
 		}
@@ -718,7 +744,7 @@ func windowsDriveRootName(path string) (string, bool) {
 	return "", false
 }
 
-func (e *storageEngine) runScan(ctx context.Context, roots []string, previous storageResult) {
+func (e *storageEngine) runScan(ctx context.Context, roots []string, previous storageResult, fullDiskAccess bool) {
 	var apps []StorageApp
 	defer func() {
 		e.mu.Lock()
@@ -726,12 +752,16 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 		if ctx.Err() != nil {
 			e.storageResult = previous
 		} else {
+			e.scannedBytes = e.liveBytes.Load()
+			e.scannedFiles = e.liveFiles.Load()
+			e.scannedDirs = e.liveDirs.Load()
 			e.currentPath = ""
 			e.apps = apps
 			e.state = "done"
 			e.finishedAt = time.Now().Unix()
 			_ = e.saveCacheLocked()
 		}
+		e.livePath.Store(nil)
 		e.cancel()
 		e.cancel = nil
 		close(e.stopped)
@@ -743,6 +773,10 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 	seenIno := map[inodeKey]struct{}{}
 	var seenMu sync.Mutex
 
+	var largeCount atomic.Int32
+	var minLarge atomic.Uint64
+	var lastPathNs atomic.Int64
+
 	addDenied := func(p string) {
 		e.mu.Lock()
 		e.deniedDirs++
@@ -753,18 +787,38 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 	}
 
 	noteFile := func(path string, size uint64, mtime int64) {
+		nowNs := time.Now().UnixNano()
+		prevNs := lastPathNs.Load()
+		if nowNs-prevNs >= int64(50*time.Millisecond) && lastPathNs.CompareAndSwap(prevNs, nowNs) {
+			p := path
+			e.livePath.Store(&p)
+		}
+		if size == 0 {
+			return
+		}
+		if largeCount.Load() >= storageLargeTopN && size <= minLarge.Load() {
+			return
+		}
 		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.currentPath = path
 		pushLarge(e.large, StorageFile{Path: path, Size: size, ModTime: mtime}, storageLargeTopN)
+		n := e.large.Len()
+		largeCount.Store(int32(n))
+		if n >= storageLargeTopN {
+			minLarge.Store((*e.large)[0].Size)
+		}
+		e.mu.Unlock()
 	}
 
 	bumpProgress := func(bytes uint64, files, dirs int64) {
-		e.mu.Lock()
-		e.scannedBytes += bytes
-		e.scannedFiles += files
-		e.scannedDirs += dirs
-		e.mu.Unlock()
+		if bytes > 0 {
+			e.liveBytes.Add(bytes)
+		}
+		if files > 0 {
+			e.liveFiles.Add(files)
+		}
+		if dirs > 0 {
+			e.liveDirs.Add(dirs)
+		}
 	}
 
 	putDir := func(d *scanDir) {
@@ -773,6 +827,8 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 		e.mu.Unlock()
 	}
 
+	skipFn := storagePathFilter(fullDiskAccess)
+
 	for _, root := range roots {
 		root := root
 		wg.Add(1)
@@ -780,11 +836,13 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 			defer wg.Done()
 			st, err := os.Lstat(root)
 			if err != nil {
-				addDenied(root)
+				if isPermErr(err) {
+					addDenied(root)
+				}
 				return
 			}
 			rootDev, _, _ := statKey(st)
-			walkDir(ctx, root, storageDirName(root), rootDev, &seenMu, seenIno, putDir, addDenied, noteFile, bumpProgress, nil)
+			walkDirWithSkip(ctx, root, storageDirName(root), rootDev, &seenMu, seenIno, putDir, addDenied, noteFile, bumpProgress, nil, skipFn)
 		}()
 	}
 	wg.Wait()
@@ -832,6 +890,30 @@ func walkDir(
 	bumpProgress func(uint64, int64, int64),
 	parent *scanDir,
 ) (total uint64, nFiles, nDirs int) {
+	return walkDirWithSkip(ctx, path, name, rootDev, seenMu, seen, putDir, addDenied, noteFile, bumpProgress, parent, nil)
+}
+
+func walkDirWithSkip(
+	ctx context.Context,
+	path, name string,
+	rootDev uint64,
+	seenMu *sync.Mutex,
+	seen map[inodeKey]struct{},
+	putDir func(*scanDir),
+	addDenied func(string),
+	noteFile func(string, uint64, int64),
+	bumpProgress func(uint64, int64, int64),
+	parent *scanDir,
+	shouldSkip func(string) (skip bool, isDenied bool),
+) (total uint64, nFiles, nDirs int) {
+	if shouldSkip != nil {
+		if skip, denied := shouldSkip(path); skip {
+			if denied {
+				addDenied(path)
+			}
+			return 0, 0, 0
+		}
+	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
 		if isPermErr(err) {
@@ -842,6 +924,7 @@ func walkDir(
 
 	node := &scanDir{path: path, name: name, parent: parent}
 	var kidNames []string
+	var topFiles []scanFile
 
 	for _, ent := range entries {
 		if ctx.Err() != nil {
@@ -852,6 +935,14 @@ func walkDir(
 			continue
 		}
 		full := filepath.Join(path, n)
+		if shouldSkip != nil {
+			if skip, denied := shouldSkip(full); skip {
+				if denied {
+					addDenied(full)
+				}
+				continue
+			}
+		}
 		info, err := ent.Info()
 		if err != nil {
 			if isPermErr(err) {
@@ -873,7 +964,7 @@ func walkDir(
 		if ent.IsDir() {
 			kidNames = append(kidNames, n)
 			node.kids = kidNames
-			_, cf, cd := walkDir(ctx, full, n, rootDev, seenMu, seen, putDir, addDenied, noteFile, bumpProgress, node)
+			_, cf, cd := walkDirWithSkip(ctx, full, n, rootDev, seenMu, seen, putDir, addDenied, noteFile, bumpProgress, node, shouldSkip)
 			// 子目录的字节已经沿 parent 加到本节点，这里不再加一遍
 			nFiles += cf
 			nDirs += 1 + cd
@@ -897,6 +988,7 @@ func walkDir(
 				continue
 			}
 		}
+		insertTopFile(&topFiles, n, sz, storageDirTopFiles)
 		addLive(node, sz, 1)
 		nFiles++
 		noteFile(full, sz, info.ModTime().Unix())
@@ -909,9 +1001,40 @@ func walkDir(
 	node.files = nFiles
 	node.dirs = nDirs
 	node.kids = kidNames
+	node.topFiles = topFiles
 	publishLive(node, putDir, true)
 	bumpProgress(0, 0, 1)
 	return node.size, nFiles, nDirs
+}
+
+// insertTopFile 维护当前目录直属大文件有序列表（按大小降序，最多 limit 条）。
+func insertTopFile(top *[]scanFile, name string, size uint64, limit int) {
+	if size == 0 || limit <= 0 {
+		return
+	}
+	s := *top
+	if len(s) >= limit {
+		last := s[limit-1]
+		if size < last.Size || (size == last.Size && name >= last.Name) {
+			return
+		}
+	}
+	item := scanFile{Name: name, Size: size}
+	idx := len(s)
+	for i, cur := range s {
+		if size > cur.Size || (size == cur.Size && name < cur.Name) {
+			idx = i
+			break
+		}
+	}
+	if len(s) < limit {
+		s = append(s, scanFile{})
+	}
+	if idx < len(s) {
+		copy(s[idx+1:], s[idx:])
+		s[idx] = item
+	}
+	*top = s
 }
 
 // addLive 把本目录新看到的字节记到自己和所有祖先上，扇形图才能边扫边长。
@@ -935,12 +1058,13 @@ func publishLive(node *scanDir, putDir func(*scanDir), force bool) {
 			continue
 		}
 		putDir(&scanDir{
-			path:  n.path,
-			name:  n.name,
-			size:  n.size,
-			files: n.files,
-			dirs:  n.dirs,
-			kids:  append([]string(nil), n.kids...),
+			path:     n.path,
+			name:     n.name,
+			size:     n.size,
+			files:    n.files,
+			dirs:     n.dirs,
+			kids:     append([]string(nil), n.kids...),
+			topFiles: append([]scanFile(nil), n.topFiles...),
 		})
 		n.isDirty = false
 		n.lastPub = now

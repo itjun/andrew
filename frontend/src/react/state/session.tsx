@@ -26,6 +26,8 @@ import {
 } from "@/react/lib/config-model";
 import { reconcileHostRacks } from "@/utils/hostRacks";
 import type { PersistTool } from "@/utils/workspaceMigrate";
+import { readPendingFdaFollowUp } from "@/react/components/local/fda-followup";
+import { isMacPlatform } from "@/react/lib/platform";
 
 export const UNGROUPED_ID = "__ungrouped__";
 const NAV_KEY = "1pannel-react-nav";
@@ -156,6 +158,18 @@ const defaultNav = (): Nav => ({
   openedHosts: [],
 });
 
+function applyPendingFdaNav(nav: Nav): Nav {
+  if (!isMacPlatform()) return nav;
+  const pendingFda = readPendingFdaFollowUp();
+  if (!pendingFda) return nav;
+  return {
+    ...nav,
+    settingsOpen: false,
+    workspace: "local",
+    localSection: pendingFda.page,
+  };
+}
+
 function restoreNav(): Nav {
   const nav = navFromMainScreen(readMainScreen());
   try {
@@ -163,7 +177,7 @@ function restoreNav(): Nav {
     if (!raw) {
       const pinned = localStorage.getItem("1pannel-pinned-hosts");
       if (pinned) nav.pinned = JSON.parse(pinned) as string[];
-      return nav;
+      return applyPendingFdaNav(nav);
     }
     const saved = JSON.parse(raw) as Partial<Omit<Nav, "workspace">> & {
       workspace?: string;
@@ -238,9 +252,9 @@ function restoreNav(): Nav {
     if (merged.workspace === "config") {
       merged.configSection = normalizeConfigSection(merged.configSection);
     }
-    return merged;
+    return applyPendingFdaNav(merged);
   } catch {
-    return nav;
+    return applyPendingFdaNav(nav);
   }
 }
 

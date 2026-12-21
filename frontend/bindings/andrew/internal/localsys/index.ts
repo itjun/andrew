@@ -15,6 +15,7 @@ export type {
     Package,
     PackageSize,
     Runtime,
+    StorageAccess,
     StorageApp,
     StorageAppPart,
     StorageFile,

@@ -19,15 +19,24 @@ func TestStorageCacheRoundTrip(t *testing.T) {
 	}
 
 	eng := &storageEngine{storageResult: storageResult{
-		state:        "done",
-		startedAt:    100,
-		finishedAt:   200,
-		roots:        []string{"/tmp/a"},
-		scannedBytes: 1234,
-		scannedFiles: 5,
-		scannedDirs:  2,
+		state:         "done",
+		startedAt:     100,
+		finishedAt:    200,
+		roots:         []string{"/tmp/a"},
+		scannedBytes:  1234,
+		scannedFiles:  5,
+		isLimitedScan: true,
+		scannedDirs:   2,
 		dirs: map[string]*scanDir{
-			"/tmp/a": {path: "/tmp/a", name: "a", size: 1234, files: 5, dirs: 0, kids: nil},
+			"/tmp/a": {
+				path:     "/tmp/a",
+				name:     "a",
+				size:     1234,
+				files:    5,
+				dirs:     0,
+				kids:     nil,
+				topFiles: []scanFile{{Name: "f", Size: 100}},
+			},
 		},
 		largeList: []StorageFile{{Path: "/tmp/a/f", Size: 100, ModTime: 1}},
 		apps:      []StorageApp{{Name: "Demo", Path: "/Applications/Demo.app", Total: 50}},
@@ -55,11 +64,17 @@ func TestStorageCacheRoundTrip(t *testing.T) {
 	if err := eng2.loadCache(); err != nil {
 		t.Fatal(err)
 	}
+	if !eng2.isLimitedScan {
+		t.Fatal("本轮受限的扫描范围没有保留")
+	}
 	if eng2.state != "done" || eng2.finishedAt != 200 {
 		t.Fatalf("load state=%s finished=%d", eng2.state, eng2.finishedAt)
 	}
 	if eng2.dirs["/tmp/a"] == nil || eng2.dirs["/tmp/a"].size != 1234 {
 		t.Fatalf("dirs=%v", eng2.dirs)
+	}
+	if len(eng2.dirs["/tmp/a"].topFiles) != 1 || eng2.dirs["/tmp/a"].topFiles[0].Name != "f" {
+		t.Fatalf("topFiles=%+v", eng2.dirs["/tmp/a"].topFiles)
 	}
 	if len(eng2.apps) != 1 || eng2.apps[0].Name != "Demo" {
 		t.Fatalf("apps=%v", eng2.apps)

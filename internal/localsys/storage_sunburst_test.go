@@ -103,7 +103,7 @@ func TestStopRestoresLastStorageResult(t *testing.T) {
 	t.Cleanup(func() { storage = old; cancel() })
 	go func() {
 		<-ctx.Done()
-		eng.runScan(ctx, []string{root}, previous)
+		eng.runScan(ctx, []string{root}, previous, true)
 	}()
 	status, err := StorageScanStop()
 	if err != nil || status.State != "done" || status.ScannedBytes != 1024 || status.FinishedAt != 10 {
@@ -125,6 +125,29 @@ func TestSunburstLiveSnapshotDoesNotReadAhead(t *testing.T) {
 	}}}
 	got := e.listSunburstChildrenLocked(root)
 	if len(got) != 1 || got[0].Size != 123 {
+		t.Fatalf("unexpected children: %+v", got)
+	}
+}
+
+func TestSunburstDoneDoesNotTouchDisk(t *testing.T) {
+	root := t.TempDir()
+	// 磁盘上有一个未进扫描快照的文件；done 态构树绝不应 ReadDir 触碰磁盘（防 macOS TCC 弹窗）。
+	if err := os.WriteFile(filepath.Join(root, "untouched-on-disk"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &storageEngine{storageResult: storageResult{
+		state: "done",
+		dirs: map[string]*scanDir{
+			root: {
+				path:     root,
+				name:     filepath.Base(root),
+				size:     500,
+				topFiles: []scanFile{{Name: "cached.bin", Size: 400}},
+			},
+		},
+	}}
+	got := e.listSunburstChildrenLocked(root)
+	if len(got) != 1 || got[0].Name != "cached.bin" || got[0].Size != 400 || got[0].IsDir {
 		t.Fatalf("unexpected children: %+v", got)
 	}
 }

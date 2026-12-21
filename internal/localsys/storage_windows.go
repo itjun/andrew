@@ -107,6 +107,14 @@ func StorageOpenPrivacy() error {
 	return errors.New("Windows 不需要此设置")
 }
 
+func StorageAccessSnapshot() StorageAccess {
+	return StorageAccess{FullDiskAccess: true}
+}
+
+func storagePathFilter(isFullAccess bool) func(string) (bool, bool) {
+	return nil
+}
+
 // ---- 应用归并：注册表 Uninstall 项 + 安装目录占用 ----
 
 type winAppMeta struct {

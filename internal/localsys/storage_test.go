@@ -206,3 +206,130 @@ func TestCollectAppPartsMatch(t *testing.T) {
 		t.Fatalf("missing labels: %v", labels)
 	}
 }
+
+func TestDefaultStorageRootsFullSystemDarwin(t *testing.T) {
+	roots := defaultStorageRoots()
+	has := map[string]bool{}
+	for _, r := range roots {
+		has[r] = true
+	}
+	for _, want := range []string{"/Users", "/Applications", "/Library", "/private", "/System", "/usr"} {
+		if !has[want] {
+			t.Fatalf("missing root %q in %v", want, roots)
+		}
+	}
+	for _, forbid := range []string{"/dev", "/Volumes", "/home", "/System/Volumes", "/System/Volumes/Data", "/System/Volumes/Preboot"} {
+		if has[forbid] {
+			t.Fatalf("forbidden root %q in %v", forbid, roots)
+		}
+	}
+}
+
+func TestShouldSkipStoragePathDarwin(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		t.Skip("no home dir")
+	}
+	for _, p := range []string{"/System/Volumes", "/System/Volumes/Data", "/Volumes", "/dev", "/.vol"} {
+		skip, denied := storagePathFilter(true)(p)
+		if !skip || denied {
+			t.Fatalf("path %q with FDA: got skip=%v denied=%v, want skip=true denied=false", p, skip, denied)
+		}
+	}
+	for _, rel := range []string{"Downloads", "Pictures", "Music", "Desktop", "Documents", "Library/Calendars"} {
+		p := filepath.Join(home, rel)
+		skip, denied := storagePathFilter(false)(p)
+		if !skip || !denied {
+			t.Fatalf("path %q without FDA: got skip=%v denied=%v, want skip=true denied=true", p, skip, denied)
+		}
+		skip2, denied2 := storagePathFilter(true)(p)
+		if skip2 || denied2 {
+			t.Fatalf("path %q with FDA: got skip=%v denied=%v, want skip=false denied=false", p, skip2, denied2)
+		}
+	}
+	// /System/Volumes/VM 作为独立根不应被跳过
+	if skip, denied := storagePathFilter(true)("/System/Volumes/VM"); skip || denied {
+		t.Fatalf("/System/Volumes/VM should not be skipped: skip=%v denied=%v", skip, denied)
+	}
+}
+
+func TestWalkDirWithSkipAndTopFiles(t *testing.T) {
+	root := t.TempDir()
+	mustWrite := func(rel string, n int) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, make([]byte, n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustWrite("small.bin", 4096)
+	mustWrite("big.bin", 32768)
+	mustWrite("skipped/secret.bin", 65536)
+	mustWrite("virtual/dup.bin", 65536)
+
+	dirs := map[string]*scanDir{}
+	var denied []string
+	st := mustStat(t, root)
+	dev, _, _ := statKey(st)
+
+	walkDirWithSkip(
+		context.Background(), root, filepath.Base(root), dev,
+		&sync.Mutex{}, map[inodeKey]struct{}{},
+		func(d *scanDir) { dirs[d.path] = d },
+		func(p string) { denied = append(denied, p) },
+		func(string, uint64, int64) {},
+		func(uint64, int64, int64) {},
+		nil,
+		func(p string) (bool, bool) {
+			switch p {
+			case filepath.Join(root, "skipped"):
+				return true, true
+			case filepath.Join(root, "virtual"):
+				return true, false
+			}
+			return false, false
+		},
+	)
+
+	if len(denied) != 1 || denied[0] != filepath.Join(root, "skipped") {
+		t.Fatalf("denied=%v", denied)
+	}
+	rd := dirs[root]
+	if rd == nil || len(rd.kids) != 0 {
+		t.Fatalf("root dir=%+v want no kids", rd)
+	}
+	if len(rd.topFiles) != 2 || rd.topFiles[0].Name != "big.bin" || rd.topFiles[1].Name != "small.bin" {
+		t.Fatalf("topFiles=%+v", rd.topFiles)
+	}
+}
+
+func TestParseMacOSMajorVersionAndPrivacyURL(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want int
+	}{
+		{"27.3", 27},
+		{"15.4.1", 15},
+		{"13.0", 13},
+		{"12.7.6", 12},
+		{"  14.2\n", 14},
+		{"", 0},
+		{"invalid", 0},
+	}
+	for _, tc := range cases {
+		if got := parseMacOSMajorVersion(tc.raw); got != tc.want {
+			t.Fatalf("parseMacOSMajorVersion(%q) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+	if got := privacyAllFilesURL(12); got != "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" {
+		t.Fatalf("macOS 12 url = %q", got)
+	}
+	if got := privacyAllFilesURL(15); got != "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles" {
+		t.Fatalf("macOS 15 url = %q", got)
+	}
+	if got := privacyAllFilesURL(27); got != "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles" {
+		t.Fatalf("macOS 27 url = %q", got)
+	}
+}

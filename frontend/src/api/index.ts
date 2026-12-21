@@ -443,10 +443,11 @@ const apiImpl = {
 
   localSysAptSources: (): Promise<aptsource.Snapshot> => must(LocalSys.AptSources()),
 
-  /** 本机磁盘占用：开始扫描 */
+  /** 授权跟进只检查当前进程的访问能力，不重新采集磁盘容量。 */
+  localSysStorageAccess: (): Promise<localsys.StorageAccess> => LocalSys.StorageAccess(),
   localSysStorageScanStop: (): Promise<localsys.StorageStatus> => must(LocalSys.StorageScanStop()),
-  localSysStorageScanStart: (): Promise<localsys.StorageStatus> =>
-    must(LocalSys.StorageScanStart()),
+  localSysStorageScanStart: (isLimited = false): Promise<localsys.StorageStatus> =>
+    must(LocalSys.StorageScanStart(isLimited)),
   /** 本机磁盘占用：扫描状态 */
   localSysStorageStatus: (): Promise<localsys.StorageStatus> =>
     must(LocalSys.StorageStatus()),

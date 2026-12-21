@@ -20,6 +20,7 @@ import {
   Info,
   LayoutGrid,
   RefreshCw,
+  Shield,
   Square,
   TriangleAlert,
   X,
@@ -81,6 +82,7 @@ type Props = {
   onScan?: () => void;
   onStop?: () => void;
   onPrivacy?: () => void;
+  accessHint?: string;
   currentPath?: string;
   onReveal?: (path: string, isDir: boolean) => void;
   revealLabel?: string;
@@ -472,7 +474,7 @@ export function SunburstView(p: Props) {
         menu ||
         e.repeat ||
         (e.target as HTMLElement)?.closest(
-          "input,textarea,select,[contenteditable=true]",
+          "input,textarea,select,[contenteditable=true],[role=dialog]",
         )
       )
         return;
@@ -813,16 +815,22 @@ export function SunburstView(p: Props) {
               );
             })}
           </div>
-          {(error || warning) && (
-            <div className="ds-warning flex items-center py-[9px] px-2.5 m-2.5 gap-1.5 rounded-panel bg-warn-soft text-warn text-[12px]">
-              <TriangleAlert size={15} />
-              <span className="min-w-0 truncate" title={error || warning}>{error || warning}</span>
-              <Button variant="plain" className="ml-auto gap-1.5 text-link"
+          {(error || warning || p.accessHint) && (
+            <div className={cn("ds-warning m-2.5 flex shrink-0 items-center gap-2 rounded-panel px-2.5 py-[9px] text-xs",
+              error || warning ? "bg-warn-soft text-warn" : "bg-raised text-muted")}>
+              {error || warning
+                ? <TriangleAlert aria-hidden className="shrink-0" size={16} strokeWidth={1.5} />
+                : <Shield aria-hidden className="shrink-0" size={16} strokeWidth={1.5} />}
+              <span className="min-w-0 truncate" data-tip={error || warning || p.accessHint} data-tip-overflow>
+                {error || warning || p.accessHint}
+              </span>
+              <Button variant="plain" className="ml-auto shrink-0 gap-1.5 text-link disabled:opacity-50"
+                disabled={!!p.onPrivacy && !error && p.isPending}
                 onClick={
                   p.onPrivacy && !error ? p.onPrivacy : () => setDetails(true)
                 }
               >
-                {p.onPrivacy && !error ? "授权" : "查看详情"}
+                {p.onPrivacy && !error ? "设置权限" : "查看详情"}
               </Button>
             </div>
           )}

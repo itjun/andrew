@@ -1,11 +1,10 @@
 import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, type localsys } from "@/api";
 import { OverviewTable } from "@/react/components/overview/overview-parts";
-import { isMacPlatform } from "@/react/lib/platform";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
 import { RadioGroup } from "@/react/components/ui/radio-group";
@@ -16,6 +15,8 @@ import { diskMountPercent } from "./disk-utils";
 import { LocalPhysicalDiskRows } from "./physical-disk-rows";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
 import { LocalAppIcon } from "./app-icon";
+import { FullDiskAccessDialog } from "./full-disk-access-dialog";
+import { useLocalStorageScan } from "./use-local-storage-scan";
 
 /* 表头统一：36px、12px 次文字、无底色 + 下方 1px line（docs/design/specification.md §4.4） */
 const THEAD_ROW_CLASS = "h-table-head border-b border-line text-xs font-semibold text-muted";
@@ -40,19 +41,13 @@ function formatModTime(sec: number) {
 
 export function LocalStoragePage() {
   const { overview: device, error: metricsError } = useLocalMetrics();
-  const isScanPending = useRef(false);
-  const [isStarting, setIsStarting] = useState(false);
-  const [scanError, setScanError] = useState("");
+  const scan = useLocalStorageScan("storage");
+  const { statusQuery, isPending: isStarting, error: scanError, needsAccess } = scan;
   const [tab, setTab] = useState<TabId>("apps");
   const [keyword, setKeyword] = useState("");
   const [treePath, setTreePath] = useState("");
   const [expandedApps, setExpandedApps] = useState<Set<string>>(() => new Set());
 
-  const statusQuery = useQuery({
-    queryKey: ["local-storage"],
-    queryFn: () => api.localSysStorageStatus(),
-    refetchInterval: (q) => (q.state.data?.state === "running" ? 1000 : false),
-  });
   const status = statusQuery.data;
   const done = status?.state === "done";
   const scanning = status?.state === "running";
@@ -135,22 +130,6 @@ export function LocalStoragePage() {
     return Math.min(100, Math.round((size / parentSize) * 100));
   }
 
-  async function startScan() {
-    if (isScanPending.current || status?.state === "running") return;
-    isScanPending.current = true;
-    setIsStarting(true);
-    setScanError("");
-    try {
-      await api.localSysStorageScanStart();
-      await statusQuery.refetch({ throwOnError: true });
-    } catch (error) {
-      setScanError(formatErr(error));
-    } finally {
-      isScanPending.current = false;
-      setIsStarting(false);
-    }
-  }
-
   async function reveal(path: string) {
     try {
       await api.localSysStorageReveal(path);
@@ -190,21 +169,14 @@ export function LocalStoragePage() {
     <Page
       title="磁盘信息"
       actions={
-        <>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={isStarting || status?.state === "running"}
-            onClick={() => void startScan()}
-          >
-            {isStarting ? "正在开始…" : scanButtonLabel}
-          </Button>
-          {isMacPlatform() ? (
-            <Button size="sm" onClick={() => void api.localSysStorageOpenPrivacy()}>
-              打开完全磁盘访问
-            </Button>
-          ) : null}
-        </>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={isStarting || statusQuery.isLoading || scanning}
+          onClick={scan.start}
+        >
+          {isStarting ? "正在开始…" : statusQuery.isError ? "重试" : scanButtonLabel}
+        </Button>
       }
       onRefresh={async () => { const [result] = await Promise.all([statusQuery.refetch({ throwOnError: true }), refreshLocalMetrics()]); if (result.data?.error) throw new Error(result.data.error); return true; }}
     >
@@ -254,12 +226,14 @@ export function LocalStoragePage() {
           )}
         </section>
 
-        <section aria-label="扫描状态" className={`flex flex-wrap items-center justify-between gap-3 rounded-control px-3 py-3 ${(status?.deniedDirs || 0) > 0 ? "bg-warn-soft" : "bg-raised"}`}>
-          {(status?.deniedDirs || 0) > 0 ? <div className="flex flex-wrap items-center gap-2 text-sm">
-            <TriangleAlert aria-hidden className="size-4 text-warn" />
-            <span>{status?.deniedDirs} 个目录因权限跳过</span>
-            {isMacPlatform() ? <Button variant="link" onClick={() => void api.localSysStorageOpenPrivacy()}>授予完全磁盘访问</Button> : null}
-          </div> : null}
+        <section aria-label="扫描状态" className={`flex flex-wrap items-center justify-between gap-3 rounded-control px-3 py-3 ${scan.warning ? "bg-warn-soft" : "bg-raised"}`}>
+          {scan.warning || needsAccess ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              {scan.warning ? <TriangleAlert aria-hidden className="size-4 text-warn" /> : <Shield aria-hidden size={16} strokeWidth={1.5} className="text-muted" />}
+              <span>{scan.warning || scan.accessHint}</span>
+              {needsAccess && <Button variant="plain" className="text-link disabled:opacity-50" disabled={isStarting} onClick={scan.manage}>设置权限</Button>}
+            </div>
+          ) : null}
           <p role="status" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
             {status?.state === "idle" && !status.finishedAt ? <span>尚未扫描</span> : <>
               {status?.finishedAt && status.state !== "running" ? <span>记录于 {formatScanTime(status.finishedAt)}</span> : null}
@@ -555,6 +529,7 @@ export function LocalStoragePage() {
         )}
         </section>
       </div>
+      <FullDiskAccessDialog scan={scan} />
     </Page>
   );
 }

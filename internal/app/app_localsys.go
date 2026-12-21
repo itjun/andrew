@@ -60,8 +60,12 @@ func (s *LocalSys) StorageScanStop() (*localsys.StorageStatus, error) {
 	return localsys.StorageScanStop()
 }
 
-func (s *LocalSys) StorageScanStart() (*localsys.StorageStatus, error) {
-	return localsys.StorageScanStart()
+func (s *LocalSys) StorageScanStart(isLimited bool) (*localsys.StorageStatus, error) {
+	return localsys.StorageScanStart(isLimited)
+}
+
+func (s *LocalSys) StorageAccess() localsys.StorageAccess {
+	return localsys.StorageAccessSnapshot()
 }
 
 func (s *LocalSys) StorageStatus() *localsys.StorageStatus {

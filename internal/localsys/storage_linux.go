@@ -108,6 +108,14 @@ func StorageOpenPrivacy() error {
 	return nil
 }
 
+func StorageAccessSnapshot() StorageAccess {
+	return StorageAccess{FullDiskAccess: true}
+}
+
+func storagePathFilter(isFullAccess bool) func(string) (bool, bool) {
+	return nil
+}
+
 // ---- 应用归并：.desktop 入口 + XDG 数据目录 ----
 
 type appMeta struct {

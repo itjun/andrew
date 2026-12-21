@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"andrew/internal/localsys"
 	"andrew/internal/macui"
 	"andrew/internal/winui"
 
@@ -18,6 +19,7 @@ const alertPollTickInterval = 5 * time.Second
 
 // shouldQuit：⌘Q / 应用菜单「退出」直接结束进程；只有点窗口 x 才挂到菜单栏。
 func (a *App) shouldQuit() bool {
+	localsys.CancelStorageReopen()
 	return true
 }
 
@@ -25,6 +27,7 @@ func (a *App) shouldQuit() bool {
 // macOS：切到 Accessory，Dock / Cmd-Tab 不显示，菜单栏 extra 保留。
 // Windows：从任务栏拿掉，只留右下角托盘；右键「退出应用」才真正退出。
 func (a *App) hideToBackground() {
+	localsys.CancelStorageReopen()
 	if a.mainWindow != nil {
 		a.mainWindow.Hide()
 		winui.SetHiddenOnTaskbar(a.mainWindow, true)
@@ -33,6 +36,7 @@ func (a *App) hideToBackground() {
 }
 
 func (a *App) quitForReal() {
+	localsys.CancelStorageReopen()
 	if a.app != nil {
 		a.app.Quit()
 	}

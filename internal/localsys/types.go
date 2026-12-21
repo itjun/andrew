@@ -158,9 +158,20 @@ type HostEntry struct {
 	Raw      string   `json:"raw"`
 }
 
+// StorageAccess 只描述当前进程的磁盘访问能力，不读取扫描缓存或磁盘容量。
+type StorageAccess struct {
+	FullDiskAccess                 bool   `json:"fullDiskAccess"`
+	FullDiskAccessUnknown          bool   `json:"fullDiskAccessUnknown,omitempty"`
+	FullDiskAccessSupported        bool   `json:"fullDiskAccessSupported,omitempty"`
+	FullDiskAccessDeepLinkTopLevel bool   `json:"fullDiskAccessDeepLinkTopLevel,omitempty"`
+	AppBundlePath                  string `json:"appBundlePath,omitempty"`
+}
+
 // StorageStatus 磁盘占用扫描状态。
 // state: idle | running | done | error
 type StorageStatus struct {
+	StorageAccess
+	LimitedScan    bool     `json:"limitedScan,omitempty"` // 本轮开始时的扫描范围，授权变化不改写历史结果
 	CurrentPath    string   `json:"currentPath,omitempty"`
 	State          string   `json:"state"`
 	ScannedBytes   uint64   `json:"scannedBytes"`

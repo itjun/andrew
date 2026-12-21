@@ -22,6 +22,7 @@ import (
 	"andrew/internal/hosticon"
 	"andrew/internal/hostmeta"
 	"andrew/internal/javaproc"
+	"andrew/internal/localsys"
 	"andrew/internal/macui"
 	"andrew/internal/monitor"
 	"andrew/internal/notifysubs"
@@ -396,6 +397,15 @@ func NewApp(resources Resources) *application.App {
 		})
 	})
 
+	app.Event.On("storage-access-cancel", func(*application.CustomEvent) {
+		localsys.CancelStorageReopen()
+	})
+	app.Event.On("storage-access-granted", func(*application.CustomEvent) {
+		if core.mainWindow != nil && core.mainWindow.IsVisible() {
+			macui.ActivateFromSystemSettings()
+		}
+	})
+
 	// 应用内「重启应用」：前端确认后再发事件
 	app.Event.On("app-restart", func(*application.CustomEvent) {
 		core.restartApp()
@@ -623,6 +633,7 @@ func (a *App) installMinimalMenu(app *application.App) {
 // restartApp 杀掉当前进程并重新启动应用：
 // 先在后台拉起新实例，再 os.Exit(0)。子进程 fork 后由系统接管。
 func (a *App) restartApp() {
+	localsys.CancelStorageReopen()
 	a.endAppSession()
 	exe, err := updater.RestartExecutable()
 	if err != nil {

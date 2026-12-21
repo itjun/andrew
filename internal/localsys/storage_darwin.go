@@ -3,25 +3,69 @@
 package localsys
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
-// defaultStorageRoots macOS 扫描根：用户目录、应用与常见安装位置。
+// defaultStorageRoots macOS 全盘扫描根：
+// 枚举 `/` 下的真实系统与数据目录（跳过 dev / Volumes / autofs / 虚拟目录与符号链接），
+// 并补充内置 APFS 容器上的 VM / Update / OTA 目录；
+// 扫描 `/System` 时会跳过 `/System/Volumes`（避免把 firmlink 指向的 Data 卷重复统计，
+// 也不统计含大量 APFS clone 的 Preboot 卷）。
 func defaultStorageRoots() []string {
-	home, _ := os.UserHomeDir()
-	cands := []string{
-		home,
-		"/Applications",
-		"/Library",
-		"/opt/homebrew",
-		"/usr/local",
+	var cands []string
+	if ents, err := os.ReadDir("/"); err == nil {
+		var others []string
+		priority := []string{"/Users", "/Applications", "/Library", "/private", "/System", "/opt", "/usr"}
+		prioSet := map[string]bool{}
+		for _, p := range priority {
+			prioSet[p] = true
+		}
+		present := map[string]bool{}
+		for _, ent := range ents {
+			name := ent.Name()
+			if name == "" || name == "." || name == ".." {
+				continue
+			}
+			if ent.Type()&os.ModeSymlink != 0 || !ent.IsDir() {
+				continue
+			}
+			full := "/" + name
+			if isAlwaysSkippedDarwinPath(full) {
+				continue
+			}
+			present[full] = true
+			if !prioSet[full] {
+				others = append(others, full)
+			}
+		}
+		for _, p := range priority {
+			if present[p] {
+				cands = append(cands, p)
+			}
+		}
+		sort.Strings(others)
+		cands = append(cands, others...)
 	}
+	if len(cands) == 0 {
+		cands = []string{"/Users", "/Applications", "/Library", "/private", "/System", "/opt", "/usr"}
+	}
+	// 内置 APFS 容器同盘卷：VM（swapfile/kernelcore，实占不克隆）、Update、未 firmlink 的 OTA 目录
+	cands = append(cands,
+		"/System/Volumes/VM",
+		"/System/Volumes/Update",
+		"/System/Volumes/Data/MobileSoftwareUpdate",
+	)
 	var out []string
 	seen := map[string]bool{}
 	for _, c := range cands {
@@ -33,13 +77,172 @@ func defaultStorageRoots() []string {
 			continue
 		}
 		st, err := os.Lstat(c)
-		if err != nil || !st.IsDir() {
+		if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		seen[c] = true
 		out = append(out, c)
 	}
 	return out
+}
+
+// isAlwaysSkippedDarwinPath macOS 扫描中始终跳过的虚拟目录、外置挂载点或重复卷入口。
+func isAlwaysSkippedDarwinPath(p string) bool {
+	p = filepath.Clean(p)
+	switch p {
+	case "/dev", "/Volumes", "/home", "/net", "/.vol", "/.resolve", "/.nofollow",
+		"/System/Volumes", "/System/Volumes/Data":
+		return true
+	}
+	return false
+}
+
+// macOSTCCPromptDirs 返回未授予「完全磁盘访问权限」时会触发 macOS 逐个弹窗的受保护目录。
+func macOSTCCPromptDirs(home string) []string {
+	if home == "" {
+		return nil
+	}
+	home = filepath.Clean(home)
+	rels := []string{
+		"Desktop",
+		"Documents",
+		"Downloads",
+		"Pictures",
+		"Music",
+		"Movies",
+		filepath.Join("Library", "Calendars"),
+		filepath.Join("Library", "Contacts"),
+		filepath.Join("Library", "Reminders"),
+		filepath.Join("Library", "Photos"),
+		filepath.Join("Library", "Application Support", "AddressBook"),
+	}
+	out := make([]string, 0, len(rels))
+	for _, rel := range rels {
+		out = append(out, filepath.Join(home, rel))
+	}
+	return out
+}
+
+// 每轮只构造一次受保护目录列表。目录页直接打开子路径时同样不能触发逐个授权。
+func storagePathFilter(isFullAccess bool) func(string) (bool, bool) {
+	var protected []string
+	if !isFullAccess {
+		home, _ := os.UserHomeDir()
+		protected = macOSTCCPromptDirs(home)
+	}
+	return func(path string) (isSkipped, isDenied bool) {
+		clean := filepath.Clean(path)
+		if isAlwaysSkippedDarwinPath(clean) {
+			return true, false
+		}
+		for _, root := range protected {
+			n := len(root)
+			if len(clean) >= n && (len(clean) == n || clean[n] == '/') && strings.EqualFold(clean[:n], root) {
+				return true, true
+			}
+		}
+		return false, false
+	}
+}
+
+// macOS 27 不再允许直接访问 TCC 数据库。只验证扫描所需的目录读取能力，
+// 不读文件内容，也不用会弹出单独授权提示的桌面、文稿等目录做探测。
+func canListStorageDirectory(path string) error {
+	// 只检查目录本身，避免探测被替换成链接、普通文件或命名管道的路径。
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Readdirnames(1)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
+}
+
+func checkProtectedDirectories(home string, check func(string) error) (isGranted, isUnknown bool) {
+	if home == "" {
+		return false, true
+	}
+	// 单独允许某个文件夹不代表全盘可读。EPERM 表示访问受限，
+	// 目录不存在或普通文件权限不足（EACCES）时，不能推断系统开关状态。
+	readable := 0
+	for _, name := range []string{"Mail", "Messages", "Safari"} {
+		err := check(filepath.Join(home, "Library", name))
+		if errors.Is(err, syscall.EPERM) {
+			return false, false
+		}
+		if err == nil {
+			readable++
+		}
+	}
+	return readable >= 2, readable < 2
+}
+
+// currentAppBundlePath 返回当前运行进程所属的 `.app` 路径，便于在访达中确认授权对象。
+func currentAppBundlePath() string {
+	exe, err := os.Executable()
+	if err == nil && exe != "" {
+		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
+			exe = resolved
+		}
+		cur := filepath.Clean(exe)
+		for {
+			if strings.HasSuffix(cur, ".app") {
+				return cur
+			}
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	// 裸二进制可能与已安装版并存，不引导用户给另一份应用授权。
+	return ""
+}
+
+func StorageAccessSnapshot() StorageAccess {
+	home, _ := os.UserHomeDir()
+	isGranted, isUnknown := checkProtectedDirectories(home, canListStorageDirectory)
+	return StorageAccess{
+		FullDiskAccess:                 isGranted,
+		FullDiskAccessSupported:        true,
+		FullDiskAccessUnknown:          isUnknown,
+		FullDiskAccessDeepLinkTopLevel: macOSMajorVersion() >= 27,
+		AppBundlePath:                  currentAppBundlePath(),
+	}
+}
+
+func parseMacOSMajorVersion(v string) int {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if dot := strings.IndexByte(v, '.'); dot >= 0 {
+		v = v[:dot]
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+func macOSMajorVersion() int {
+	v, err := syscall.Sysctl("kern.osproductversion")
+	if err != nil {
+		return 0
+	}
+	return parseMacOSMajorVersion(v)
+}
+
+func privacyAllFilesURL(major int) string {
+	if major >= 13 {
+		return "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+	}
+	return "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
 }
 
 // storageContainerSummary 容器容量取 APFS 容器合计；
@@ -84,16 +287,33 @@ func diskSizeOf(info os.FileInfo) uint64 {
 }
 
 func StorageReveal(path string) error {
-	path = strings.TrimSpace(path)
-	if path == "" {
+	if !filepath.IsAbs(path) {
 		return os.ErrInvalid
 	}
-	return exec.Command("open", "-R", path).Start()
+	return openStorageLocation("-R", path)
 }
 
 func StorageOpenPrivacy() error {
-	// 系统设置 → 隐私与安全性 → 完全磁盘访问权限
-	return exec.Command("open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").Start()
+	// macOS 可能只定位到「隐私与安全」的对应行，不重复打开或干预用户正在操作的页面。
+	if err := startStorageReopen(); err != nil {
+		return err
+	}
+	err := openStorageLocation(privacyAllFilesURL(macOSMajorVersion()))
+	if err != nil {
+		CancelStorageReopen()
+	}
+	return err
+}
+
+func openStorageLocation(args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	// open 向系统提交请求后就会退出。等待退出码，避免把无法打开误报为成功。
+	err := exec.CommandContext(ctx, "/usr/bin/open", args...).Run()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // ---- 应用归并：.app bundle + Containers/Caches 数据目录 ----

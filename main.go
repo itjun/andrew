@@ -6,10 +6,23 @@ import (
 	"time"
 
 	"andrew/internal/app"
+	"andrew/internal/localsys"
 	"andrew/internal/updater"
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--disk-access-reopen":
+			localsys.RunStorageReopen()
+			return
+		case "--disk-access-check":
+			if !localsys.StorageAccessSnapshot().FullDiskAccess {
+				os.Exit(1)
+			}
+			return
+		}
+	}
 	// 隐藏子命令：deb 形态应用内更新经 pkexec 以 root 调用的安装助手，
 	// 必须先于任何 GUI / 应用初始化执行并退出。
 	if len(os.Args) > 1 && os.Args[1] == "update-apply" {

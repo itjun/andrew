@@ -287,6 +287,17 @@ export interface Runtime {
 }
 
 /**
+ * StorageAccess 只描述当前进程的磁盘访问能力，不读取扫描缓存或磁盘容量。
+ */
+export interface StorageAccess {
+    "fullDiskAccess": boolean;
+    "fullDiskAccessUnknown"?: boolean;
+    "fullDiskAccessSupported"?: boolean;
+    "fullDiskAccessDeepLinkTopLevel"?: boolean;
+    "appBundlePath"?: string;
+}
+
+/**
  * StorageApp 按应用汇总的占用。
  */
 export interface StorageApp {
@@ -350,6 +361,16 @@ export interface StorageNode {
  * state: idle | running | done | error
  */
 export interface StorageStatus {
+    "fullDiskAccess": boolean;
+    "fullDiskAccessUnknown"?: boolean;
+    "fullDiskAccessSupported"?: boolean;
+    "fullDiskAccessDeepLinkTopLevel"?: boolean;
+    "appBundlePath"?: string;
+
+    /**
+     * 本轮开始时的扫描范围，授权变化不改写历史结果
+     */
+    "limitedScan"?: boolean;
     "currentPath"?: string;
     "state": string;
     "scannedBytes": number;

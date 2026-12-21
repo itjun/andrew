@@ -74,6 +74,10 @@ export function Packages(): $CancellablePromise<localsys$0.Package[] | null> {
     return $Call.ByID(3255907477);
 }
 
+export function StorageAccess(): $CancellablePromise<localsys$0.StorageAccess> {
+    return $Call.ByID(1239327595);
+}
+
 export function StorageApps(): $CancellablePromise<localsys$0.StorageApp[] | null> {
     return $Call.ByID(4170568461);
 }
@@ -90,8 +94,8 @@ export function StorageReveal(path: string): $CancellablePromise<void> {
     return $Call.ByID(2923889232, path);
 }
 
-export function StorageScanStart(): $CancellablePromise<localsys$0.StorageStatus | null> {
-    return $Call.ByID(2160494132);
+export function StorageScanStart(isLimited: boolean): $CancellablePromise<localsys$0.StorageStatus | null> {
+    return $Call.ByID(2160494132, isLimited);
 }
 
 export function StorageScanStop(): $CancellablePromise<localsys$0.StorageStatus | null> {
