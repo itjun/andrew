@@ -313,6 +313,12 @@ const apiImpl = {
   /** 本机文本 → UTF-8 + LF（写前自动备份） */
   normalizeLocalFileToLinux: (file: string): Promise<filetext.Preview> =>
     must(Files.NormalizeLocalFileToLinux(file)),
+  /** 远程图片预览（data URL） */
+  readFileImage: (host: string, file: string): Promise<main.ImagePreview> =>
+    must(Files.ReadFileImage(host, file)),
+  /** 本机图片预览（data URL） */
+  readLocalFileImage: (file: string): Promise<main.ImagePreview> =>
+    must(Files.ReadLocalFileImage(file)),
   uploadFile: (
     host: string,
     localPath: string,

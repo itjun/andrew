@@ -507,6 +507,17 @@ export interface HostOverviewSnapshot {
 }
 
 /**
+ * ImagePreview 图片预览结果：DataURL 可直接作为 <img src>。
+ */
+export interface ImagePreview {
+    "path": string;
+    "name": string;
+    "mime": string;
+    "dataUrl": string;
+    "size": number;
+}
+
+/**
  * ImportResult 恢复结果统计
  */
 export interface ImportResult {

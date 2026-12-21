@@ -73,6 +73,7 @@ export type {
     HostConnNotify,
     HostIcon,
     HostOverviewSnapshot,
+    ImagePreview,
     ImportResult,
     LaunchAtLoginState,
     LocalTextCheck,

@@ -1,12 +1,19 @@
-import { SheetLayer, SheetOverlay, SheetPanel, SheetHeader, SheetTitle } from "@/react/components/ui/sheet";
+import {
+  SheetLayer,
+  SheetOverlay,
+  SheetPanel,
+  SheetHeader,
+  SheetTitle,
+} from "@/react/components/ui/sheet";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type filetext } from "@/api";
+import { api, type filetext, type main } from "@/api";
 import { CurrentTextRefresh } from "@/react/components/current-text-refresh";
 import { Button } from "@/react/components/ui/button";
 import { VirtualCodePane } from "@/react/components/virtual-code-pane";
 import { MOTION_MS, usePresence } from "@/react/lib/motion";
-import { formatErr, splitTextLines } from "@/utils/format";
+import { formatBytes, formatErr, splitTextLines } from "@/utils/format";
+import { isImageFileName } from "@/utils/textFile";
 
 type OpenTarget = { path: string; name: string };
 
@@ -18,7 +25,12 @@ type Props = {
   onClose: () => void;
 };
 
-export function FilePreviewDrawer({ host, target, source = "remote", onClose }: Props) {
+export function FilePreviewDrawer({
+  host,
+  target,
+  source = "remote",
+  onClose,
+}: Props) {
   const [preview, setPreview] = useState<filetext.Preview | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -31,13 +43,21 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
   if (target) lastTargetRef.current = target;
   const displayTarget = target ?? lastTargetRef.current;
   const { mounted, visible } = usePresence(open, MOTION_MS.slow);
+  const [image, setImage] = useState<main.ImagePreview | null>(null);
+  const [imageSize, setImageSize] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
   const path = displayTarget?.path || "";
-  const needsNormalize = !!preview?.needsNormalize && !!path;
+  const isImage = isImageFileName(displayTarget?.name || "");
+  const needsNormalize = !isImage && !!preview?.needsNormalize && !!path;
   const lineCount = preview ? splitTextLines(preview.content ?? "").length : 0;
 
   useEffect(() => {
     if (!target) {
       setPreview(null);
+      setImage(null);
+      setImageSize(null);
       setError("");
       setConfirmNormalize(false);
       return;
@@ -46,6 +66,29 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
     setLoading(true);
     setError("");
     setConfirmNormalize(false);
+    if (isImageFileName(target.name)) {
+      setPreview(null);
+      setImage(null);
+      setImageSize(null);
+      const readImage =
+        source === "local"
+          ? api.readLocalFileImage(target.path)
+          : api.readFileImage(host, target.path);
+      void readImage
+        .then((result) => {
+          if (!cancelled) setImage(result);
+        })
+        .catch((err) => {
+          if (!cancelled) setError(`读取失败: ${formatErr(err)}`);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setImage(null);
     setPreview({
       path: target.path,
       name: target.name,
@@ -141,7 +184,9 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
                 当前不是 Linux 标准格式（期望 UTF-8 + LF）：编码{" "}
                 <strong>{preview?.encoding || "—"}</strong>，换行{" "}
                 <strong>{preview?.lineEnding || "—"}</strong>。
-                {confirmNormalize ? " 写前会备份为「原文件名.bak.时间戳」。确认转换？" : ""}
+                {confirmNormalize
+                  ? " 写前会备份为「原文件名.bak.时间戳」。确认转换？"
+                  : ""}
               </span>
               <div className="flex gap-2">
                 {confirmNormalize ? (
@@ -172,7 +217,25 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
           {error ? <p className="mb-2 text-sm text-danger">{error}</p> : null}
           <div className="min-h-0 flex-1 overflow-hidden bg-graphite">
             {loading ? (
-              <pre className="p-4 font-mono text-sm text-graphite-text">加载中…</pre>
+              <pre className="p-4 font-mono text-sm text-graphite-text">
+                加载中…
+              </pre>
+            ) : isImage ? (
+              image ? (
+                <div className="flex h-full w-full items-center justify-center overflow-auto p-4">
+                  <img
+                    src={image.dataUrl}
+                    alt={image.name}
+                    className="max-h-full max-w-full object-contain"
+                    onLoad={(event) =>
+                      setImageSize({
+                        width: event.currentTarget.naturalWidth,
+                        height: event.currentTarget.naturalHeight,
+                      })
+                    }
+                  />
+                </div>
+              ) : null
             ) : (
               <VirtualCodePane
                 text={preview?.content || ""}
@@ -180,18 +243,37 @@ export function FilePreviewDrawer({ host, target, source = "remote", onClose }: 
               />
             )}
           </div>
-          <div className="mt-2 flex shrink-0 items-center justify-between gap-4 text-xs text-muted">
-            <span>{preview ? `${lineCount} 行` : ""}</span>
-            <span className="inline-flex items-center gap-2 tabular-nums">
-              <span className={needsNormalize ? "font-semibold text-danger" : "text-ink"}>
-                {preview?.encoding || "—"}
+          {isImage ? (
+            <div className="mt-2 flex shrink-0 items-center justify-between gap-4 text-xs text-muted tabular-nums">
+              <span>
+                {imageSize ? `${imageSize.width} × ${imageSize.height}` : ""}
               </span>
-              <span>|</span>
-              <span className={needsNormalize ? "font-semibold text-danger" : "text-ink"}>
-                {preview?.lineEnding || "—"}
+              <span className="text-ink">
+                {image ? `${image.mime} | ${formatBytes(image.size)}` : "—"}
               </span>
-            </span>
-          </div>
+            </div>
+          ) : (
+            <div className="mt-2 flex shrink-0 items-center justify-between gap-4 text-xs text-muted">
+              <span>{preview ? `${lineCount} 行` : ""}</span>
+              <span className="inline-flex items-center gap-2 tabular-nums">
+                <span
+                  className={
+                    needsNormalize ? "font-semibold text-danger" : "text-ink"
+                  }
+                >
+                  {preview?.encoding || "—"}
+                </span>
+                <span>|</span>
+                <span
+                  className={
+                    needsNormalize ? "font-semibold text-danger" : "text-ink"
+                  }
+                >
+                  {preview?.lineEnding || "—"}
+                </span>
+              </span>
+            </div>
+          )}
         </div>
       </SheetPanel>
     </SheetLayer>,

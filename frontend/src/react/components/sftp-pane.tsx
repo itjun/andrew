@@ -6,7 +6,7 @@ import type { monitor } from "@/api";
 import { cn } from "@/react/lib/utils";
 import { formatBytes, formatErr } from "@/utils/format";
 import { copyText } from "@/utils/clipboard";
-import { isTextFileName } from "@/utils/textFile";
+import { isPreviewableFileName } from "@/utils/textFile";
 import { FileTypeIcon } from "@/react/components/file-type-icon";
 import { FlashNotices } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
@@ -104,7 +104,7 @@ export function SftpPane(props: Props) {
   }, [filter, props.entries, showHidden, sortAsc, sortKey]);
 
   const oneSelected = selected.length === 1 ? props.entries.find((entry) => entry.path === selected[0]) : undefined;
-  const canPreviewFile = !!oneSelected && !oneSelected.isDir && isTextFileName(oneSelected.name);
+  const canPreviewFile = !!oneSelected && !oneSelected.isDir && isPreviewableFileName(oneSelected.name);
   const canOpen = !!oneSelected?.isDir || canPreviewFile;
 
   useEffect(() => {
@@ -200,7 +200,7 @@ export function SftpPane(props: Props) {
     if (action === "mkdir") props.onCreate?.("dir");
     if (action === "mkfile") props.onCreate?.("file");
     if (action === "open" && oneSelected?.isDir) props.onNavigate(oneSelected.path);
-    if (action === "open" && oneSelected && !oneSelected.isDir && isTextFileName(oneSelected.name)) {
+    if (action === "open" && oneSelected && !oneSelected.isDir && isPreviewableFileName(oneSelected.name)) {
       props.onOpenFile?.(oneSelected);
     }
     if (action === "send" && selected.length) props.onSend(selected.slice());
@@ -538,7 +538,7 @@ export function SftpPane(props: Props) {
                   props.onNavigate(entry.path);
                   return;
                 }
-                if (isTextFileName(entry.name)) {
+                if (isPreviewableFileName(entry.name)) {
                   props.onOpenFile?.(entry);
                   return;
                 }

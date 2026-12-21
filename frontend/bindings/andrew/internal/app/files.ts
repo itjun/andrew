@@ -133,11 +133,25 @@ export function ReadAppLog(host: string, req: $models.AppLogRequest): $Cancellab
 }
 
 /**
+ * ReadFileImage 读取远程图片，供文件管理预览抽屉显示。
+ */
+export function ReadFileImage(host: string, file: string): $CancellablePromise<$models.ImagePreview> {
+    return $Call.ByID(1327056420, host, file);
+}
+
+/**
  * ReadFilePreview（Files 服务）读取远程文本文件：返回编码/换行检测 + UTF-8 内容
  * 比 ReadFileText 更完整，供预览抽屉状态栏与「转 Linux 标准」使用
  */
 export function ReadFilePreview(host: string, file: string): $CancellablePromise<filetext$0.Preview> {
     return $Call.ByID(3802203401, host, file);
+}
+
+/**
+ * ReadLocalFileImage 读取本机图片，供 XFPT 左栏预览。
+ */
+export function ReadLocalFileImage(file: string): $CancellablePromise<$models.ImagePreview> {
+    return $Call.ByID(206627119, file);
 }
 
 /**

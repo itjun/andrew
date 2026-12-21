@@ -32,3 +32,18 @@ export function isTextFileName(name: string): boolean {
   if (dot <= 0 || dot === lower.length - 1) return false;
   return TEXT_EXTS.has(lower.slice(dot + 1));
 }
+
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"]);
+
+/** 按文件名判断能否当图片预览。svg 走文本预览。 */
+export function isImageFileName(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  const dot = lower.lastIndexOf(".");
+  if (dot <= 0 || dot === lower.length - 1) return false;
+  return IMAGE_EXTS.has(lower.slice(dot + 1));
+}
+
+/** 文件管理里双击 / 「打开」能进预览抽屉的文件。 */
+export function isPreviewableFileName(name: string): boolean {
+  return isTextFileName(name) || isImageFileName(name);
+}
