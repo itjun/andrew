@@ -6,7 +6,7 @@ import (
 	"andrew/internal/panelstore"
 )
 
-func TestRenamePanelGroupMigratesReferencesAndKeepsOldGeneratedPath(t *testing.T) {
+func TestRenamePanelGroupMigratesReferences(t *testing.T) {
 	state := panelstore.State{
 		Version: panelstore.CurrentVersion,
 		Groups: []panelstore.PanelGroup{
@@ -16,10 +16,6 @@ func TestRenamePanelGroupMigratesReferencesAndKeepsOldGeneratedPath(t *testing.T
 		Hosts: []panelstore.PanelHost{
 			{Alias: "zhetai-postgres", GroupID: "03-zhetai", Order: 0},
 			{Alias: "zhetai-data", GroupID: "03-zhetai", Order: 1},
-		},
-		ConfigLayout: panelstore.ConfigLayout{
-			Files:          []panelstore.ConfigFile{{Path: "config.d/03-zhetai.conf", Content: "# keep"}},
-			GeneratedFiles: []string{"config", "config.d/03-zhetai.conf"},
 		},
 	}
 
@@ -36,12 +32,6 @@ func TestRenamePanelGroupMigratesReferencesAndKeepsOldGeneratedPath(t *testing.T
 		if host.GroupID != "03-zhetai-main" {
 			t.Fatalf("host %s retained old group ID %q", host.Alias, host.GroupID)
 		}
-	}
-	if len(state.ConfigLayout.Files) != 2 || state.ConfigLayout.Files[0].Path != "config.d/03-zhetai.conf" || state.ConfigLayout.Files[1].Path != "config.d/03-zhetai-main.conf" {
-		t.Fatalf("config snapshot paths=%v", state.ConfigLayout.Files)
-	}
-	if got := state.ConfigLayout.GeneratedFiles[1]; got != "config.d/03-zhetai.conf" {
-		t.Fatalf("old generated path=%q; generator must remove it", got)
 	}
 }
 

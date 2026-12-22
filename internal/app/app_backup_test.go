@@ -199,8 +199,8 @@ func TestBackupRoundTripAcrossHomes(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dstHome, ".ssh", "id_work")); string(b) != "OTHER-KEY" {
 		t.Fatal("local key overwritten")
 	}
-	config, err := os.ReadFile(filepath.Join(dstHome, ".ssh", "config.d", "prod.conf"))
-	if err != nil || !strings.Contains(string(config), "Host web") || strings.Contains(string(config), srcHome) {
+	config, err := os.ReadFile(filepath.Join(dstHome, ".ssh", "config"))
+	if err != nil || !strings.Contains(string(config), "# prod\nHost web") || strings.Contains(string(config), srcHome) {
 		t.Fatalf("generated config: %s %v", config, err)
 	}
 }

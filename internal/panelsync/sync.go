@@ -19,6 +19,7 @@ import (
 	"andrew/internal/prochide"
 )
 
+// 生成区内的 "# 分组名" 注释是分组分段，外部编辑后重新导入时据此恢复主机分组。
 const generatedMarker = "# 1PANNEL-GENERATED"
 
 type ConfigFile struct {
@@ -69,13 +70,6 @@ func Compare(ctx context.Context, root string, state panelstore.State) (ConfigDi
 
 // CompareTree compares the exact snapshot already read by the caller.
 func CompareTree(ctx context.Context, root string, state panelstore.State, files []ConfigFile) (ConfigDiff, error) {
-	// A failed or interrupted group rename can leave a generated file on disk
-	// under the old name while the Panel snapshot already records the new
-	// name. If the bytes are exactly the snapshot bytes, this is an internal
-	// path relocation rather than an external edit. Canonicalize that case
-	// before importing so the normal generator can finish the rename. Any
-	// content change, ambiguous match, or untracked path remains a drift.
-	files = normalizeGeneratedPathRelocations(files, state)
 	current := make(map[string]ConfigFile, len(files))
 	for _, f := range files {
 		current[f.Path] = f
@@ -138,77 +132,6 @@ func CompareTree(ctx context.Context, root string, state panelstore.State, files
 	return diff, nil
 }
 
-func normalizeGeneratedPathRelocations(files []ConfigFile, state panelstore.State) []ConfigFile {
-	previous := make(map[string]panelstore.ConfigFile, len(state.ConfigLayout.Files))
-	for _, file := range state.ConfigLayout.Files {
-		previous[cleanRelative(file.Path)] = file
-	}
-	generated := make(map[string]struct{}, len(state.ConfigLayout.GeneratedFiles))
-	for _, path := range state.ConfigLayout.GeneratedFiles {
-		generated[cleanRelative(path)] = struct{}{}
-	}
-	expected := make(map[string]struct{}, len(state.Groups)+1)
-	expected["config"] = struct{}{}
-	for _, group := range state.Groups {
-		expected[cleanRelative(filepath.Join("config.d", safeFileName(group.ID)+".conf"))] = struct{}{}
-	}
-
-	current := make(map[string]ConfigFile, len(files))
-	for _, file := range files {
-		current[cleanRelative(file.Path)] = file
-	}
-	missing := make([]panelstore.ConfigFile, 0)
-	for path, file := range previous {
-		if _, ok := expected[path]; !ok {
-			continue
-		}
-		if _, ok := current[path]; !ok {
-			missing = append(missing, file)
-		}
-	}
-	if len(missing) == 0 {
-		return files
-	}
-
-	used := make(map[string]struct{}, len(missing))
-	relocated := make(map[string]string, len(missing))
-	for _, wanted := range missing {
-		var match string
-		matches := 0
-		for path, file := range current {
-			if _, ok := generated[path]; !ok {
-				continue
-			}
-			if _, ok := previous[path]; ok {
-				continue
-			}
-			if _, ok := used[path]; ok || file.SHA256 != wanted.SHA256 || file.Content != wanted.Content {
-				continue
-			}
-			match = path
-			matches++
-		}
-		if matches == 1 {
-			relocated[match] = cleanRelative(wanted.Path)
-			used[match] = struct{}{}
-		}
-	}
-	if len(relocated) == 0 {
-		return files
-	}
-
-	out := make([]ConfigFile, len(files))
-	for i, file := range files {
-		path := cleanRelative(file.Path)
-		if target, ok := relocated[path]; ok {
-			file.Path = target
-		}
-		out[i] = file
-	}
-	sort.Slice(out, func(i, j int) bool { return cleanRelative(out[i].Path) < cleanRelative(out[j].Path) })
-	return out
-}
-
 func validateConfigSyntax(ctx context.Context, root string) error {
 	cmd := exec.CommandContext(ctx, "ssh", "-G", "-F", root, "__1pannel_config_probe__")
 	prochide.Hide(cmd)
@@ -243,45 +166,48 @@ func Generate(state panelstore.State) (GenerationResult, error) {
 	if err := validateState(state); err != nil {
 		return GenerationResult{}, err
 	}
+	const mainPath = "config"
 	base := make(map[string]string)
 	for _, file := range state.ConfigLayout.Files {
 		base[cleanRelative(file.Path)] = file.Content
 	}
-	mainPath := "config"
-	main := renderFile(base[mainPath], hostsForGroup(state.Hosts, ""), state, true)
-	files := []ConfigFile{{Path: mainPath, Content: main, Mode: 0600, SHA256: panelstore.SHA256([]byte(main))}}
 
-	groupIDs := make([]string, 0, len(state.Groups))
-	for _, g := range state.Groups {
-		groupIDs = append(groupIDs, g.ID)
-	}
-	sort.Strings(groupIDs)
-	generated := []string{"config"}
-	for _, id := range groupIDs {
-		path := filepath.ToSlash(filepath.Join("config.d", safeFileName(id)+".conf"))
-		content := renderFile(base[path], hostsForGroup(state.Hosts, id), state, false)
-		files = append(files, ConfigFile{Path: path, Content: content, Mode: 0600, SHA256: panelstore.SHA256([]byte(content))})
-		generated = append(generated, path)
-	}
-
-	oldGenerated := make(map[string]struct{}, len(state.ConfigLayout.GeneratedFiles))
-	for _, path := range state.ConfigLayout.GeneratedFiles {
-		oldGenerated[cleanRelative(path)] = struct{}{}
-	}
-	var removed []string
-	for path := range oldGenerated {
-		found := false
-		for _, f := range files {
-			if cleanRelative(f.Path) == path {
-				found = true
-				break
-			}
+	// 所有主机只写入 ~/.ssh/config。旧版按分组拆出的 config.d 文件去掉托管主机后：
+	// 没有剩余内容就删除；还有手写内容就保留文件和 Include。
+	others := make(map[string]struct{})
+	for path := range base {
+		if strings.HasPrefix(path, "config.d/") {
+			others[path] = struct{}{}
 		}
-		if !found {
+	}
+	for _, path := range state.ConfigLayout.GeneratedFiles {
+		if path = cleanRelative(path); path != mainPath {
+			others[path] = struct{}{}
+		}
+	}
+	var files []ConfigFile
+	var removed []string
+	isIncludeNeeded := false
+	for path := range others {
+		content := renderFile(base[path], nil, state)
+		if strings.TrimSpace(content) == "" {
 			removed = append(removed, path)
+			continue
+		}
+		isIncludeNeeded = true
+		if content != base[path] {
+			files = append(files, ConfigFile{Path: path, Content: content, Mode: 0600, SHA256: panelstore.SHA256([]byte(content))})
 		}
 	}
 	sort.Strings(removed)
+	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
+
+	mainRaw := base[mainPath]
+	if !isIncludeNeeded {
+		mainRaw = removeGeneratedInclude(mainRaw)
+	}
+	main := renderFile(mainRaw, state.Hosts, state)
+	files = append([]ConfigFile{{Path: mainPath, Content: main, Mode: 0600, SHA256: panelstore.SHA256([]byte(main))}}, files...)
 	return GenerationResult{Files: files, RemovedFiles: removed, GeneratedAt: time.Now().Unix()}, nil
 }
 
@@ -348,12 +274,15 @@ func importTree(root string, files []ConfigFile, previous panelstore.State) (pan
 	for _, group := range next.Groups {
 		groupSeen[group.ID] = true
 	}
-	for _, f := range files {
-		next.ConfigLayout.Files = append(next.ConfigLayout.Files, panelstore.ConfigFile{Path: f.Path, Content: f.Content, Mode: f.Mode, SHA256: f.SHA256})
-		if groupID := groupIDForPath(f.Path); groupID != "" && !groupSeen[groupID] {
+	addGroup := func(groupID string) {
+		if groupID != "" && !groupSeen[groupID] {
 			next.Groups = append(next.Groups, panelstore.PanelGroup{ID: groupID, Name: groupID, Order: len(next.Groups)})
 			groupSeen[groupID] = true
 		}
+	}
+	for _, f := range files {
+		next.ConfigLayout.Files = append(next.ConfigLayout.Files, panelstore.ConfigFile{Path: f.Path, Content: f.Content, Mode: f.Mode, SHA256: f.SHA256})
+		addGroup(groupIDForPath(f.Path))
 	}
 	old := hostMap(previous.Hosts)
 	var conflicts []string
@@ -361,13 +290,18 @@ func importTree(root string, files []ConfigFile, previous panelstore.State) (pan
 	groupOrder := map[string]int{}
 	for _, file := range files {
 		parsed := parseHosts(file.Content)
-		groupID := groupIDForPath(file.Path)
+		pathGroupID := groupIDForPath(file.Path)
 		for _, h := range parsed {
 			if prior, ok := seen[h.Alias]; ok {
 				conflicts = append(conflicts, fmt.Sprintf("Host %s 同时存在于 %s 和 %s", h.Alias, prior, file.Path))
 				continue
 			}
 			seen[h.Alias] = file.Path
+			groupID := h.GroupID
+			if groupID == "" {
+				groupID = pathGroupID
+			}
+			addGroup(groupID)
 			h.GroupID = groupID
 			h.Order = groupOrder[groupID]
 			groupOrder[groupID]++
@@ -375,8 +309,8 @@ func importTree(root string, files []ConfigFile, previous panelstore.State) (pan
 				// Group membership, order, password and notes are Panel/UI
 				// metadata. A normal config edit (especially a legacy single
 				// ~/.ssh/config) must not erase them because the parsed file has
-				// no config.d group path. Explicit config.d ownership still wins
-				// when an external tool moved a host there.
+				// no group section. An explicit group section (or legacy config.d
+				// path) still wins when an external edit moved a host there.
 				if h.GroupID == "" || h.GroupID == oldHost.GroupID {
 					h.GroupID = oldHost.GroupID
 					h.Order = oldHost.Order
@@ -394,8 +328,21 @@ func parseHosts(content string) []panelstore.PanelHost {
 	lines := splitLines(content)
 	var out []panelstore.PanelHost
 	var current []int
+	groupID := ""
+	isGenerated := false
 	for _, raw := range lines {
 		line := strings.TrimSpace(raw)
+		if line == generatedMarker {
+			isGenerated = true
+			groupID = ""
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "#"); ok && isGenerated {
+			if name := strings.TrimSpace(rest); groupid.Validate(name) == nil {
+				groupID = name
+			}
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -410,7 +357,7 @@ func parseHosts(content string) []panelstore.PanelHost {
 				if strings.ContainsAny(alias, "*?!") {
 					continue
 				}
-				out = append(out, panelstore.PanelHost{Alias: alias, Port: "22", IdentityFiles: []string{}, ExtraOptions: []panelstore.SSHOption{}})
+				out = append(out, panelstore.PanelHost{Alias: alias, Port: "22", GroupID: groupID, IdentityFiles: []string{}, ExtraOptions: []panelstore.SSHOption{}})
 				current = append(current, len(out)-1)
 			}
 		case "match":
@@ -525,7 +472,7 @@ func parseForwardEndpoint(spec string, requireHost bool) (string, string, bool) 
 	return "", spec, true
 }
 
-func renderFile(raw string, hosts []panelstore.PanelHost, state panelstore.State, main bool) string {
+func renderFile(raw string, hosts []panelstore.PanelHost, state panelstore.State) string {
 	managed := hostMap(state.Hosts)
 	for _, alias := range state.ConfigLayout.ManagedHosts {
 		if _, ok := managed[alias]; !ok {
@@ -570,19 +517,46 @@ func renderFile(raw string, hosts []panelstore.PanelHost, state panelstore.State
 		}
 		i = j
 	}
-	if main && !hasGeneratedInclude(out) {
-		out = appendGeneratedSection(out, "# 1PANNEL include", "Include ~/.ssh/config.d/*")
-	}
 	if len(hosts) > 0 {
 		out = appendGeneratedSection(out, generatedMarker)
-		for i, h := range hosts {
-			if i > 0 {
-				out = append(out, "")
+		isFirst := true
+		for _, groupID := range groupRenderOrder(state.Groups) {
+			groupHosts := hostsForGroup(hosts, groupID)
+			if len(groupHosts) == 0 {
+				continue
 			}
-			out = append(out, renderHost(h)...)
+			if groupID != "" {
+				if !isFirst {
+					out = append(out, "")
+				}
+				out = append(out, "# "+groupID)
+			}
+			for i, h := range groupHosts {
+				if i > 0 {
+					out = append(out, "")
+				}
+				out = append(out, renderHost(h)...)
+			}
+			isFirst = false
 		}
 	}
 	return joinLines(out)
+}
+
+// groupRenderOrder 返回生成区的分段顺序：未分组主机在前，分组按界面顺序排列。
+func groupRenderOrder(groups []panelstore.PanelGroup) []string {
+	sorted := append([]panelstore.PanelGroup(nil), groups...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if sorted[i].Order != sorted[j].Order {
+			return sorted[i].Order < sorted[j].Order
+		}
+		return sorted[i].ID < sorted[j].ID
+	})
+	ids := []string{""}
+	for _, group := range sorted {
+		ids = append(ids, group.ID)
+	}
+	return ids
 }
 
 // appendGeneratedSection removes stale separator lines before appending a
@@ -770,22 +744,6 @@ func groupIDForPath(path string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(path, "config.d/"), ".conf")
 }
 
-func safeFileName(id string) string {
-	var b strings.Builder
-	for i := 0; i < len(id); i++ {
-		ch := id[i]
-		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' {
-			b.WriteByte(ch)
-		} else {
-			b.WriteByte('-')
-		}
-	}
-	if b.Len() == 0 {
-		return "group"
-	}
-	return b.String()
-}
-
 func cleanRelative(path string) string { return filepath.ToSlash(filepath.Clean(path)) }
 
 func relativeConfigPath(base, path string) string {
@@ -894,14 +852,22 @@ func joinLines(lines []string) string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func hasGeneratedInclude(lines []string) bool {
+// removeGeneratedInclude 去掉旧版自动写入的 config.d Include 及其注释，手写的其它 Include 保留。
+func removeGeneratedInclude(content string) string {
+	lines := splitLines(content)
+	out := make([]string, 0, len(lines))
 	for _, line := range lines {
-		key, value, ok := splitField(strings.TrimSpace(line))
-		if ok && strings.EqualFold(key, "include") && strings.Trim(strings.TrimSpace(value), "\"'") == "~/.ssh/config.d/*" {
-			return true
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "# 1PANNEL include" {
+			continue
 		}
+		key, value, ok := splitField(trimmed)
+		if ok && strings.EqualFold(key, "include") && strings.Trim(strings.TrimSpace(value), "\"'") == "~/.ssh/config.d/*" {
+			continue
+		}
+		out = append(out, line)
 	}
-	return false
+	return joinLines(out)
 }
 
 func unique(items []string) []string {

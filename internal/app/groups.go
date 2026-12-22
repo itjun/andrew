@@ -321,30 +321,7 @@ func renamePanelGroup(state *panelstore.State, id, newName string) error {
 			state.Hosts[i].GroupID = newName
 		}
 	}
-	migratePanelGroupConfigPaths(state, id, newName)
 	return nil
-}
-
-func migratePanelGroupConfigPaths(state *panelstore.State, oldID, newID string) {
-	oldPath := "config.d/" + oldID + ".conf"
-	newPath := "config.d/" + newID + ".conf"
-	for _, file := range state.ConfigLayout.Files {
-		if file.Path != oldPath {
-			continue
-		}
-		for _, existing := range state.ConfigLayout.Files {
-			if existing.Path == newPath {
-				return
-			}
-		}
-		copy := file
-		copy.Path = newPath
-		state.ConfigLayout.Files = append(state.ConfigLayout.Files, copy)
-		return
-	}
-	// Keep the old generated path until the generator computes RemovedFiles.
-	// Otherwise the physical config.d/<old-id>.conf would be left behind after
-	// a successful rename because the diff would no longer know it was managed.
 }
 
 func movePanelGroup(state *panelstore.State, id, parentID string) error {

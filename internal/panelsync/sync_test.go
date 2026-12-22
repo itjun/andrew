@@ -63,8 +63,8 @@ func TestReadTreeImportAndGenerateGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rendered.Files) != 2 {
-		t.Fatalf("generated files=%d, want 2", len(rendered.Files))
+	if len(rendered.Files) != 1 || !strings.Contains(rendered.Files[0].Content, "# 01-prod\nHost prod\n") {
+		t.Fatalf("generated files=%v, want grouped hosts in config only", rendered.Files)
 	}
 	for _, f := range rendered.Files {
 		if strings.Contains(f.Content, "do-not-render") {
@@ -114,44 +114,6 @@ func TestCompareTreatsNilAndEmptyHostSlicesAsSame(t *testing.T) {
 	}
 	if diff.HasChanges() {
 		t.Fatalf("nil and empty slices caused config drift: %#v", diff)
-	}
-}
-
-func TestCompareIgnoresExactGeneratedPathRelocation(t *testing.T) {
-	rootDir := t.TempDir()
-	root := filepath.Join(rootDir, "config")
-	if err := os.MkdirAll(filepath.Join(rootDir, "config.d"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	content := "# 1PANNEL-GENERATED\nHost prod\n    HostName 10.0.0.2\n    User root\n"
-	if err := os.WriteFile(root, []byte("Include config.d/*\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rootDir, "config.d", "03-zhetai-main.conf"), []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	state := panelstore.State{
-		Version: panelstore.CurrentVersion,
-		Hosts:   []panelstore.PanelHost{{Alias: "prod", HostName: "10.0.0.2", User: "root", Port: "22", GroupID: "03-zhetai"}},
-		Groups:  []panelstore.PanelGroup{{ID: "03-zhetai", Name: "03-zhetai"}},
-		ConfigLayout: panelstore.ConfigLayout{
-			Files: []panelstore.ConfigFile{
-				{Path: "config", Content: "Include config.d/*\n", SHA256: panelstore.SHA256([]byte("Include config.d/*\n"))},
-				{Path: "config.d/03-zhetai.conf", Content: content, SHA256: panelstore.SHA256([]byte(content))},
-			},
-			GeneratedFiles: []string{"config", "config.d/03-zhetai-main.conf"},
-		},
-	}
-
-	diff, err := Compare(context.Background(), root, state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if diff.HasChanges() {
-		t.Fatalf("exact generated path relocation was reported as drift: %#v", diff)
-	}
-	if diff.Imported == nil || len(diff.Imported.Hosts) != 1 || diff.Imported.Hosts[0].GroupID != "03-zhetai" {
-		t.Fatalf("relocated file was imported under the wrong group: %#v", diff.Imported)
 	}
 }
 
@@ -254,20 +216,25 @@ func TestGenerateRemovesRenamedManagedHostFromGeneratedTail(t *testing.T) {
 	}
 }
 
-func TestGenerateRenamedGroupedHostReplacesOldAliasInGroupFile(t *testing.T) {
+func TestGenerateMergesLegacyGroupFilesIntoMainConfig(t *testing.T) {
 	groupFile := "config.d/01-cdcp-main.conf"
 	state := panelstore.State{
 		Version: panelstore.CurrentVersion,
-		Groups:  []panelstore.PanelGroup{{ID: "01-cdcp-main", Name: "01-cdcp-main"}},
+		Groups:  []panelstore.PanelGroup{{ID: "01-cdcp-main", Name: "01-cdcp-main", Order: 1}, {ID: "apps", Name: "apps", Order: 0}},
 		Hosts: []panelstore.PanelHost{
 			{Alias: "cdcp-gray", HostName: "198.51.100.70", User: "root", GroupID: "01-cdcp-main", IdentityFiles: []string{"~/.ssh/id_ed25519"}},
 			{Alias: "cdcp-main", HostName: "10.0.0.1", User: "root", GroupID: "01-cdcp-main"},
+			{Alias: "app", HostName: "10.0.0.2", User: "root", GroupID: "apps"},
+			{Alias: "local", HostName: "127.0.0.1", User: "me"},
 		},
 		ConfigLayout: panelstore.ConfigLayout{
-			ManagedHosts: []string{"cdcp-beta", "cdcp-main"},
+			ManagedHosts:   []string{"cdcp-beta", "cdcp-main"},
+			GeneratedFiles: []string{"config", groupFile, "config.d/apps.conf"},
 			Files: []panelstore.ConfigFile{
-				{Path: "config", Content: "Include ~/.ssh/config.d/*\n"},
-				{Path: groupFile, Content: "Host cdcp-beta\n    HostName 198.51.100.70\n# 1PANNEL-GENERATED\nHost cdcp-beta\n    HostName 198.51.100.70\nHost cdcp-main\n    HostName 10.0.0.1\n"},
+				{Path: "config", Content: "Include /opt/colima/ssh_config\n\n# 1PANNEL include\nInclude ~/.ssh/config.d/*\n"},
+				{Path: groupFile, Content: "# 1PANNEL-GENERATED\nHost cdcp-beta\n    HostName 198.51.100.70\nHost cdcp-main\n    HostName 10.0.0.1\n"},
+				{Path: "config.d/apps.conf", Content: "# 1PANNEL-GENERATED\nHost app\n    HostName 10.0.0.2\n"},
+				{Path: "config.d/manual.conf", Content: "Host manual\n    HostName 10.0.0.9\n"},
 			},
 		},
 	}
@@ -275,20 +242,72 @@ func TestGenerateRenamedGroupedHostReplacesOldAliasInGroupFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var content string
-	for _, file := range generation.Files {
-		if file.Path == groupFile {
-			content = file.Content
+	if len(generation.Files) != 1 || generation.Files[0].Path != "config" {
+		t.Fatalf("generated files=%v, want only config", generation.Files)
+	}
+	if strings.Join(generation.RemovedFiles, ",") != "config.d/01-cdcp-main.conf,config.d/apps.conf" {
+		t.Fatalf("removed=%v", generation.RemovedFiles)
+	}
+	content := generation.Files[0].Content
+	if strings.Contains(content, "cdcp-beta") || !strings.Contains(content, "Include /opt/colima/ssh_config") {
+		t.Fatalf("unexpected main config: %q", content)
+	}
+	if !strings.Contains(content, "Include ~/.ssh/config.d/*") {
+		t.Fatalf("manual config.d file still needs the Include: %q", content)
+	}
+	want := "# 1PANNEL-GENERATED\nHost local\n    HostName 127.0.0.1\n    User me\n\n# apps\nHost app\n"
+	if !strings.Contains(content, want) || strings.Index(content, "# apps") > strings.Index(content, "# 01-cdcp-main") {
+		t.Fatalf("group sections are not ordered: %q", content)
+	}
+
+	for _, host := range parseHosts(content) {
+		wantGroup := map[string]string{"local": "", "app": "apps", "cdcp-gray": "01-cdcp-main", "cdcp-main": "01-cdcp-main"}[host.Alias]
+		if host.GroupID != wantGroup {
+			t.Fatalf("host %s group=%q, want %q", host.Alias, host.GroupID, wantGroup)
 		}
 	}
-	if content == "" {
-		t.Fatalf("group file %s not generated", groupFile)
+}
+
+func TestGenerateDropsLegacyIncludeWhenNoConfigDFilesRemain(t *testing.T) {
+	state := panelstore.State{
+		Version: panelstore.CurrentVersion,
+		Groups:  []panelstore.PanelGroup{{ID: "apps", Name: "apps"}},
+		Hosts:   []panelstore.PanelHost{{Alias: "app", HostName: "10.0.0.2", GroupID: "apps"}},
+		ConfigLayout: panelstore.ConfigLayout{
+			GeneratedFiles: []string{"config", "config.d/apps.conf"},
+			Files: []panelstore.ConfigFile{
+				{Path: "config", Content: "# keep\n\n# 1PANNEL include\nInclude ~/.ssh/config.d/*\n"},
+				{Path: "config.d/apps.conf", Content: "# 1PANNEL-GENERATED\nHost app\n    HostName 10.0.0.2\n"},
+			},
+		},
 	}
-	if strings.Contains(content, "Host cdcp-beta") {
-		t.Fatalf("old alias still present: %q", content)
+	generation, err := Generate(state)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if strings.Count(content, "Host cdcp-gray") != 1 || strings.Count(content, "Host cdcp-main") != 1 {
-		t.Fatalf("unexpected host blocks: %q", content)
+	const want = "# keep\n# 1PANNEL-GENERATED\n# apps\nHost app\n    HostName 10.0.0.2\n"
+	if got := generation.Files[0].Content; got != want {
+		t.Fatalf("content=%q, want %q", got, want)
+	}
+}
+
+func TestImportReadsGroupSectionsFromMainConfig(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "config")
+	content := "# 1PANNEL-GENERATED\nHost local\n    HostName 127.0.0.1\n\n# prod\nHost web\n    HostName 10.0.0.5\n"
+	if err := os.WriteFile(root, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Import(context.Background(), root, panelstore.State{Version: panelstore.CurrentVersion})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.State.Groups) != 1 || result.State.Groups[0].ID != "prod" {
+		t.Fatalf("groups=%v", result.State.Groups)
+	}
+	for _, host := range result.State.Hosts {
+		if (host.Alias == "web") != (host.GroupID == "prod") {
+			t.Fatalf("host %s group=%q", host.Alias, host.GroupID)
+		}
 	}
 }
 
@@ -304,7 +323,6 @@ func TestGenerateIsIdempotentAndDoesNotAccumulateBlankLines(t *testing.T) {
 		Groups: []panelstore.PanelGroup{{ID: "apps", Name: "apps"}},
 		ConfigLayout: panelstore.ConfigLayout{Files: []panelstore.ConfigFile{
 			{Path: "config", Content: "\n\n\n# 1PANNEL-GENERATED\nHost old\n    HostName 10.0.0.7\n\n"},
-			{Path: "config.d/apps.conf", Content: "# 1PANNEL-GENERATED\nHost old-app\n    HostName 10.0.0.6\n\n"},
 		}},
 	}
 
@@ -312,33 +330,23 @@ func TestGenerateIsIdempotentAndDoesNotAccumulateBlankLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.ConfigLayout.Files = nil
-	for _, file := range first.Files {
-		state.ConfigLayout.Files = append(state.ConfigLayout.Files, panelstore.ConfigFile{
-			Path: file.Path, Content: file.Content,
-		})
-	}
+	state.ConfigLayout.Files = []panelstore.ConfigFile{{Path: "config", Content: first.Files[0].Content}}
 	second, err := Generate(state)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	if len(first.Files) != 2 || len(second.Files) != 2 {
-		t.Fatalf("generated files: first=%d, second=%d, want 2 each", len(first.Files), len(second.Files))
+	if len(first.Files) != 1 || len(second.Files) != 1 {
+		t.Fatalf("generated files: first=%d, second=%d, want 1 each", len(first.Files), len(second.Files))
 	}
-	for i, file := range first.Files {
-		if file.Content != second.Files[i].Content {
-			t.Fatalf("%s generation is not idempotent:\nfirst:\n%q\nsecond:\n%q", file.Path, file.Content, second.Files[i].Content)
-		}
-		if strings.HasPrefix(file.Content, "\n") {
-			t.Fatalf("%s keeps a leading blank line: %q", file.Path, file.Content)
-		}
-		if !strings.HasSuffix(file.Content, "\n") || strings.HasSuffix(file.Content, "\n\n") {
-			t.Fatalf("%s must end with exactly one newline: %q", file.Path, file.Content)
-		}
-		if strings.Count(file.Content, "\n\nHost ") != 1 || len(parseHosts(file.Content)) != 2 {
-			t.Fatalf("%s must keep one blank line between its two hosts: %q", file.Path, file.Content)
-		}
+	content := first.Files[0].Content
+	if content != second.Files[0].Content {
+		t.Fatalf("generation is not idempotent:\nfirst:\n%q\nsecond:\n%q", content, second.Files[0].Content)
+	}
+	if strings.HasPrefix(content, "\n") || !strings.HasSuffix(content, "\n") || strings.HasSuffix(content, "\n\n") || strings.Contains(content, "\n\n\n") {
+		t.Fatalf("unexpected blank lines: %q", content)
+	}
+	if strings.Count(content, "\n\nHost ") != 2 || len(parseHosts(content)) != 4 {
+		t.Fatalf("hosts are not separated by single blank lines: %q", content)
 	}
 }
 
