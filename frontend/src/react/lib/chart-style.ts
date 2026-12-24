@@ -51,13 +51,12 @@ export function trendArea(color: string, peak = 0, bands?: UsageBands, mode?: Pa
   return { opacity: 1, color: new echarts.graphic.LinearGradient(0, 0, 0, 1, stops) };
 }
 
-export function trendLineStyle({ color, values, bands, muted = false, fill = true, detail = false, mode }: {
+export function trendLineStyle({ color, values, bands, muted = false, fill = true, mode }: {
   color: string;
   values: readonly (number | null)[];
   bands?: UsageBands;
   muted?: boolean;
   fill?: boolean;
-  detail?: boolean;
   mode?: PaletteMode;
 }): echarts.LineSeriesOption {
   let peak = 0;
@@ -67,21 +66,19 @@ export function trendLineStyle({ color, values, bands, muted = false, fill = tru
     count++;
     peak = Math.max(peak, value);
   }
-  const thin = muted || detail;
-  const width = thin ? 1.25 : 2.4;
-  const opacity = detail ? ((mode ?? readThemeSignature()) === "dark" ? 0.58 : 0.72) : 1;
+  const width = muted ? 1.25 : 2.4;
   return {
     type: "line",
     smooth: 0.15,
     smoothMonotone: "x",
     connectNulls: false,
-    showSymbol: count === 1 || (!thin && values.length <= 48),
+    showSymbol: count === 1 || (!muted && values.length <= 48),
     showAllSymbol: false,
     symbol: "circle",
     symbolSize: count === 1 ? 6 : 3,
     itemStyle: { borderColor: chartPalette(mode).surface, borderWidth: 1 },
-    lineStyle: { width, type: "solid", opacity, cap: "round", join: "round" },
-    areaStyle: fill && !thin ? trendArea(color, peak, bands, mode) : undefined,
+    lineStyle: { width, type: "solid", opacity: 1, cap: "round", join: "round" },
+    areaStyle: fill && !muted ? trendArea(color, peak, bands, mode) : undefined,
     emphasis: { scale: 1.8, lineStyle: { width, opacity: 1 } },
   };
 }

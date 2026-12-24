@@ -112,9 +112,6 @@ __pycache__/
 # 内置 agent 二进制（task agent:build 产物）
 internal/agentres/bin/spanel-agent-*
 
-# 内置 iperf3 二进制（task iperf:fetch 产物）
-internal/iperfres/bin/iperf3-*
-internal/iperfres/bin/win64/
 /diteng-pannel.exe
 
 # 应用内更新签名私钥：只放发布者本机与 GitHub Secret，禁止进仓库

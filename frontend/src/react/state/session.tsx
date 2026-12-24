@@ -32,7 +32,7 @@ import { isMacPlatform } from "@/react/lib/platform";
 export const UNGROUPED_ID = "__ungrouped__";
 const NAV_KEY = "1pannel-react-nav";
 
-const WORKSPACES = ["remote", "local", "notify", "config", "speedtest"] as const;
+const WORKSPACES = ["remote", "local", "notify", "config"] as const;
 export type Workspace = (typeof WORKSPACES)[number];
 
 export type Tool =
@@ -79,9 +79,6 @@ export type NotifySection =
   | "setup";
 
 export type ConfigSection = "backups" | "json" | "ssh";
-export type SpeedtestSection = "pair" | "group" | "history";
-/** 从主机右键 / 分组页跳进测速时的预填 */
-export type SpeedtestPrefill = { a?: string; b?: string; groupId?: string; nonce: number };
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
 export type HomeView = "home" | "group";
 
@@ -132,7 +129,6 @@ type Nav = {
   localSection: LocalSection;
   notifySection: NotifySection;
   configSection: ConfigSection;
-  speedtestSection: SpeedtestSection;
   settingsSection: SettingsSection;
   homeView: HomeView;
   activeGroupId: string;
@@ -148,7 +144,6 @@ const defaultNav = (): Nav => ({
   localSection: "overview",
   notifySection: "metricMessages",
   configSection: "backups",
-  speedtestSection: "pair",
   settingsSection: "look",
   homeView: "home",
   activeGroupId: "",
@@ -231,9 +226,6 @@ function restoreNav(): Nav {
     }
     if (!TOOL_IDS.has(merged.activeTool)) {
       merged.activeTool = "overview";
-    }
-    if (!["pair", "group", "history"].includes(merged.speedtestSection as string)) {
-      merged.speedtestSection = "pair";
     }
     if (merged.homeView !== "home" && merged.homeView !== "group") {
       merged.homeView = "home";
@@ -343,10 +335,6 @@ type SessionValue = Nav & {
   setLocalSection: (section: LocalSection) => void;
   setNotifySection: (section: NotifySection) => void;
   setConfigSection: (section: ConfigSection) => void;
-  setSpeedtestSection: (section: SpeedtestSection) => void;
-  speedtestPrefill: SpeedtestPrefill | null;
-  /** 跳到测速工作区并预填端点或分组 */
-  openSpeedtest: (section: SpeedtestSection, prefill?: Omit<SpeedtestPrefill, "nonce">) => void;
   setSettingsSection: (section: SettingsSection) => void;
   goHome: () => void;
   openGroup: (id: string) => void;
@@ -386,7 +374,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [osRelease, setOsRelease] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [editingHost, setEditingHostState] = useState("");
-  const [speedtestPrefill, setSpeedtestPrefill] = useState<SpeedtestPrefill | null>(null);
   const historyRef = useRef({ stack: [viewSnap(nav)], index: 0 });
   const [, setHistoryRev] = useState(0);
 
@@ -499,13 +486,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         patch({ notifySection, workspace: "notify", settingsOpen: false }),
       setConfigSection: (configSection) =>
         patch({ configSection, workspace: "config", settingsOpen: false }),
-      setSpeedtestSection: (speedtestSection) =>
-        patch({ speedtestSection, workspace: "speedtest", settingsOpen: false }),
-      speedtestPrefill,
-      openSpeedtest: (speedtestSection, prefill) => {
-        if (prefill) setSpeedtestPrefill({ ...prefill, nonce: Date.now() });
-        patch({ speedtestSection, workspace: "speedtest", settingsOpen: false });
-      },
       setSettingsSection: (settingsSection) =>
         patch({ settingsSection, settingsOpen: true }),
       goHome: () => {
@@ -657,7 +637,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch,
       refresh,
       editingHost,
-      speedtestPrefill,
     ],
   );
 
@@ -682,7 +661,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         localSection: snap.localSection,
         notifySection: snap.notifySection,
         configSection: snap.configSection,
-        speedtestSection: snap.speedtestSection,
         settingsSection: snap.settingsSection,
         homeView: snap.homeView,
         activeGroupId: snap.activeGroupId,

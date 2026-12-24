@@ -650,7 +650,6 @@ export function GroupPage({
           {canEditGroup && <>
             <Button size="sm" variant="secondary" disabled={boardBusy} onClick={() => void copyBoardLink()}>复制链接</Button>
             <Button size="sm" variant="secondary" disabled={boardBusy} onClick={() => void openBoardBrowser()}>快速打开</Button>
-            {hosts.length >= 2 && <Button size="sm" variant="secondary" data-tip="组内主机之间走局域网测带宽" onClick={() => session.openSpeedtest("group", { groupId })}>分组测速</Button>}
             <Button size="sm" variant="secondary" onClick={openGroupSettings}>分组设置</Button>
           </>}
           {hosts.length > 0 && <div className="workbench-group-toolbar-section flex items-center gap-2 pl-2 border-l border-line *:shrink-0">

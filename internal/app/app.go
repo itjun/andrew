@@ -27,7 +27,6 @@ import (
 	"andrew/internal/monitor"
 	"andrew/internal/notifysubs"
 	"andrew/internal/panelstore"
-	"andrew/internal/speedtest"
 	"andrew/internal/sshd"
 	"andrew/internal/updater"
 	"andrew/internal/windowmaterial"
@@ -65,7 +64,6 @@ type App struct {
 	appSessionOnce          sync.Once
 	notifySubs              *notifysubs.Store
 	certNotify              *certnotify.Store
-	speedTest               *speedtest.Service
 	updates                 *updateController
 	launchAtLogin           *launchAtLoginManager
 	panelConfigMu           sync.Mutex
@@ -150,7 +148,6 @@ func NewApp(resources Resources) *application.App {
 			application.NewService((*AlertHistory)(core)),
 			application.NewService((*NotifySubs)(core)),
 			application.NewService((*CertNotify)(core)),
-			application.NewService((*SpeedTest)(core)),
 			application.NewService((*AppUpdate)(core)),
 			application.NewService((*AppSession)(core)),
 			application.NewService((*AppStore)(core)),
@@ -202,7 +199,6 @@ func NewApp(resources Resources) *application.App {
 	core.agentPool = agentcli.NewPool(sshMgr, func(host string) (sshd.ConnectOption, error) {
 		return core.connectOptionFor(host)
 	})
-	core.speedTest = core.newSpeedTest()
 	core.updates = newUpdateController(core)
 	core.launchAtLogin = &launchAtLoginManager{path: launchAtLoginPath()}
 	switch {
@@ -463,9 +459,6 @@ func (a *App) shutdown() {
 	}
 	if a.mainWindow != nil {
 		a.saveMainWindowGeom()
-	}
-	if a.speedTest != nil {
-		a.speedTest.Stop("")
 	}
 	a.sshMgr.CloseAll()
 }

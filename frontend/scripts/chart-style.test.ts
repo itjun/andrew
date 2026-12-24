@@ -17,7 +17,7 @@ test("方向图例使用与读写曲线对应的实线", () => {
 });
 
 for (const mode of ["light", "dark"] as const) {
-  test(`${mode}: direction colors, line patterns and detail layering`, () => {
+  test(`${mode}: direction colors and line patterns`, () => {
     const palette = chartPalette(mode);
     expect([palette.read, palette.write]).toEqual(
       mode === "light" ? ["#0080b0", "#c43695"] : ["#41b8f2", "#ff79cd"],
@@ -29,18 +29,13 @@ for (const mode of ["light", "dark"] as const) {
     }
 
     const option = lineOption(["0s", "1s"], [
-      { name: "A→B", direction: "write", data: [60, 60] },
-      { name: "B→A", direction: "read", data: [60, 60] },
-      { name: "A→B #1", direction: "write", detail: true, data: [30, 30] },
+      { name: "发送", direction: "write", data: [60, 60] },
+      { name: "接收", direction: "read", data: [60, 60] },
     ], { colorMode: mode });
-    expect(option.color).toEqual([palette.write, palette.read, palette.write]);
-    const [send, receive, stream] = option.series as LineSeriesOption[];
+    expect(option.color).toEqual([palette.write, palette.read]);
+    const [send, receive] = option.series as LineSeriesOption[];
     expect(send?.lineStyle?.type).toBe("solid");
     expect(receive?.lineStyle?.type).toBe("solid");
-    expect(stream?.lineStyle).toMatchObject({ type: "solid", width: 1.25, opacity: mode === "light" ? 0.72 : 0.58 });
-    expect(stream?.emphasis?.lineStyle?.opacity).toBe(1);
-    expect(send?.z).toBeGreaterThan(stream?.z ?? 0);
-    expect(receive?.z).toBeGreaterThan(stream?.z ?? 0);
     const rgb = mode === "light" ? ["196,54,149", "0,128,176"] : ["255,121,205", "65,184,242"];
     [send, receive].forEach((series, index) => {
       expect(series?.areaStyle?.color).toMatchObject({
@@ -50,7 +45,6 @@ for (const mode of ["light", "dark"] as const) {
         ],
       });
     });
-    expect(stream?.areaStyle).toBeUndefined();
 
     const partial = trendLineStyle({ color: palette.write, values: [20, 10], mode, fill: false });
     expect(partial.lineStyle?.type).toBe("solid");

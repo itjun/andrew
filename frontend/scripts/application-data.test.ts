@@ -23,13 +23,12 @@ const { applicationPreferences, restoreApplicationPreferences } = await import("
 
 beforeEach(() => { values = new Map(); pending = null; acknowledged = ""; ackFails = false; });
 
-test("captures settings, layouts and histories using both historical namespaces", () => {
+test("captures settings and layouts using both historical namespaces", () => {
   values.set("ipannel.settings.v1", '{"appearance":"dark","wecomWebhook":"saved"}');
   values.set("1pannel-react-nav", '{"pinned":["web"]}');
   values.set("1pannel-sidebar-width", "300");
-  values.set("ipannel.speedtest.params.v1", '{"seconds":10}');
   values.set("unrelated", "keep");
-  expect(Object.keys(applicationPreferences())).toHaveLength(4);
+  expect(Object.keys(applicationPreferences())).toHaveLength(3);
   expect(applicationPreferences()["ipannel.settings.v1"]).toContain("saved");
 });
 

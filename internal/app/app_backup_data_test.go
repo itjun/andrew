@@ -20,7 +20,7 @@ func TestApplicationBackupRestoresCompleteData(t *testing.T) {
 	if err := a.panelStore.Replace(state); err != nil {
 		t.Fatal(err)
 	}
-	data := map[string]string{"notify_subs.json": `{"wecomWebhook":"secret","enabled":true}`, "alert_history.v2.json": `[{"id":"alarm","read":true}]`, "speedtest_history.json": `[{"id":"speed","samples":[1,2,3]}]`, "app_sessions.json": `[{"id":"session"}]`, "theme.json": `{"appearance":"dark"}`, "window.json": `{"width":1200}`, "custom/future.json": `{"future":"retained"}`, "backups/previous.json": `{"revision":1}`}
+	data := map[string]string{"notify_subs.json": `{"wecomWebhook":"secret","enabled":true}`, "alert_history.v2.json": `[{"id":"alarm","read":true}]`, "app_sessions.json": `[{"id":"session"}]`, "theme.json": `{"appearance":"dark"}`, "window.json": `{"width":1200}`, "custom/future.json": `{"future":"retained"}`, "backups/previous.json": `{"revision":1}`}
 	for name, content := range data {
 		writeTestFile(t, filepath.Join(root, name), content, 0600)
 	}

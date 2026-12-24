@@ -26,7 +26,6 @@ import { cn } from "@/react/lib/utils";
 import {
   UNGROUPED_ID,
   useSession,
-  type SpeedtestSection,
 } from "@/react/state/session";
 import { readSettings } from "@/react/state/settings";
 import { useSidebar } from "@/react/state/sidebar";
@@ -45,12 +44,6 @@ import {
 const RAIL_ORDER_KEY = "1pannel-rail-order";
 const VISITED_GROUPS_KEY = "1pannel-visited-groups";
 const RAIL_ENTRY_MIME = "application/x-rail-entry";
-
-const SPEEDTEST_SECTIONS: { id: SpeedtestSection; label: string }[] = [
-  { id: "pair", label: "两机测速" },
-  { id: "group", label: "分组测速" },
-  { id: "history", label: "历史记录" },
-];
 
 type GroupMenu = { id: string; x: number; y: number };
 
@@ -255,7 +248,6 @@ export function WorkspaceRail() {
     notify: session.notifySection,
     config: session.configSection,
     settings: session.settingsSection,
-    speedtest: session.speedtestSection,
   }[listKind];
 
   function hostRow(name: string, indented: boolean) {
@@ -362,17 +354,6 @@ export function WorkspaceRail() {
                 label={item.label}
                 active={session.configSection === item.id}
                 onClick={() => session.setConfigSection(item.id)}
-              />
-            ))
-          : null}
-
-        {listKind === "speedtest"
-          ? SPEEDTEST_SECTIONS.map((item) => (
-              <RailNavButton
-                key={item.id}
-                label={item.label}
-                active={session.speedtestSection === item.id}
-                onClick={() => session.setSpeedtestSection(item.id)}
               />
             ))
           : null}

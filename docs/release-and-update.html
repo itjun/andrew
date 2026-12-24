@@ -143,7 +143,7 @@
 flowchart LR
   dev["开发者 push tag vX"] --> ci[GitHubActions]
   subgraph ciBox [CI 流水线]
-    ci --> emb["embedded：agent + iperf3"]
+    ci --> emb["embedded：agent"]
     emb --> mac["macOS 构建"]
     emb --> win["Windows 构建"]
     emb --> lin["Linux 构建"]
@@ -233,8 +233,7 @@ flowchart TB
   subgraph job1 [Job embedded on ubuntu-latest]
     e1["agentversion check 版本号已提交?"] -->|否| fail1["失败 终止发版"]
     e1 -->|是| e2["task agent:build 编 agent amd64/arm64"]
-    e2 --> e3["iperf:fetch 下载并校验 iperf3"]
-    e3 --> e4["上传 artifact embedded-bin"]
+    e2 --> e4["上传 artifact embedded-bin"]
   end
   e4 --> m1
   e4 --> w1
@@ -260,7 +259,7 @@ flowchart TB
     <table>
       <tr><th style="width:22%">环节</th><th>要点</th></tr>
       <tr><td>版本号注入</td><td>三个平台的 Taskfile 都以 <code>-ldflags -X andrew/internal/app.buildVersion=$(git describe --tags)</code> 写入版本，<code>-X andrew/internal/app.updateBaseURL</code> 写入更新源 <code>https://github.com/&lt;repo&gt;/releases/latest/download</code>。</td></tr>
-      <tr><td>内嵌产物</td><td>spanel-agent 与 iperf3 被 gitignore，统一在 Linux 上构建一次再分发，三个包内嵌版本一致；不依赖 Windows 上的 shell 工具。</td></tr>
+      <tr><td>内嵌产物</td><td>spanel-agent 被 gitignore，统一在 Linux 上构建一次再分发，三个包内嵌版本一致；不依赖 Windows 上的 shell 工具。</td></tr>
       <tr><td>发布顺序</td><td>先以草稿上传安装包与清单，再一次性公开并标为 latest。<code>releases/latest</code> 不包含草稿和预发布，客户端读到新清单时安装包一定已就绪。</td></tr>
       <tr><td>签名复核</td><td>上传前用客户端内置公钥再校验一次，防止 Secret 里的私钥与代码中的公钥不配对。</td></tr>
       <tr><td>macOS 免费分发</td><td>应用保留 ad-hoc 签名，DMG 打包前后都检查签名完整性。首次打开仍需用户在「系统设置 → 隐私与安全性」中手动确认；这与更新清单的 ed25519 签名是两套机制。DMG 根目录附带 <code>安装指南.html</code>，Release 另提供同一份离线指南。指南不写入已签名的应用内部。</td></tr>

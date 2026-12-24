@@ -120,8 +120,6 @@ export type LineSeries = {
   /** 陪衬曲线（如交换）：muted 细实线，不与分段色抢语义 */
   muted?: boolean;
   direction?: TrendDirection;
-  /** 测速分流在总量线下方绘制同方向细线。 */
-  detail?: boolean;
 };
 
 /** 读数的档位：有分档时取值所在档，无分档返回 undefined */
@@ -219,11 +217,9 @@ export function lineOption(
     series: series.map((s, idx) => ({
       ...trendLineStyle({
         mode, color: colors[idx]!, values: s.data, bands: s.bands, muted: s.muted,
-        detail: s.detail,
       }),
       name: s.name,
       data: s.data,
-      z: s.detail ? 1 : 2,
     })),
   };
 }

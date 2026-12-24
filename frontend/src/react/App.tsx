@@ -47,9 +47,6 @@ const NotifyPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import("@/react/pages/settings-page").then((m) => ({ default: m.SettingsPage })),
 );
-const SpeedtestPage = lazy(() =>
-  import("@/react/pages/speedtest").then((m) => ({ default: m.SpeedtestPage })),
-);
 
 function PageFallback() {
   return (
@@ -276,7 +273,6 @@ function workspaceKey(session: ReturnType<typeof useSession>): string {
   if (session.workspace === "notify") return "notify";
   if (session.workspace === "config") return "config";
   if (session.workspace === "local") return "local";
-  if (session.workspace === "speedtest") return "speedtest";
   // 主机工作区键稳定：切主机只换内容区，不整树卸载（避免应用等重页同步重挂卡死）
   if (session.activeHost) return "host";
   if (session.homeView === "group") return `group:${session.activeGroupId || ""}`;
@@ -296,7 +292,6 @@ function WorkspaceBody({
   if (session.workspace === "notify") body = <NotifyPage />;
   else if (session.workspace === "config") body = <ConfigDataPage />;
   else if (session.workspace === "local") body = <LocalPage />;
-  else if (session.workspace === "speedtest") body = <SpeedtestPage />;
   else if (session.activeHost) body = <HostWorkspace />;
   else if (session.homeView === "group")
     body = <GroupPage onCreateHost={onCreateHost} />;
@@ -311,7 +306,6 @@ function WorkspaceBody({
     session.workspace === "notify" ||
     session.workspace === "config" ||
     session.workspace === "local" ||
-    session.workspace === "speedtest" ||
     !!session.activeHost;
   return (
     <div key={key} className="motion-fade-in h-full min-h-0">

@@ -12,10 +12,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 内嵌产物（spanel-agent amd64/arm64 + 网络测速 iperf3）均被 gitignore，
+  # 内嵌产物（spanel-agent amd64/arm64）均被 gitignore，
   # 在 Linux 上统一构建一次，分发给各平台，保证三个包内嵌的版本完全一致。
   embedded:
-    name: Build embedded agent + iperf3
+    name: Build embedded agent
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -33,15 +33,13 @@ jobs:
       - name: Check agent version committed
         run: go run ./cmd/agentversion check
 
-      - name: Build agent + fetch iperf3
+      - name: Build agent
         run: task agent:build
 
       - uses: actions/upload-artifact@v7
         with:
           name: embedded-bin
-          path: |
-            internal/agentres/bin/spanel-agent-*
-            internal/iperfres/bin/
+          path: internal/agentres/bin/spanel-agent-*
           if-no-files-found: error
 
   build:
@@ -65,11 +63,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # 产物路径的公共前缀是 internal/，解压回 internal/ 即还原到 go:embed 目录
       - uses: actions/download-artifact@v8
         with:
           name: embedded-bin
-          path: internal
+          path: internal/agentres/bin
 
       - name: Verify embedded binaries
         shell: bash
@@ -77,7 +74,7 @@ jobs:
           set -e
           test -s internal/agentres/bin/spanel-agent-linux-amd64
           test -s internal/agentres/bin/spanel-agent-linux-arm64
-          ls -la internal/agentres/bin internal/iperfres/bin
+          ls -la internal/agentres/bin
 
       - uses: actions/setup-go@v7
         with:

@@ -8,6 +8,5 @@ export const WORKSPACE_DESIGNS = {
   local: { title: "本机", sidebarWidth: 184 },
   config: { title: "配置", sidebarWidth: 200 },
   notify: { title: "通知中心", sidebarWidth: 200 },
-  speedtest: { title: "测速", sidebarWidth: 184 },
   settings: { title: "设置", sidebarWidth: 184 },
 } satisfies Record<WorkspaceModule, { title: string; sidebarWidth: number }>;

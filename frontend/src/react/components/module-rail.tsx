@@ -8,7 +8,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   FileCog,
-  Gauge,
   Laptop,
   Server,
   Settings,
@@ -52,11 +51,6 @@ const MODULE_ICONS = {
     outline: Bell,
     filledPath: `M12 1.5a6.75 6.75 0 0 1 6.75 6.75c0 4.05 1.24 5.47 2.5 6.8a1.6 1.6 0 0 1-1.16 2.7H3.91a1.6 1.6 0 0 1-1.16-2.7c1.26-1.33 2.5-2.75 2.5-6.8A6.75 6.75 0 0 1 12 1.5Z
       M9.3 19.5a2.7 2.7 0 0 0 5.4 0Z`,
-  },
-  speedtest: {
-    outline: Gauge,
-    filledPath: `M3.34 19a10 10 0 1 1 17.32 0c-.31.54-.88 1-1.5 1H4.84c-.62 0-1.19-.46-1.5-1Z
-      M10.9 12.9a1.56 1.56 0 1 0 2.2 2.2l4.4-5.4a.85.85 0 0 0-1.2-1.2Z`,
   },
   settings: {
     outline: Settings,
@@ -129,7 +123,6 @@ export function ModuleRail() {
           badge={unread > 0 ? formatCount(unread) : null}
           onClick={() => session.setWorkspace("notify")}
         />
-        <RailModule icon={MODULE_ICONS.speedtest} label="测速" active={open && ws === "speedtest"} onClick={() => session.setWorkspace("speedtest")} />
         <div className="flex-1" />
         <RailModule icon={MODULE_ICONS.settings} label="设置" active={session.settingsOpen} onClick={() => session.openSettings(true)} />
       </nav>

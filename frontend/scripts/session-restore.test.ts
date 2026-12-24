@@ -48,7 +48,6 @@ test("首次启动显示主机首页", () => {
 test.each([
   { workspace: "local", localSection: "network" },
   { workspace: "notify", notifySection: "setup" },
-  { workspace: "speedtest", speedtestSection: "history" },
   { workspace: "config", configSection: "ssh" },
   { workspace: "config", settingsOpen: true, settingsSection: "board" },
   { workspace: "remote", homeView: "group", activeGroupId: "dev", activeHost: "" },
