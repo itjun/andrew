@@ -1,3 +1,7 @@
+import { storeReactivityBindings } from "@tanstack/table-core/store-reactivity-bindings";
+import { columnOrderingFeature, constructTable, createSortedRowModel, rowSortingFeature, tableFeatures, type RowData, type SortFn } from "@tanstack/react-table";
+import { arrayMove } from "@dnd-kit/sortable";
+
 export type GroupSortValue = string | number | null;
 
 export interface FitColumn {
@@ -81,14 +85,11 @@ export function moveColumn(
   targetKey: string,
   after: boolean
 ): string[] {
-  if (movingKey === targetKey) return [...order];
-
-  const next = order.filter((key) => key !== movingKey);
-  const targetIndex = next.indexOf(targetKey);
-  if (targetIndex < 0 || order.indexOf(movingKey) < 0) return [...order];
-
-  next.splice(targetIndex + (after ? 1 : 0), 0, movingKey);
-  return next;
+  const from = order.indexOf(movingKey);
+  const target = order.indexOf(targetKey);
+  if (from < 0 || target < 0 || from === target) return [...order];
+  const insertion = target + (after ? 1 : 0);
+  return arrayMove([...order], from, insertion > from ? insertion - 1 : insertion);
 }
 
 export function compareGroupSortValues(
@@ -102,24 +103,38 @@ export function compareGroupSortValues(
   });
 }
 
-/** Sort stable, numeric values numerically, and keep missing values at the end. */
-export function sortRowsByGroupValue<T>(
+export const groupTableFeatures = tableFeatures({
+  columnOrderingFeature,
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+});
+
+export function groupSortColumn<T extends RowData>(valueOf: (row: T) => GroupSortValue) {
+  const sortFn: SortFn<typeof groupTableFeatures, T> = (a, b, id) =>
+    compareGroupSortValues(a.getValue(id), b.getValue(id));
+  return {
+    accessorFn: (row: T) => {
+      const value = valueOf(row);
+      return value === "" || value === null ? undefined : value;
+    },
+    sortUndefined: "last" as const,
+    sortDescFirst: false,
+    sortFn,
+  };
+}
+
+// 非 React 调用方沿用同一列定义和排序规则。
+export function sortRowsByGroupValue<T extends RowData>(
   rows: readonly T[],
   valueOf: (row: T) => GroupSortValue,
   order: "ascending" | "descending"
 ): T[] {
-  const direction = order === "descending" ? -1 : 1;
-  return rows
-    .map((row, index) => ({ row, index, value: valueOf(row) }))
-    .sort((a, b) => {
-      const aMissing = a.value === null || a.value === "";
-      const bMissing = b.value === null || b.value === "";
-      if (aMissing || bMissing) {
-        if (aMissing && bMissing) return a.index - b.index;
-        return aMissing ? 1 : -1;
-      }
-      const compared = direction * compareGroupSortValues(a.value, b.value);
-      return compared === 0 ? a.index - b.index : compared;
-    })
-    .map(({ row }) => row);
+  const features = tableFeatures({ ...groupTableFeatures, coreReactivityFeature: storeReactivityBindings() });
+  const table = constructTable({
+    features,
+    columns: [{ id: "value", ...groupSortColumn(valueOf) }],
+    data: [...rows],
+    state: { sorting: [{ id: "value", desc: order === "descending" }] },
+  });
+  return table.getRowModel().rows.map((row) => row.original);
 }

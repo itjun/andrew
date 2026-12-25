@@ -44,7 +44,7 @@ import {
 } from "@/utils/alerts";
 import { copyText } from "@/utils/clipboard";
 import { formatErr, formatMemCapacity } from "@/utils/format";
-import { sortRowsByGroupValue, type GroupSortValue } from "@/utils/groupTableState";
+import type { GroupSortValue } from "@/utils/groupTableState";
 
 const COL_ORDER_KEY = "1pannel-group-col-order-v1";
 const TABLE_SORT_KEY = "1pannel-group-table-sort-v1";
@@ -395,11 +395,6 @@ export function GroupPage({
     [agentStatuses, byName, hosts, latestAgentVersion, overview.isError],
   );
 
-  const sortedRows = useMemo(() => {
-    if (!sort.key || !sort.order) return rows;
-    return sortRowsByGroupValue(rows, (row) => groupRowSortValue(row, sort.key!), sort.order);
-  }, [rows, sort]);
-
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
 
   const boardFlashRef = useRef(boardFlash);
@@ -419,6 +414,7 @@ export function GroupPage({
         ...GROUP_COL_FIT[key],
         measure: key === "index" ? () => String(rows.length) : (row: GroupRow) => groupCellText(row, key),
         sortable: key !== "index",
+        sortValue: (row: GroupRow) => groupRowSortValue(row, key),
         align: key === "index" ? "right" : "left",
         wrap: key === "host" || key === "agent" || key === "load" || key === "cpu" || key === "mem" || key === "disk",
         render: (row: GroupRow, index: number) => {
@@ -627,7 +623,7 @@ export function GroupPage({
   }
 
   const alertNames = new Set(hosts.filter(h => { const snap = byName.get(h.name); return !snap?.notInstalled && (overview.isError || !!snap?.error || snapshotAlerts(snap).length > 0); }).map(h => h.name));
-  const visibleRows = sortedRows.filter(row => !onlyAlerts || alertNames.has(row.name));
+  const visibleRows = rows.filter(row => !onlyAlerts || alertNames.has(row.name));
   return (
     <Page
       title="主机分组"
@@ -669,7 +665,6 @@ export function GroupPage({
               data={visibleRows}
               empty={onlyAlerts ? "没有符合筛选条件的主机" : "暂无数据"}
               columnOrder={columnOrder}
-              isResizable={false}
               sortKey={sort.key}
               sortOrder={sort.order}
               onColumnOrderChange={persistOrder}
