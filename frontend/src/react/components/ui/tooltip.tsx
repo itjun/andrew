@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Portal } from "@radix-ui/react-portal";
-import { useAnchorPosition, type Placement } from "@/react/components/ui/popup";
+import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react-dom";
 import { cn } from "@/react/lib/utils";
 
 /*
@@ -39,11 +39,13 @@ function findTipTarget(node: EventTarget | null): HTMLElement | null {
 export function TooltipLayer() {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [text, setText] = useState("");
-  const [bubble, setBubble] = useState<HTMLSpanElement | null>(null);
-  const { style, placement, arrowLeft } = useAnchorPosition(target !== null, target, bubble, {
-    prefer: "top",
-    gap: 8,
-    align: "center",
+  const { refs, floatingStyles, placement, isPositioned, middlewareData } = useFloating({
+    open: !!target,
+    elements: { reference: target },
+    placement: "top",
+    strategy: "fixed",
+    whileElementsMounted: autoUpdate,
+    middleware: [offset(8), flip({ padding: 8 }), shift({ padding: 8 })],
   });
 
   useEffect(() => {
@@ -111,10 +113,10 @@ export function TooltipLayer() {
   return (
     <Portal asChild container={document.body}>
       <TooltipContent
-        ref={setBubble}
-        style={style}
-        side={placement}
-        arrowLeft={arrowLeft}
+        ref={refs.setFloating}
+        style={{ ...floatingStyles, visibility: isPositioned ? "visible" : "hidden" }}
+        side={placement === "top" ? "top" : "bottom"}
+        arrowLeft={`calc(50% - ${middlewareData.shift?.x ?? 0}px)`}
         className="react-popup z-[1000] max-w-80 whitespace-pre-line break-words"
       >
         {text}
@@ -125,7 +127,7 @@ export function TooltipLayer() {
 
 export function TooltipContent({
   className, children, side = "top", arrowLeft = "50%", ...props
-}: ComponentProps<"span"> & { side?: Placement; arrowLeft?: string | number }) {
+}: ComponentProps<"span"> & { side?: "top" | "bottom"; arrowLeft?: string | number }) {
   return (
     <span
       data-slot="tooltip-content"

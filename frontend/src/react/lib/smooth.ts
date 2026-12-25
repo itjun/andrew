@@ -1,6 +1,6 @@
 // SwiftUI Spring.smooth(duration: …, extraBounce: 0) 的临界阻尼解。
 // 时间用秒，速度用单位/秒。重新指定目标时同时保留位置和速度。
-export const SMOOTH = { selection: 0.42, cards: 0.46, popup: 0.32, dismiss: 0.20 } as const;
+export const SMOOTH = { selection: 0.42, cards: 0.46 } as const;
 export const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 export function smoothSample(from: number, velocity: number, to: number, duration: number, time: number) {

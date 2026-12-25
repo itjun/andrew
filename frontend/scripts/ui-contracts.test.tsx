@@ -122,3 +122,15 @@ test("卡片和标签保留调用者指定的语义元素，进度指示支持�
   expect(progress).toContain('aria-valuenow="2"');
   expect(progress).toContain("translateX(-75%)");
 });
+
+test("下拉选项能区分空串、数字和同名字符串", () => {
+  const options = [
+    { value: "", label: "未分组" },
+    { value: 1, label: "数字分组" },
+    { value: "1", label: "文本分组" },
+  ];
+  for (const { value, label } of options) {
+    const html = render(<Select<string | number> value={value} options={options} onChange={() => {}} />);
+    expect(html.match(/<button.*?<\/button>/)?.[0]).toContain(label);
+  }
+});

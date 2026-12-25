@@ -872,11 +872,13 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
 }
 
 /* 锚点翻边时，浮层仍从靠近触发器的一侧展开。 */
-.motion-popup[data-placement="bottom"] { transform-origin: top left; }
-.motion-popup[data-placement="top"] { transform-origin: bottom left; }
-.motion-popup[data-placement="right"] { transform-origin: left center; }
-.motion-popup[data-placement="left"] { transform-origin: right center; }
-.motion-popup[data-open="false"] { pointer-events: none; }
+.motion-popup { transform-origin: var(--radix-popper-transform-origin, top left); }
+@media (prefers-reduced-motion: no-preference) {
+  .motion-popup[data-state="open"] { animation: popup-in var(--duration-moderate) ease-out; }
+  .motion-popup[data-state="closed"] { pointer-events: none; animation: popup-in var(--duration-base) ease-in reverse; }
+}
+@keyframes popup-in { from { opacity: 0; transform: scale(.94); } }
+
 
 .motion-overlay {
   opacity: 0;
