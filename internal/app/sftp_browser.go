@@ -151,43 +151,6 @@ func (s *Files) SftpExistingNames(host, dir string, names []string) ([]string, e
 	}), nil
 }
 
-// DownloadSftp 把远程文件或目录下到本地目录，返回本地完整路径。
-// 目录按原名递归拷贝到 localDir 下。
-func (s *Files) DownloadSftp(host, remotePath, localDir string) (string, error) {
-	localDir, err := prepareLocalDownloadDir(localDir)
-	if err != nil {
-		return "", err
-	}
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
-	if err != nil {
-		return "", err
-	}
-	defer sc.Close()
-	return downloadOneSftp(sc, remotePath, localDir)
-}
-
-// DownloadSftpPaths 一次连接下载多个远程文件或目录到同一本机目录。
-func (s *Files) DownloadSftpPaths(host string, remotePaths []string, localDir string) error {
-	if len(remotePaths) == 0 {
-		return fmt.Errorf("没有要下载的路径")
-	}
-	localDir, err := prepareLocalDownloadDir(localDir)
-	if err != nil {
-		return err
-	}
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
-	if err != nil {
-		return err
-	}
-	defer sc.Close()
-	for _, rp := range remotePaths {
-		if _, err := downloadOneSftp(sc, rp, localDir); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // DownloadSftpPathsAs 按冲突策略下载。mode 为 overwrite 或 rename。
 func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir, mode string) error {
 	mode, err := normalizeConflictMode(mode)
@@ -231,19 +194,6 @@ func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir,
 			}
 		}
 		if err := writeSftpToLocal(sc, rp, dest, info.IsDir()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// DeleteLocalPaths 删除本机文件或目录（递归）。拒绝删除主目录和盘符根下的系统目录本身。
-func (s *Files) DeleteLocalPaths(paths []string) error {
-	if len(paths) == 0 {
-		return fmt.Errorf("没有要删除的路径")
-	}
-	for _, p := range paths {
-		if err := deleteOneLocal(p); err != nil {
 			return err
 		}
 	}
@@ -316,22 +266,6 @@ func prepareLocalDownloadDir(localDir string) (string, error) {
 		return "", fmt.Errorf("创建本机目录失败: %w", err)
 	}
 	return localDir, nil
-}
-
-func downloadOneSftp(sc *sftp.Client, remotePath, localDir string) (string, error) {
-	remotePath = path.Clean(strings.TrimSpace(remotePath))
-	if remotePath == "" || remotePath == "/" || remotePath == "." {
-		return "", fmt.Errorf("不能下载该路径")
-	}
-	info, err := sc.Stat(remotePath)
-	if err != nil {
-		return "", fmt.Errorf("打开远程路径失败: %w", err)
-	}
-	dest := filepath.Join(localDir, path.Base(remotePath))
-	if err := writeSftpToLocal(sc, remotePath, dest, info.IsDir()); err != nil {
-		return "", err
-	}
-	return dest, nil
 }
 
 func writeSftpToLocal(sc *sftp.Client, remotePath, localPath string, isDir bool) error {

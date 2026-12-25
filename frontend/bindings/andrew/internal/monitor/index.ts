@@ -26,7 +26,6 @@ export type {
     Overview,
     ProcInfo,
     RuntimeCounts,
-    RuntimeInfo,
     RuntimeProc,
     Service,
     ServiceDetail

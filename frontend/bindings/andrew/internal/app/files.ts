@@ -22,40 +22,10 @@ import * as monitor$0 from "../monitor/models.js";
 import * as $models from "./models.js";
 
 /**
- * CheckLocalPaths 检测本地路径（文件/文件夹混合），返回所有「非 Linux 标准」的文本文件清单
- * 二进制 / 标准 UTF-8+LF / 超大文件 均跳过（不需用户决策）
- */
-export function CheckLocalPaths(localPaths: string[] | null): $CancellablePromise<$models.LocalTextCheck[] | null> {
-    return $Call.ByID(2814365294, localPaths);
-}
-
-/**
- * DeleteLocalPaths 删除本机文件或目录（递归）。拒绝删除主目录和盘符根下的系统目录本身。
- */
-export function DeleteLocalPaths(paths: string[] | null): $CancellablePromise<void> {
-    return $Call.ByID(2949187103, paths);
-}
-
-/**
  * DeleteSftpPaths 用 SFTP 删除远程文件或目录（递归，不走 agent）。
  */
 export function DeleteSftpPaths(host: string, paths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(1184633521, host, paths);
-}
-
-/**
- * DownloadSftp 把远程文件或目录下到本地目录，返回本地完整路径。
- * 目录按原名递归拷贝到 localDir 下。
- */
-export function DownloadSftp(host: string, remotePath: string, localDir: string): $CancellablePromise<string> {
-    return $Call.ByID(4193562472, host, remotePath, localDir);
-}
-
-/**
- * DownloadSftpPaths 一次连接下载多个远程文件或目录到同一本机目录。
- */
-export function DownloadSftpPaths(host: string, remotePaths: string[] | null, localDir: string): $CancellablePromise<void> {
-    return $Call.ByID(2773867172, host, remotePaths, localDir);
 }
 
 /**
@@ -187,36 +157,6 @@ export function SftpHomeDir(host: string): $CancellablePromise<string> {
  */
 export function SftpMkdir(host: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(3827027071, host, dir);
-}
-
-/**
- * UploadDir 递归上传本地文件夹到远程主机，保留目录结构
- * localDir: 本地文件夹绝对路径
- * remoteDir: 远程目标目录（绝对路径，会自动创建）
- * normalize: true 时对其中「非标准文本」文件转为 UTF-8(无BOM)+LF
- */
-export function UploadDir(host: string, localDir: string, remoteDir: string, normalize: boolean): $CancellablePromise<string> {
-    return $Call.ByID(558629175, host, localDir, remoteDir, normalize);
-}
-
-/**
- * UploadFile 上传本地单文件到远程主机指定目录
- * localPath: 本地文件绝对路径（由 Wails 文件拖拽提供）
- * remoteDir: 远程目标目录（绝对路径，会自动创建）
- * normalize: true 时若文件是「非标准文本」则转为 UTF-8(无BOM)+LF 后再上传
- * 返回上传后的完整远程路径
- */
-export function UploadFile(host: string, localPath: string, remoteDir: string, normalize: boolean): $CancellablePromise<string> {
-    return $Call.ByID(3332787062, host, localPath, remoteDir, normalize);
-}
-
-/**
- * UploadPaths 批量上传多个本地路径（文件/文件夹混合）到远程目录，用于拖拽上传。
- * convertPaths: 需要「转 UTF-8(无BOM)+LF」的本地文件绝对路径集合（来自编码检查弹窗勾选）；
- * 文件夹内的文件按其绝对路径是否命中 convertPaths 决定是否转换。
- */
-export function UploadPaths(host: string, localPaths: string[] | null, convertPaths: string[] | null, remoteDir: string): $CancellablePromise<void> {
-    return $Call.ByID(3592974620, host, localPaths, convertPaths, remoteDir);
 }
 
 /**

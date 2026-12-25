@@ -42,14 +42,6 @@ type UpdateHostInput struct {
 	Note     string `json:"note"`     // 本机备注，可选
 }
 
-// HostConnNotify 面板侧主机连接告警（停机 / 恢复）入参
-type HostConnNotify struct {
-	Webhook string `json:"webhook"` // 企微 webhook URL 或 key；空则跳过
-	Host    string `json:"host"`    // 主机别名
-	Kind    string `json:"kind"`    // down | up
-	Detail  string `json:"detail"`  // 错误原文或恢复说明
-}
-
 // HostAlertNotify 面板侧资源超阈值 / 回落，或应用探活异常 / 恢复，或证书到期 / 续期入参。
 // Kind：mem | cpu | disk | load | app:<service> | cert
 type HostAlertNotify struct {

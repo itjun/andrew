@@ -198,38 +198,6 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 	return verifyMsg + "，已保存本机 SSH 主机指纹", nil
 }
 
-// TestConnection 用密码尝试 SSH 登录（执行 hostname），仅验证连通性与凭据是否正确
-// 不推送公钥、不写 config；测试完立即关闭连接，避免污染连接池
-// 成功返回包含远程主机名的提示信息
-// 四个字段（别名/IP/用户/密码）均必填，与前端「测试通过后才能保存」契约一致
-func (s *Hosts) TestConnection(input AddHostInput) (string, error) {
-	input.Name = strings.TrimSpace(input.Name)
-	input.HostName = strings.TrimSpace(input.HostName)
-	input.User = strings.TrimSpace(input.User)
-	if input.Name == "" || input.HostName == "" || input.User == "" || input.Password == "" {
-		return "", fmt.Errorf("别名、IP、用户、密码均不能为空")
-	}
-	// 使用独立缓存 key，避免测试连接污染正式 Host 连接池
-	testKey := "__test__:" + input.Name
-	opt := sshd.ConnectOption{
-		Host:     input.Name,
-		HostName: input.HostName,
-		User:     input.User,
-		Port:     "22",
-		Password: input.Password,
-	}
-	// 无论成功失败都关闭测试连接
-	defer s.sshMgr.Close(testKey)
-
-	// 跑一条无害命令验证连通性，顺便取主机名
-	out, err := s.sshMgr.Run(testKey, opt, "hostname")
-	if err != nil {
-		return "", fmt.Errorf("连接失败: %w", err)
-	}
-	remoteHost := strings.TrimSpace(string(out))
-	return fmt.Sprintf("连接成功，远程主机: %s", remoteHost), nil
-}
-
 // RenameHost 修改 ~/.ssh/config 里 Host 的别名
 // 同时同步 groups.json 里的引用，并关闭旧名的 SSH 连接（避免连接池残留）
 func (s *Hosts) RenameHost(oldName, newName string) error {
@@ -439,29 +407,6 @@ func (k *observedHostKey) capture(_ string, _ net.Addr, key ssh.PublicKey) error
 	return nil
 }
 
-// SetHostNote 仅更新本机备注（不改 ssh config、不验连；保留已存密码）
-func (s *Hosts) SetHostNote(name, note string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return fmt.Errorf("主机别名不能为空")
-	}
-	if a := (*App)(s); a.panelStore != nil {
-		return a.updatePanelState(func(state *panelstore.State) error {
-			for i := range state.Hosts {
-				if state.Hosts[i].Alias == name {
-					state.Hosts[i].Note = note
-					return nil
-				}
-			}
-			return fmt.Errorf("未找到主机: %s", name)
-		})
-	}
-	if s.hostMeta == nil {
-		return fmt.Errorf("主机备注存储未初始化")
-	}
-	return s.hostMeta.SetNote(name, note)
-}
-
 // GetHostPassword 读取本机已保存的主机密码（供编辑弹窗预填；未保存则空串）
 func (s *Hosts) GetHostPassword(name string) (string, error) {
 	name = strings.TrimSpace(name)
@@ -596,56 +541,6 @@ func hostKeyAlias(host panelstore.PanelHost) string {
 		}
 	}
 	return ""
-}
-
-// CopySSHID 检查本机公钥是否已在目标主机的 authorized_keys（缺才补传），并把结果写入
-// Panel JSON；OpenSSH 配置仍由 JSON 统一生成。
-// 步骤：
-//  1. 读 ~/.ssh/id_ed25519.pub（不存在则提示用户先生成）
-//  2. 用密码连一次目标主机，先 grep 检查再按需追加
-//  3. 关闭连接
-//  4. 回写 ~/.ssh/config（追加 Host 块）
-func (s *Hosts) CopySSHID(input CopyIDInput) (string, error) {
-	already, err := s.installSSHID(input, nil)
-	if err != nil {
-		return "", err
-	}
-	msg := "已上传公钥"
-	if already {
-		msg = "公钥已存在，无需重复上传"
-	}
-
-	if a := (*App)(s); a.panelStore != nil {
-		if err := a.mutatePanelStateAndGenerate([]string{}, func(state *panelstore.State) error {
-			for i := range state.Hosts {
-				if state.Hosts[i].Alias == input.Name {
-					state.Hosts[i].HostName = input.HostName
-					state.Hosts[i].User = input.User
-					state.Hosts[i].Port = input.Port
-					state.Hosts[i].Password = input.Password
-					state.Hosts[i].IdentityFiles = []string{input.IdentityFile}
-					return nil
-				}
-			}
-			state.Hosts = append(state.Hosts, panelstore.PanelHost{
-				Alias: input.Name, HostName: input.HostName, User: input.User,
-				Port: input.Port, Password: input.Password,
-				IdentityFiles: []string{input.IdentityFile},
-			})
-			return nil
-		}); err != nil {
-			return "", fmt.Errorf("保存 Panel 主机失败: %w", err)
-		}
-	} else {
-		cfg := sshconfig.HostConfig{
-			Name: input.Name, HostName: input.HostName, User: input.User,
-			Port: input.Port, IdentityFile: input.IdentityFile,
-		}
-		if err := sshconfig.AppendHost(cfg); err != nil {
-			return "", fmt.Errorf("公钥已安装但回写 ssh config 失败: %w", err)
-		}
-	}
-	return msg, nil
 }
 
 // installSSHID only performs the remote credential operation. Keeping it

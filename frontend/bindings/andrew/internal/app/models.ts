@@ -276,56 +276,6 @@ export interface ComponentTarget {
 }
 
 /**
- * ConfigDraft is used by the existing text editor. The editor submits the
- * complete config tree, which is parsed into Panel JSON and then regenerated;
- * it never becomes a second runtime source of truth.
- */
-export interface ConfigDraft {
-    "files": panelsync$0.ConfigFile[] | null;
-}
-
-export interface ConnectionTestResult {
-    "alias": string;
-    "success": boolean;
-    "tested": boolean;
-    "message"?: string;
-    "error"?: string;
-    "durationMs": number;
-}
-
-/**
- * CopyIDInput 是 CopySSHID 的入参
- */
-export interface CopyIDInput {
-    /**
-     * Host 别名
-     */
-    "name": string;
-
-    /**
-     * IP/域名
-     */
-    "hostName": string;
-    "user": string;
-    "port": string;
-
-    /**
-     * 仅本次使用，不落盘（CopySSHID 本身不写 host_meta）
-     */
-    "password": string;
-
-    /**
-     * 默认 ~/.ssh/id_ed25519.pub
-     */
-    "publicKeyFile": string;
-
-    /**
-     * 写入 ssh config 的密钥路径
-     */
-    "identityFile": string;
-}
-
-/**
  * DesktopNotify 本机系统通知入参；Host/EventID/Kind 写入通知 Data，点击后可跳转。
  */
 export interface DesktopNotify {
@@ -427,31 +377,6 @@ export interface HostCardSnapshot {
 }
 
 /**
- * HostConnNotify 面板侧主机连接告警（停机 / 恢复）入参
- */
-export interface HostConnNotify {
-    /**
-     * 企微 webhook URL 或 key；空则跳过
-     */
-    "webhook": string;
-
-    /**
-     * 主机别名
-     */
-    "host": string;
-
-    /**
-     * down | up
-     */
-    "kind": string;
-
-    /**
-     * 错误原文或恢复说明
-     */
-    "detail": string;
-}
-
-/**
  * HostIcon 一台主机的发行版图标记录（给前端侧栏/概览用）
  */
 export interface HostIcon {
@@ -527,51 +452,6 @@ export interface LaunchAtLoginState {
     "enabled": boolean;
     "supported": boolean;
     "reason": string;
-}
-
-/**
- * LocalTextCheck 单个本地文件的编码检测结果（上传前编码检查弹窗用）
- */
-export interface LocalTextCheck {
-    "path": string;
-
-    /**
-     * 相对路径（文件夹上传时展示层级）
-     */
-    "relPath": string;
-    "name": string;
-
-    /**
-     * UTF-8 / GBK / GB18030 / UTF-16LE …
-     */
-    "encoding": string;
-
-    /**
-     * LF / CRLF / CR / Mixed
-     */
-    "lineEnding": string;
-
-    /**
-     * 非 Linux 标准（非 UTF-8 无 BOM + LF）
-     */
-    "needsNormalize": boolean;
-
-    /**
-     * 原始解码后片段（弹窗预览）
-     */
-    "content": string;
-
-    /**
-     * NormalizeLinux 后片段（弹窗预览对比）
-     */
-    "normalized": string;
-    "size": number;
-}
-
-export interface PanelBackup {
-    "summary": PanelBackupSummary;
-    "state": PanelStateDraft;
-    "files": PanelConfigFile[] | null;
 }
 
 export interface PanelBackupSummary {
@@ -662,31 +542,6 @@ export interface PanelConfigOverview {
     "diff": PanelConfigDiff;
 }
 
-export interface PanelConfigPreview {
-    "previewId": string;
-    "baseRevision": number;
-    "baseConfigHash": string;
-    "affectedHosts"?: string[] | null;
-    "connectionTests"?: ConnectionTestResult[] | null;
-    "fileDiff"?: PanelConfigFileDiff[] | null;
-    "hostDiff"?: PanelHostDiff[] | null;
-    "conflicts"?: PanelConfigConflict[] | null;
-    "valid": boolean;
-    "source": string;
-    "error"?: string;
-    "expiresAt": number;
-}
-
-export interface PanelConfigResolution {
-    "id": string;
-
-    /**
-     * panel, external, manual
-     */
-    "choice": string;
-    "manual"?: string;
-}
-
 export interface PanelConfigStatus {
     "panelPath": string;
     "sshConfigPath": string;
@@ -733,19 +588,6 @@ export interface PanelStateDraft {
     "hosts": PanelHostDraft[] | null;
     "groups": panelstore$0.PanelGroup[] | null;
     "extraOptions"?: panelstore$0.SSHOption[] | null;
-}
-
-/**
- * PanelSystemEditor is a safe, user-facing description of an installed
- * editor. The frontend sends only ID back to the backend; it never supplies a
- * process path or shell command.
- */
-export interface PanelSystemEditor {
-    "id": string;
-    "name": string;
-    "path": string;
-    "installed": boolean;
-    "systemDefault": boolean;
 }
 
 /**

@@ -67,7 +67,6 @@ type App struct {
 	launchAtLogin           *launchAtLoginManager
 	panelConfigMu           sync.Mutex
 	panelConfigStop         chan struct{}
-	panelPreviews           map[string]panelConfigPreviewRecord
 	applicationRestoreError string
 	applicationDataMu       sync.Mutex
 	zshSetupMu              sync.Mutex
@@ -119,9 +118,8 @@ func NewApp(resources Resources) *application.App {
 	core := &App{
 		resources:     resources,
 		sshMgr:        sshMgr,
-		installer:     agentinstall.New(sshMgr),
-		panelPreviews: make(map[string]panelConfigPreviewRecord),
-		notifier:      ns,
+		installer: agentinstall.New(sshMgr),
+		notifier:  ns,
 	}
 	app := application.New(application.Options{
 		// 用户可见名称保持 Andrew。Wails 会把 Name 洗成 org.wails.andrew 当作 GTK

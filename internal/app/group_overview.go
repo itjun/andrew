@@ -3,15 +3,12 @@ package app
 import (
 	"context"
 	"errors"
-	"sort"
 	"sync"
 
 	"andrew/internal/agentcli"
-	"andrew/internal/groups"
 	"andrew/internal/monitor"
 	"andrew/internal/panelstore"
 	"andrew/internal/sshconfig"
-	"andrew/internal/sshd"
 )
 
 // Overview 分组概览服务
@@ -36,25 +33,6 @@ type GroupOverview struct {
 	GroupID   string                 `json:"groupId"`   // 分组 ID（"__ungrouped__" 表示未分组）
 	GroupName string                 `json:"groupName"` // 分组显示名
 	Hosts     []HostOverviewSnapshot `json:"hosts"`
-}
-
-// ListGroupOverview 采集所有分组的所有主机概览（较慢，慎用）
-// 并发上限 5；单台失败不拖垮其它主机
-func (s *Overview) ListGroupOverview() ([]GroupOverview, error) {
-	buckets, err := s.buildGroupBuckets()
-	if err != nil {
-		return nil, err
-	}
-	out := make([]GroupOverview, 0, len(buckets))
-	for _, b := range buckets {
-		snapshots := s.collectHostSnapshots(b.hosts, 5, func(h, os string) { rememberOS(s.hostIcons, h, os) })
-		out = append(out, GroupOverview{
-			GroupID:   b.id,
-			GroupName: b.name,
-			Hosts:     snapshots,
-		})
-	}
-	return out, nil
 }
 
 // ListOneGroupOverview 只采集指定分组子树内全部主机
@@ -196,117 +174,6 @@ func panelGroupSubtree(state panelstore.State, root string) map[string]bool {
 	return ids
 }
 
-type groupBucket struct {
-	id    string
-	name  string
-	hosts []sshconfig.HostConfig
-}
-
-func (s *Overview) buildGroupBuckets() ([]groupBucket, error) {
-	if a := (*App)(s); a.panelStore != nil {
-		return s.buildPanelGroupBuckets()
-	}
-	hosts, err := sshconfig.Parse()
-	if err != nil {
-		return nil, err
-	}
-	filtered := hosts[:0]
-	for _, h := range hosts {
-		if !sshconfig.IsGitHost(h) {
-			filtered = append(filtered, h)
-		}
-	}
-	hostMap := map[string]sshconfig.HostConfig{}
-	for _, h := range filtered {
-		hostMap[h.Name] = h
-	}
-
-	var gs []groups.Group
-	if s.groups != nil {
-		gs = s.groups.List()
-	}
-
-	var buckets []groupBucket
-	assigned := map[string]bool{}
-	for _, g := range gs {
-		var hs []sshconfig.HostConfig
-		for _, name := range g.Hosts {
-			if h, ok := hostMap[name]; ok {
-				hs = append(hs, h)
-				assigned[name] = true
-			}
-		}
-		buckets = append(buckets, groupBucket{id: g.ID, name: g.Name, hosts: hs})
-	}
-	var ungrouped []sshconfig.HostConfig
-	for _, h := range filtered {
-		if !assigned[h.Name] {
-			ungrouped = append(ungrouped, h)
-		}
-	}
-	if len(ungrouped) > 0 {
-		buckets = append(buckets, groupBucket{id: "__ungrouped__", name: "未分组", hosts: ungrouped})
-	}
-	return buckets, nil
-}
-
-func (s *Overview) buildPanelGroupBuckets() ([]groupBucket, error) {
-	a := (*App)(s)
-	hosts, err := a.panelHostConfigs(false)
-	if err != nil {
-		return nil, err
-	}
-	byAlias := make(map[string]sshconfig.HostConfig, len(hosts))
-	for _, host := range hosts {
-		byAlias[host.Name] = host
-	}
-	state := a.panelStore.Snapshot()
-	buckets := make([]groupBucket, 0, len(state.Groups)+1)
-	assigned := make(map[string]bool, len(state.Hosts))
-	groupsCopy := append([]panelstore.PanelGroup(nil), state.Groups...)
-	sort.SliceStable(groupsCopy, func(i, j int) bool {
-		if groupsCopy[i].Order != groupsCopy[j].Order {
-			return groupsCopy[i].Order < groupsCopy[j].Order
-		}
-		return groupsCopy[i].ID < groupsCopy[j].ID
-	})
-	for _, group := range groupsCopy {
-		var panelHosts []panelstore.PanelHost
-		for _, host := range state.Hosts {
-			if host.GroupID == group.ID {
-				panelHosts = append(panelHosts, host)
-				assigned[host.Alias] = true
-			}
-		}
-		sort.SliceStable(panelHosts, func(i, j int) bool {
-			if panelHosts[i].Order != panelHosts[j].Order {
-				return panelHosts[i].Order < panelHosts[j].Order
-			}
-			return panelHosts[i].Alias < panelHosts[j].Alias
-		})
-		bucket := groupBucket{id: group.ID, name: group.Name}
-		for _, host := range panelHosts {
-			if cfg, ok := byAlias[host.Alias]; ok {
-				bucket.hosts = append(bucket.hosts, cfg)
-			}
-		}
-		buckets = append(buckets, bucket)
-	}
-	var ungrouped []sshconfig.HostConfig
-	for _, host := range state.Hosts {
-		if !assigned[host.Alias] {
-			if cfg, ok := byAlias[host.Alias]; ok {
-				ungrouped = append(ungrouped, cfg)
-			}
-		}
-	}
-	sort.SliceStable(ungrouped, func(i, j int) bool { return ungrouped[i].Name < ungrouped[j].Name })
-	if len(ungrouped) > 0 {
-		buckets = append(buckets, groupBucket{id: "__ungrouped__", name: "未分组", hosts: ungrouped})
-	}
-	return buckets, nil
-}
-
 // collectHostSnapshots 并发采集多台主机（经各自 agent 读库），sem 限制并发数
 func (s *Overview) collectHostSnapshots(hosts []sshconfig.HostConfig, limit int, remember func(host, osRelease string)) []HostOverviewSnapshot {
 	if len(hosts) == 0 {
@@ -371,21 +238,4 @@ func (s *Overview) collectHostSnapshots(hosts []sshconfig.HostConfig, limit int,
 	}
 	wg.Wait()
 	return results
-}
-
-// connectOptionFromHostConfig 把 HostConfig 转成 sshd.ConnectOption
-func connectOptionFromHostConfig(h sshconfig.HostConfig) sshd.ConnectOption {
-	return sshd.ConnectOption{
-		Host:          h.Name,
-		HostName:      h.HostName,
-		User:          h.User,
-		Port:          h.Port,
-		IdentityFile:  h.IdentityFile,
-		HostKeyAlgos:  h.HostKeyAlgos,
-		ProxyJump:     h.ProxyJump,
-		ProxyCommand:  h.ProxyCommand,
-		IdentityAgent: h.IdentityAgent,
-		ForwardAgent:  h.ForwardAgent,
-		Password:      h.Password,
-	}
 }

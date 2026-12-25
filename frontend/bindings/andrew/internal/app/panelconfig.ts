@@ -14,43 +14,7 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as panelstore$0 from "../panelstore/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as panelsync$0 from "../panelsync/models.js";
-
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
 import * as $models from "./models.js";
-
-export function CommitPanelPreview(previewID: string): $CancellablePromise<panelsync$0.WriteResult> {
-    return $Call.ByID(4009459831, previewID);
-}
-
-export function CompareConfig(): $CancellablePromise<panelsync$0.ConfigDiff> {
-    return $Call.ByID(629189125);
-}
-
-/**
- * ConfirmConfigImport explicitly accepts an ambiguous external config diff.
- * The accepted tree becomes the new JSON snapshot, but remains config-stale
- * until the normal generation path re-tests every host and runs ssh -G.
- */
-export function ConfirmConfigImport(): $CancellablePromise<panelsync$0.ImportResult> {
-    return $Call.ByID(2744136139);
-}
-
-export function GenerateConfig(): $CancellablePromise<panelsync$0.WriteResult> {
-    return $Call.ByID(3659145109);
-}
-
-export function GetConfigFiles(): $CancellablePromise<panelsync$0.ConfigFile[] | null> {
-    return $Call.ByID(1430291621);
-}
-
-export function GetConfigText(): $CancellablePromise<string> {
-    return $Call.ByID(2410194969);
-}
 
 export function GetConfigTree(): $CancellablePromise<$models.PanelConfigFile[] | null> {
     return $Call.ByID(3870179086);
@@ -60,77 +24,12 @@ export function GetEditablePanelState(): $CancellablePromise<$models.PanelStateD
     return $Call.ByID(1191018827);
 }
 
-/**
- * GetEditablePanelStateSensitive is intentionally separate from the normal
- * editor endpoint. The UI calls it only for an explicit, temporary reveal and
- * immediately discards the returned plaintext when the view is left.
- */
-export function GetEditablePanelStateSensitive(): $CancellablePromise<$models.PanelStateDraft> {
-    return $Call.ByID(3629700121);
-}
-
 export function GetOverview(): $CancellablePromise<$models.PanelConfigOverview> {
     return $Call.ByID(2584282487);
 }
 
-export function GetPanelBackup(id: string): $CancellablePromise<$models.PanelBackup> {
-    return $Call.ByID(992783204, id);
-}
-
-export function GetPanelState(): $CancellablePromise<panelstore$0.State> {
-    return $Call.ByID(2028137031);
-}
-
 export function GetStatus(): $CancellablePromise<$models.PanelConfigStatus> {
     return $Call.ByID(2484074974);
-}
-
-/**
- * ImportConfig imports non-conflicting external edits into Panel JSON. It
- * does not immediately rewrite the config: the next Panel save/generation is
- * the point at which the JSON model becomes the generated artifact again.
- */
-export function ImportConfig(): $CancellablePromise<panelsync$0.ImportResult> {
-    return $Call.ByID(3553089335);
-}
-
-export function ListPanelBackups(): $CancellablePromise<$models.PanelBackupSummary[] | null> {
-    return $Call.ByID(319486705);
-}
-
-/**
- * ListSystemEditors returns the installed applications that Panel can safely
- * launch for a controlled config path. Discovery is performed on every call
- * so an editor installed or removed while Panel is running is reflected in
- * the picker immediately.
- */
-export function ListSystemEditors(): $CancellablePromise<$models.PanelSystemEditor[] | null> {
-    return $Call.ByID(1823905365);
-}
-
-export function OpenPanelPath(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3073287637, path);
-}
-
-/**
- * OpenPanelPathWithEditor opens a controlled Panel file in an editor selected
- * from ListSystemEditors. The editor ID is resolved again on the backend so a
- * caller cannot turn this into an arbitrary command or path launcher.
- */
-export function OpenPanelPathWithEditor(path: string, editorID: string): $CancellablePromise<void> {
-    return $Call.ByID(2648058508, path, editorID);
-}
-
-export function PreviewConfigDraft(draft: $models.ConfigDraft): $CancellablePromise<$models.PanelConfigPreview> {
-    return $Call.ByID(241554889, draft);
-}
-
-export function PreviewPanelState(draft: $models.PanelStateDraft): $CancellablePromise<$models.PanelConfigPreview> {
-    return $Call.ByID(267616831, draft);
-}
-
-export function ResolveConfigConflicts(previewID: string, resolutions: $models.PanelConfigResolution[] | null): $CancellablePromise<$models.PanelConfigPreview> {
-    return $Call.ByID(2411582585, previewID, resolutions);
 }
 
 /**
@@ -139,38 +38,4 @@ export function ResolveConfigConflicts(previewID: string, resolutions: $models.P
  */
 export function ResolveConfigDrift(revision: number, configHash: string, source: string): $CancellablePromise<void> {
     return $Call.ByID(4130545817, revision, configHash, source);
-}
-
-export function RestorePanelBackup(id: string): $CancellablePromise<panelsync$0.WriteResult> {
-    return $Call.ByID(3542902358, id);
-}
-
-export function RevealPanelPath(path: string): $CancellablePromise<void> {
-    return $Call.ByID(2346126206, path);
-}
-
-/**
- * SaveConfigDraft parses a complete editor draft into JSON, then force-generates
- * the formal config from that JSON. This is the only supported "save" path for
- * text editing, so a manual config edit cannot create a second live model.
- */
-export function SaveConfigDraft(draft: $models.ConfigDraft): $CancellablePromise<panelsync$0.WriteResult> {
-    return $Call.ByID(3435278818, draft);
-}
-
-/**
- * SaveState replaces the JSON draft and runs the same validation, connectivity
- * and ssh -G checks as a normal generation. A failed generation leaves the
- * JSON saved and marks it config-stale for a later retry.
- */
-export function SaveState(state: panelstore$0.State): $CancellablePromise<void> {
-    return $Call.ByID(621458006, state);
-}
-
-/**
- * TestHost is the explicit connectivity gate for the JSON editor. It tests
- * the JSON fields directly and does not read OpenSSH config.
- */
-export function TestHost(host: panelstore$0.PanelHost): $CancellablePromise<string> {
-    return $Call.ByID(1548403166, host);
 }

@@ -5,8 +5,6 @@
 // @ts-ignore: Unused imports
 import * as agentapi$0 from "../agentapi/models.js";
 
-export type AgentEvent = agentapi$0.AgentEvent;
-
 export type AppShutdownReq = agentapi$0.AppShutdownReq;
 
 export type AppShutdownResult = agentapi$0.AppShutdownResult;
@@ -42,10 +40,6 @@ export interface CheckReport {
     "agentVersion": string;
 }
 
-export type CurrentResponse = agentapi$0.CurrentResponse;
-
-export type Health = agentapi$0.Health;
-
 export type JavaAppInstance = agentapi$0.JavaAppInstance;
 
 export type RangeResponse = agentapi$0.RangeResponse;
@@ -65,8 +59,6 @@ export interface Status {
     "notInstalled"?: boolean;
     "checkedAt": string;
 }
-
-export type SummaryRange = agentapi$0.SummaryRange;
 
 export type WatchEventRow = agentapi$0.WatchEvent;
 

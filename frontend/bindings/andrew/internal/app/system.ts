@@ -91,14 +91,6 @@ export function NotifyHostAlert($in: $models.HostAlertNotify): $CancellablePromi
 }
 
 /**
- * NotifyHostConn 面板检测到主机连接失败 / 恢复时发送企微告警。
- * 与 agent 侧 jar 探活告警共用同一 webhook 与 markdown 版式。
- */
-export function NotifyHostConn($in: $models.HostConnNotify): $CancellablePromise<void> {
-    return $Call.ByID(2034173490, $in);
-}
-
-/**
  * OpenExternalURL 用系统默认浏览器打开 http(s) 链接（「关于」页链接按钮）。
  */
 export function OpenExternalURL(target: string): $CancellablePromise<void> {
@@ -139,15 +131,6 @@ export function SetLaunchAtLogin(enabled: boolean): $CancellablePromise<$models.
  */
 export function SetThemeAppearance(mode: string): $CancellablePromise<void> {
     return $Call.ByID(2803018912, mode);
-}
-
-/**
- * SetTrafficLightsHidden 隐藏/恢复 macOS 窗口红绿灯按钮
- * 供前端卡片最大化时调用：最大化期间隐藏，退出时恢复。
- * v3 原生支持按钮状态控制（替代 v2 的 cgo/AppKit 实现）。
- */
-export function SetTrafficLightsHidden(hidden: boolean): $CancellablePromise<void> {
-    return $Call.ByID(3019158051, hidden);
 }
 
 /**

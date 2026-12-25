@@ -26,19 +26,6 @@ export function AddHost(input: $models.AddHostInput): $CancellablePromise<string
 }
 
 /**
- * CopySSHID 检查本机公钥是否已在目标主机的 authorized_keys（缺才补传），并把结果写入
- * Panel JSON；OpenSSH 配置仍由 JSON 统一生成。
- * 步骤：
- *  1. 读 ~/.ssh/id_ed25519.pub（不存在则提示用户先生成）
- *  2. 用密码连一次目标主机，先 grep 检查再按需追加
- *  3. 关闭连接
- *  4. 回写 ~/.ssh/config（追加 Host 块）
- */
-export function CopySSHID(input: $models.CopyIDInput): $CancellablePromise<string> {
-    return $Call.ByID(1828438023, input);
-}
-
-/**
  * DeleteHost 删除主机别名、本机 OpenSSH 配置和主机指纹，并清理分组引用与连接池。
  */
 export function DeleteHost(name: string): $CancellablePromise<void> {
@@ -82,23 +69,6 @@ export function ListHostsAll(): $CancellablePromise<sshconfig$0.HostConfig[] | n
  */
 export function RenameHost(oldName: string, newName: string): $CancellablePromise<void> {
     return $Call.ByID(301432793, oldName, newName);
-}
-
-/**
- * SetHostNote 仅更新本机备注（不改 ssh config、不验连；保留已存密码）
- */
-export function SetHostNote(name: string, note: string): $CancellablePromise<void> {
-    return $Call.ByID(516213593, name, note);
-}
-
-/**
- * TestConnection 用密码尝试 SSH 登录（执行 hostname），仅验证连通性与凭据是否正确
- * 不推送公钥、不写 config；测试完立即关闭连接，避免污染连接池
- * 成功返回包含远程主机名的提示信息
- * 四个字段（别名/IP/用户/密码）均必填，与前端「测试通过后才能保存」契约一致
- */
-export function TestConnection(input: $models.AddHostInput): $CancellablePromise<string> {
-    return $Call.ByID(1891872581, input);
 }
 
 /**

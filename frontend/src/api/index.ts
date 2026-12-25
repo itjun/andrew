@@ -27,7 +27,6 @@ export * as monitor from "../../bindings/andrew/internal/monitor/models";
 export * as aptsource from "../../bindings/andrew/internal/aptsource/models";
 export * as agentcli from "../../bindings/andrew/internal/agentcli/models";
 export * as agentapi from "../../bindings/andrew/internal/agentapi/models";
-export * as agentinstall from "../../bindings/andrew/internal/agentinstall/models";
 export * as sshconfig from "../../bindings/andrew/internal/sshconfig/models";
 export * as groups from "../../bindings/andrew/internal/groups/models";
 export * as filetext from "../../bindings/andrew/internal/filetext/models";
@@ -37,14 +36,12 @@ export * as notifysubs from "../../bindings/andrew/internal/notifysubs/models";
 export * as certnotify from "../../bindings/andrew/internal/certnotify/models";
 export * as localapps from "../../bindings/andrew/internal/localapps/models";
 export * as localsys from "../../bindings/andrew/internal/localsys/models";
-export * as panelstore from "../../bindings/andrew/internal/panelstore/models";
 export * as sysfonts from "../../bindings/andrew/internal/sysfonts/models";
 // 保留 main 类型别名供现有前端使用；模型实际来自 Go 的 internal/app 包。
 export * as main from "../../bindings/andrew/internal/app/models";
 
 import type { CancellablePromise } from "@wailsio/runtime";
 import type * as agentcli from "../../bindings/andrew/internal/agentcli/models";
-import type * as agentinstall from "../../bindings/andrew/internal/agentinstall/models";
 import type * as aptsource from "../../bindings/andrew/internal/aptsource/models";
 import type * as alerthistory from "../../bindings/andrew/internal/alerthistory/models";
 import type * as appsession from "../../bindings/andrew/internal/appsession/models";
@@ -56,15 +53,12 @@ import type * as localapps from "../../bindings/andrew/internal/localapps/models
 import type * as localsys from "../../bindings/andrew/internal/localsys/models";
 import type * as main from "../../bindings/andrew/internal/app/models";
 import type * as monitor from "../../bindings/andrew/internal/monitor/models";
-import type * as sshconfig from "../../bindings/andrew/internal/sshconfig/models";
-import type * as panelstore from "../../bindings/andrew/internal/panelstore/models";
 import type * as sysfonts from "../../bindings/andrew/internal/sysfonts/models";
 import { noteBackendCall } from "@/utils/uxPerf";
 
 // 保留原有类型导出名，视图层零改动
 export type HostIcon = main.HostIcon;
 export type RuntimeCounts = monitor.RuntimeCounts;
-export type LocalTextCheck = main.LocalTextCheck;
 export type CertInfo = monitor.CertInfo;
 export type CertListResult = monitor.CertListResult;
 export type CertPairCheck = main.CertPairCheck;
@@ -87,8 +81,6 @@ const apiImpl = {
   listHostsAll: () => arr(Hosts.ListHostsAll()),
   addHost: (input: main.AddHostInput): Promise<string> =>
     str(Hosts.AddHost(input)),
-  testConnection: (input: main.AddHostInput): Promise<string> =>
-    str(Hosts.TestConnection(input)),
   renameHost: async (oldName: string, newName: string): Promise<void> => {
     await Hosts.RenameHost(oldName, newName);
   },
@@ -97,17 +89,12 @@ const apiImpl = {
   deleteHost: async (name: string): Promise<void> => {
     await Hosts.DeleteHost(name);
   },
-  setHostNote: async (name: string, note: string): Promise<void> => {
-    await Hosts.SetHostNote(name, note);
-  },
   getHostPassword: (name: string): Promise<string> =>
     str(Hosts.GetHostPassword(name)),
   formatHostInfo: (name: string): Promise<string> =>
     str(Hosts.FormatHostInfo(name)),
 
   // ============ Panel JSON / OpenSSH 单向同步 ============
-  getPanelState: (): Promise<panelstore.State> =>
-    must(PanelConfig.GetPanelState()),
   getPanelConfigOverview: (): Promise<main.PanelConfigOverview> =>
     must(PanelConfig.GetOverview()),
   resolveConfigDrift: async (revision: number, configHash: string, source: "local" | "app"): Promise<void> => {
@@ -118,9 +105,6 @@ const apiImpl = {
   getEditablePanelState: (): Promise<main.PanelStateDraft> =>
     must(PanelConfig.GetEditablePanelState()),
   getPanelConfigStatus: () => must(PanelConfig.GetStatus()),
-  savePanelState: async (state: panelstore.State): Promise<void> => {
-    await PanelConfig.SaveState(state);
-  },
 
   listGroups: () => arr(Groups.ListGroups()),
   upsertGroup: async (g: groups.Group): Promise<void> => {
@@ -147,7 +131,6 @@ const apiImpl = {
   },
   subtreeHostNames: (id: string) => arr(Groups.SubtreeHostNames(id)),
 
-  listGroupOverview: () => arr(Overview.ListGroupOverview()),
   getHostCardSnapshot: (host: string, isDetailsIncluded: boolean): Promise<main.HostCardSnapshot> =>
     must(Overview.GetHostCardSnapshot(host, isDetailsIncluded)),
   listOneGroupOverview: (groupID: string): Promise<main.GroupOverview> =>
@@ -158,26 +141,16 @@ const apiImpl = {
   /** 强制远程探测一台主机并落盘 */
   refreshHostIcon: (host: string): Promise<main.HostIcon> =>
     must(Icons.RefreshHostIcon(host)),
-  /** 只补齐没有记录的主机 */
-  refreshMissingHostIcons: () => arr(Icons.RefreshMissingHostIcons()),
-  /** 强制重新探测全部主机 */
-  refreshAllHostIcons: () => arr(Icons.RefreshAllHostIcons()),
 
   // ============ Agent（状态与历史数据，来自目标主机上的 spanel-agent） ============
   agentStatus: (host: string, force = false): Promise<agentcli.Status> =>
     must(Agent.AgentStatus(host, force)),
-  agentCurrent: (host: string): Promise<agentcli.CurrentResponse> =>
-    must(Agent.AgentCurrent(host)),
   agentRange: (
     host: string,
     from: number,
     to: number,
     src = "auto"
   ): Promise<agentcli.RangeResponse> => must(Agent.AgentRange(host, from, to, src)),
-  agentSummary: (host: string): Promise<agentcli.SummaryRange[]> =>
-    arr(Agent.AgentSummary(host)),
-  agentEvents: (host: string): Promise<agentcli.AgentEvent[]> =>
-    arr(Agent.AgentEvents(host)),
   agentWatchStatus: (host: string) => arr(Agent.AgentWatchStatus(host)),
   agentWatchInstances: (host: string) => arr(Agent.AgentWatchInstances(host)),
   agentAppShutdown: (
@@ -203,14 +176,9 @@ const apiImpl = {
     await Agent.AgentPutWatch(host, yamlText);
   },
 
-  agentProbeInfo: (host: string): Promise<agentinstall.ProbeInfo> =>
-    must(Agent.AgentProbeInfo(host)),
   agentLatestVersion: (): Promise<string> => str(Agent.AgentLatestVersion()),
   checkAgent: (host: string): Promise<agentcli.CheckReport> =>
     must(Agent.CheckAgent(host)),
-  installAgent: async (host: string): Promise<void> => {
-    await Agent.InstallAgent(host);
-  },
   batchInstallAgent: async (
     hosts: string[] | null
   ): Promise<main.AgentBatchResult[]> => arr(Agent.AgentBatchInstall(hosts ?? [])),
@@ -230,7 +198,6 @@ const apiImpl = {
   collectDisks: (host: string) => arr(Monitor.CollectDisks(host)),
   collectProcesses: (host: string, limit: number) =>
     arr(Monitor.CollectProcesses(host, limit)),
-  collectJava: (host: string) => arr(Monitor.CollectJava(host)),
   /** 运行时进程列表（java/go/node/bun/python，含部署方式/端口/入口） */
   collectRuntimeProcs: (host: string, runtime: string) =>
     arr(Monitor.CollectRuntimeProcs(host, runtime)),
@@ -240,7 +207,6 @@ const apiImpl = {
   /** 单个运行时进程补充详情（悬浮卡片：工作目录/exe 路径/磁盘 IO） */
   collectJavaDetail: (host: string, pid: number): Promise<monitor.JavaProcDetail> =>
     must(Monitor.CollectJavaProcDetail(host, pid)),
-  collectRuntimes: (host: string) => arr(Monitor.CollectRuntimes(host)),
   collectNetwork: (host: string): Promise<monitor.NetworkSnapshot> =>
     must(Monitor.CollectNetwork(host)),
   /** 远程主机 /etc/hosts（只读） */
@@ -291,8 +257,6 @@ const apiImpl = {
     must(Files.ReadAppLog(host, req)),
 
   listDir: (host: string, dir: string) => arr(Monitor.ListDir(host, dir)),
-  /** 远程登录用户家目录（文件管理默认打开路径） */
-  getHomeDir: (host: string): Promise<string> => str(Monitor.GetHomeDir(host)),
   readFileText: (host: string, file: string): Promise<string> =>
     str(Monitor.ReadFileText(host, file)),
   /** 文本预览：含编码 / 换行检测 */
@@ -313,28 +277,6 @@ const apiImpl = {
   /** 本机图片预览（data URL） */
   readLocalFileImage: (file: string): Promise<main.ImagePreview> =>
     must(Files.ReadLocalFileImage(file)),
-  uploadFile: (
-    host: string,
-    localPath: string,
-    remoteDir: string,
-    normalize = false
-  ): Promise<string> => str(Files.UploadFile(host, localPath, remoteDir, normalize)),
-  /** 递归上传文件夹，保留目录结构；normalize=true 时文本文件转 UTF-8+LF */
-  uploadDir: (
-    host: string,
-    localDir: string,
-    remoteDir: string,
-    normalize = false
-  ): Promise<string> => str(Files.UploadDir(host, localDir, remoteDir, normalize)),
-  /** 拖拽批量上传：localPaths 文件/文件夹混合；convertPaths 命中的文件转 UTF-8+LF */
-  uploadPaths: async (
-    host: string,
-    localPaths: string[],
-    convertPaths: string[],
-    remoteDir: string
-  ): Promise<void> => {
-    await Files.UploadPaths(host, localPaths, convertPaths, remoteDir);
-  },
   /** 上传，并按 overwrite / rename 处理同名文件 */
   uploadPathsAs: async (
     host: string,
@@ -344,8 +286,6 @@ const apiImpl = {
   ): Promise<void> => {
     await Files.UploadPathsAs(host, localPaths, remoteDir, mode);
   },
-  /** 上传前检测本地路径（文件/文件夹），返回所有「非标准文本」文件清单 */
-  checkLocalPaths: (localPaths: string[]) => arr(Files.CheckLocalPaths(localPaths)),
   listSftp: (host: string, dir: string) => arr(Files.ListSftp(host, dir)),
   sftpExistingNames: (host: string, dir: string, names: string[]) =>
     arr(Files.SftpExistingNames(host, dir, names)),
@@ -353,16 +293,6 @@ const apiImpl = {
   sftpHomeDir: (host: string): Promise<string> => str(Files.SftpHomeDir(host)),
   listLocalDir: (dir: string) => arr(Files.ListLocalDir(dir)),
   localHomeDir: (): Promise<string> => str(Files.LocalHomeDir()),
-  downloadSftp: (host: string, remotePath: string, localDir: string): Promise<string> =>
-    str(Files.DownloadSftp(host, remotePath, localDir)),
-  /** 一次连接下载多个远程文件/目录到同一本机目录 */
-  downloadSftpPaths: async (
-    host: string,
-    remotePaths: string[],
-    localDir: string
-  ): Promise<void> => {
-    await Files.DownloadSftpPaths(host, remotePaths, localDir);
-  },
   /** 下载，并按 overwrite / rename 处理同名文件 */
   downloadSftpPathsAs: async (
     host: string,
@@ -371,10 +301,6 @@ const apiImpl = {
     mode: "overwrite" | "rename"
   ): Promise<void> => {
     await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode);
-  },
-  /** 删除本机文件/目录（递归） */
-  deleteLocalPaths: async (paths: string[]): Promise<void> => {
-    await Files.DeleteLocalPaths(paths);
   },
   /** 用 SFTP 删除远程文件/目录（递归，不走 agent） */
   deleteSftpPaths: async (host: string, paths: string[]): Promise<void> => {
@@ -469,22 +395,13 @@ const apiImpl = {
 
   dockerAction: (host: string, action: string, container: string): Promise<string> =>
     str(Monitor.DockerAction(host, action, container)),
-  /** 查询单个容器的 docker inspect 原始 JSON（悬浮详情卡片用） */
-  dockerInspect: (host: string, container: string): Promise<string> =>
-    str(Monitor.DockerInspect(host, container)),
 
   inspectZsh: (host: string): Promise<main.ZshEnvironment> => must(System.InspectZsh(host)),
   prepareHostSetupCommand: (host: string): Promise<string> => str(System.PrepareHostSetupCommand(host)),
   startHostSetup: (host: string): Promise<main.ZshSetupTask> => must(System.StartHostSetup(host)),
   getZshSetup: (host: string): Promise<main.ZshSetupTask> => must(System.GetZshSetup(host)),
-  copySSHID: (input: main.CopyIDInput): Promise<string> => str(Hosts.CopySSHID(input)),
   /** 本机出口公网 IP 与归属地（来自 myip.ipip.net） */
   getMyEgress: (): Promise<monitor.EgressInfo> => must(System.GetMyEgress()),
-
-  /** 面板侧主机连接失败 / 恢复 → 企微告警（webhook 空则跳过） */
-  notifyHostConn: async (input: main.HostConnNotify): Promise<void> => {
-    await System.NotifyHostConn(input);
-  },
 
   /** 面板侧 CPU/内存/磁盘/负载超阈值或回落 → 企微 */
   notifyHostAlert: async (input: main.HostAlertNotify): Promise<void> => {
@@ -564,10 +481,6 @@ const apiImpl = {
     await System.TestWecomWebhook(webhook);
   },
 
-  /** 隐藏/恢复 macOS 窗口红绿灯（卡片最大化时使用，v3 原生按钮状态 API） */
-  setTrafficLightsHidden: async (hidden: boolean): Promise<void> => {
-    await System.SetTrafficLightsHidden(hidden);
-  },
   getLaunchAtLoginState: (): Promise<main.LaunchAtLoginState> => must(System.GetLaunchAtLoginState()),
   setLaunchAtLogin: (enabled: boolean): Promise<main.LaunchAtLoginState> => must(System.SetLaunchAtLogin(enabled)),
   /** 同步原生窗口外观 light/dark/auto */

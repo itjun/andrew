@@ -15,7 +15,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -24,10 +23,7 @@ import (
 	"andrew/internal/prochide"
 )
 
-const (
-	panelConfigPreviewTTL = 10 * time.Minute
-	panelPasswordMask     = "••••••••"
-)
+const panelPasswordMask = "••••••••"
 
 // PanelConfigOverview is the compact state object used by the Config Center
 // landing page. The existing PanelConfigStatus remains as a compatibility
@@ -49,37 +45,6 @@ type PanelConfigOverview struct {
 	LastGenerated   int64               `json:"lastGenerated"`
 	LastBackup      *PanelBackupSummary `json:"lastBackup,omitempty"`
 	Diff            PanelConfigDiff     `json:"diff"`
-}
-
-// PanelSystemEditor is a safe, user-facing description of an installed
-// editor. The frontend sends only ID back to the backend; it never supplies a
-// process path or shell command.
-type PanelSystemEditor struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Path          string `json:"path"`
-	Installed     bool   `json:"installed"`
-	SystemDefault bool   `json:"systemDefault"`
-}
-
-type systemEditorDefinition struct {
-	ID          string
-	Name        string
-	BundleIDs   []string
-	AppNames    []string
-	Executables []string
-}
-
-var systemEditorDefinitions = []systemEditorDefinition{
-	{ID: "vscode", Name: "Visual Studio Code", BundleIDs: []string{"com.microsoft.VSCode"}, AppNames: []string{"Visual Studio Code.app"}, Executables: []string{"code"}},
-	{ID: "cursor", Name: "Cursor", BundleIDs: []string{"com.todesktop.230313mzl4w4u92"}, AppNames: []string{"Cursor.app"}, Executables: []string{"cursor"}},
-	{ID: "zed", Name: "Zed", BundleIDs: []string{"dev.zed.Zed"}, AppNames: []string{"Zed.app"}, Executables: []string{"zed"}},
-	{ID: "textedit", Name: "文本编辑", BundleIDs: []string{"com.apple.TextEdit"}, AppNames: []string{"TextEdit.app"}},
-	{ID: "sublime-text", Name: "Sublime Text", BundleIDs: []string{"com.sublimetext.4"}, AppNames: []string{"Sublime Text.app"}, Executables: []string{"subl"}},
-	{ID: "coteditor", Name: "CotEditor", BundleIDs: []string{"com.coteditor.CotEditor"}, AppNames: []string{"CotEditor.app"}},
-	{ID: "bbedit", Name: "BBEdit", BundleIDs: []string{"com.barebones.bbedit"}, AppNames: []string{"BBEdit.app"}},
-	{ID: "nova", Name: "Nova", BundleIDs: []string{"com.panic.Nova"}, AppNames: []string{"Nova.app"}},
-	{ID: "textmate", Name: "TextMate", BundleIDs: []string{"com.macromates.TextMate"}, AppNames: []string{"TextMate.app"}},
 }
 
 // PanelConfigFile is a safe, UI-oriented file descriptor. Content is
@@ -157,15 +122,6 @@ type PanelStateDraft struct {
 	ExtraOptions []panelstore.SSHOption  `json:"extraOptions,omitempty"`
 }
 
-type ConnectionTestResult struct {
-	Alias      string `json:"alias"`
-	Success    bool   `json:"success"`
-	Tested     bool   `json:"tested"`
-	Message    string `json:"message,omitempty"`
-	Error      string `json:"error,omitempty"`
-	DurationMs int64  `json:"durationMs"`
-}
-
 type PanelConfigConflict struct {
 	ID       string `json:"id"`
 	Kind     string `json:"kind"`
@@ -175,27 +131,6 @@ type PanelConfigConflict struct {
 	Panel    string `json:"panel,omitempty"`
 	External string `json:"external,omitempty"`
 	Resolved bool   `json:"resolved"`
-}
-
-type PanelConfigResolution struct {
-	ID     string `json:"id"`
-	Choice string `json:"choice"` // panel, external, manual
-	Manual string `json:"manual,omitempty"`
-}
-
-type PanelConfigPreview struct {
-	PreviewID       string                 `json:"previewId"`
-	BaseRevision    uint64                 `json:"baseRevision"`
-	BaseConfigHash  string                 `json:"baseConfigHash"`
-	AffectedHosts   []string               `json:"affectedHosts,omitempty"`
-	ConnectionTests []ConnectionTestResult `json:"connectionTests,omitempty"`
-	FileDiff        []PanelConfigFileDiff  `json:"fileDiff,omitempty"`
-	HostDiff        []PanelHostDiff        `json:"hostDiff,omitempty"`
-	Conflicts       []PanelConfigConflict  `json:"conflicts,omitempty"`
-	Valid           bool                   `json:"valid"`
-	Source          string                 `json:"source"`
-	Error           string                 `json:"error,omitempty"`
-	ExpiresAt       int64                  `json:"expiresAt"`
 }
 
 type PanelBackupSummary struct {
@@ -208,21 +143,6 @@ type PanelBackupSummary struct {
 	FileCount  int    `json:"fileCount"`
 	Size       int64  `json:"size"`
 	Operation  string `json:"operation"`
-}
-
-type PanelBackup struct {
-	Summary PanelBackupSummary `json:"summary"`
-	State   PanelStateDraft    `json:"state"`
-	Files   []PanelConfigFile  `json:"files"`
-}
-
-type panelConfigPreviewRecord struct {
-	Preview       PanelConfigPreview
-	candidate     panelstore.State
-	externalState panelstore.State
-	baseState     panelstore.State
-	configFiles   []panelsync.ConfigFile
-	force         bool
 }
 
 func (s *PanelConfig) GetOverview() (PanelConfigOverview, error) {
@@ -370,24 +290,6 @@ func (s *PanelConfig) GetEditablePanelState() (PanelStateDraft, error) {
 	return a.editablePanelState(a.panelStore.Snapshot()), nil
 }
 
-// GetEditablePanelStateSensitive is intentionally separate from the normal
-// editor endpoint. The UI calls it only for an explicit, temporary reveal and
-// immediately discards the returned plaintext when the view is left.
-func (s *PanelConfig) GetEditablePanelStateSensitive() (PanelStateDraft, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return PanelStateDraft{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	state := a.panelStore.Snapshot()
-	draft := a.editablePanelState(state)
-	for i := range draft.Hosts {
-		if host, ok := hostByAlias(state.Hosts, draft.Hosts[i].Alias); ok {
-			draft.Hosts[i].Password = host.Password
-		}
-	}
-	return draft, nil
-}
-
 func (a *App) editablePanelState(state panelstore.State) PanelStateDraft {
 	draft := PanelStateDraft{
 		Hosts:        make([]PanelHostDraft, 0, len(state.Hosts)),
@@ -412,255 +314,6 @@ func maskedPassword(password string) string {
 		return ""
 	}
 	return panelPasswordMask
-}
-
-func (s *PanelConfig) PreviewPanelState(draft PanelStateDraft) (PanelConfigPreview, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return PanelConfigPreview{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	base := a.panelStore.Snapshot()
-	root, err := sshConfigPath()
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	currentFiles, err := panelsync.ReadTree(root)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	existingDiff, err := panelsync.Compare(context.Background(), root, base)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	candidate, err := stateFromPanelDraft(base, draft)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	var conflicts []PanelConfigConflict
-	if existingDiff.HasChanges() {
-		conflicts = append(conflicts, a.driftConflicts(base, currentFiles, existingDiff)...)
-	}
-	return a.createPanelPreviewLocked(base, candidate, currentFiles, "panel", false, conflicts)
-}
-
-func (s *PanelConfig) PreviewConfigDraft(draft ConfigDraft) (PanelConfigPreview, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return PanelConfigPreview{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	base := a.panelStore.Snapshot()
-	root, err := sshConfigPath()
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	currentFiles, err := panelsync.ReadTree(root)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	if len(draft.Files) == 0 {
-		draft.Files = []panelsync.ConfigFile{{Path: "config", Content: "", Mode: 0600}}
-	}
-	imported, err := importDraft(draft, base)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	candidate := base
-	if imported.Diff.Imported != nil {
-		candidate = *imported.Diff.Imported
-	}
-	conflicts := a.publicConfigConflicts(imported.Diff.Conflicts, base, candidate, draft.Files)
-	return a.createPanelPreviewLocked(base, candidate, currentFiles, "config", true, conflicts)
-}
-
-func (a *App) createPanelPreviewLocked(base, candidate panelstore.State, currentFiles []panelsync.ConfigFile, source string, force bool, conflicts []PanelConfigConflict) (PanelConfigPreview, error) {
-	if a.panelPreviews == nil {
-		a.panelPreviews = make(map[string]panelConfigPreviewRecord)
-	}
-	gen, err := panelsync.Generate(candidate)
-	if err != nil {
-		return PanelConfigPreview{}, err
-	}
-	if err := validateGeneratedConfig(candidate, gen); err != nil {
-		return PanelConfigPreview{}, err
-	}
-	aliases := changedConnectionAliases(base.Hosts, candidate.Hosts)
-	tests := make([]ConnectionTestResult, 0, len(aliases))
-	validTests := true
-	for _, alias := range aliases {
-		host, ok := hostByAlias(candidate.Hosts, alias)
-		if !ok {
-			continue
-		}
-		started := time.Now()
-		message, testErr := a.testPanelHost(host)
-		result := ConnectionTestResult{Alias: alias, Tested: true, Success: testErr == nil, DurationMs: time.Since(started).Milliseconds()}
-		if testErr != nil {
-			result.Error = testErr.Error()
-			validTests = false
-		} else {
-			result.Message = message
-		}
-		tests = append(tests, result)
-	}
-	if len(conflicts) > 0 {
-		validTests = false
-	}
-	preview := PanelConfigPreview{
-		PreviewID:       uuid.NewString(),
-		BaseRevision:    base.Revision,
-		BaseConfigHash:  configFilesHash(currentFiles),
-		AffectedHosts:   append([]string(nil), aliases...),
-		ConnectionTests: tests,
-		FileDiff:        a.makeFileDiff(base, currentFiles, gen),
-		HostDiff:        makeHostDiff(base.Hosts, candidate.Hosts),
-		Conflicts:       conflicts,
-		Valid:           validTests,
-		Source:          source,
-		ExpiresAt:       time.Now().Add(panelConfigPreviewTTL).Unix(),
-	}
-	for _, test := range tests {
-		if !test.Success {
-			preview.Error = "至少一台受影响主机连接测试失败，整批提交已阻止"
-			break
-		}
-	}
-	if len(conflicts) > 0 && preview.Error == "" {
-		preview.Error = "存在未解决的配置冲突"
-	}
-	a.panelPreviews[preview.PreviewID] = panelConfigPreviewRecord{
-		Preview: preview, candidate: candidate, externalState: candidate, baseState: base,
-		configFiles: append([]panelsync.ConfigFile(nil), currentFiles...), force: force,
-	}
-	return preview, nil
-}
-
-func (s *PanelConfig) CommitPanelPreview(previewID string) (panelsync.WriteResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.WriteResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	record, ok := a.panelPreviews[previewID]
-	if !ok || time.Now().Unix() > record.Preview.ExpiresAt {
-		delete(a.panelPreviews, previewID)
-		return panelsync.WriteResult{}, fmt.Errorf("配置预览已过期，请重新预览")
-	}
-	if !record.Preview.Valid || len(record.Preview.Conflicts) > 0 {
-		return panelsync.WriteResult{}, fmt.Errorf("配置预览未通过校验，不能提交: %s", record.Preview.Error)
-	}
-	current := a.panelStore.Snapshot()
-	if current.Revision != record.Preview.BaseRevision {
-		return panelsync.WriteResult{}, fmt.Errorf("Panel JSON 已被其他操作修改，请刷新后重新预览")
-	}
-	root, err := sshConfigPath()
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	currentFiles, err := panelsync.ReadTree(root)
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	if configFilesHash(currentFiles) != record.Preview.BaseConfigHash {
-		return panelsync.WriteResult{}, fmt.Errorf("SSH 配置在预览后发生外部修改，请重新导入或预览")
-	}
-	if err := a.backupPanelStateLocked(); err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	next := record.candidate
-	next.ConfigStale = true
-	next.LastError = ""
-	if err := a.panelStore.Replace(next); err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	if err := a.syncLegacyGroupsFromPanel(a.panelStore.Snapshot()); err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	result, err := a.generatePanelConfigLocked(record.Preview.AffectedHosts, record.force)
-	delete(a.panelPreviews, previewID)
-	if err != nil {
-		return result, err
-	}
-	return result, nil
-}
-
-func (s *PanelConfig) ResolveConfigConflicts(previewID string, resolutions []PanelConfigResolution) (PanelConfigPreview, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return PanelConfigPreview{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	record, ok := a.panelPreviews[previewID]
-	if !ok || time.Now().Unix() > record.Preview.ExpiresAt {
-		return PanelConfigPreview{}, fmt.Errorf("配置预览已过期，请重新预览")
-	}
-	byID := make(map[string]PanelConfigResolution, len(resolutions))
-	for _, resolution := range resolutions {
-		byID[resolution.ID] = resolution
-	}
-	for _, conflict := range record.Preview.Conflicts {
-		if _, ok := byID[conflict.ID]; !ok {
-			return PanelConfigPreview{}, fmt.Errorf("冲突 %s 尚未选择处理方式", conflict.ID)
-		}
-	}
-	next := record.candidate
-	files := make([]panelsync.ConfigFile, 0, len(record.candidate.ConfigLayout.Files))
-	for _, file := range record.candidate.ConfigLayout.Files {
-		files = append(files, panelsync.ConfigFile{Path: file.Path, Content: file.Content, Mode: file.Mode, SHA256: file.SHA256})
-	}
-	for _, conflict := range record.Preview.Conflicts {
-		resolution, ok := byID[conflict.ID]
-		if !ok {
-			continue
-		}
-		choice := strings.ToLower(strings.TrimSpace(resolution.Choice))
-		switch choice {
-		case "panel":
-			if conflict.Alias != "" {
-				if host, found := hostByAlias(record.baseState.Hosts, conflict.Alias); found {
-					next.Hosts = replacePanelHost(next.Hosts, host)
-				}
-			} else if conflict.File != "" {
-				if file, found := panelFile(record.baseState.ConfigLayout.Files, conflict.File); found {
-					files = replaceConfigFile(files, panelsync.ConfigFile{Path: file.Path, Content: file.Content, Mode: file.Mode, SHA256: panelstore.SHA256([]byte(file.Content))})
-				}
-			}
-		case "external":
-			// The candidate already represents the external side.
-		case "manual":
-			if conflict.File == "" || strings.TrimSpace(resolution.Manual) == "" {
-				return PanelConfigPreview{}, fmt.Errorf("冲突 %s 的手工内容不能为空", conflict.ID)
-			}
-			files = replaceConfigFile(files, panelsync.ConfigFile{Path: conflict.File, Content: resolution.Manual, Mode: 0600, SHA256: panelstore.SHA256([]byte(resolution.Manual))})
-		default:
-			return PanelConfigPreview{}, fmt.Errorf("冲突 %s 的处理方式无效: %s", conflict.ID, resolution.Choice)
-		}
-	}
-	// A resolved file choice must be reflected in the candidate's raw layout;
-	// otherwise the generator would immediately restore the old layout.
-	next.ConfigLayout.Files = make([]panelstore.ConfigFile, 0, len(files))
-	for _, file := range files {
-		next.ConfigLayout.Files = append(next.ConfigLayout.Files, panelstore.ConfigFile{Path: file.Path, Content: file.Content, Mode: file.Mode, SHA256: file.SHA256})
-	}
-	next.ConfigStale = true
-	next.LastError = ""
-	delete(a.panelPreviews, previewID)
-	return a.createPanelPreviewLocked(record.baseState, next, record.configFiles, "resolved", true, nil)
-}
-
-func (s *PanelConfig) ListPanelBackups() ([]PanelBackupSummary, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return nil, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	return a.listPanelBackupsLocked()
 }
 
 func (a *App) listPanelBackupsLocked() ([]PanelBackupSummary, error) {
@@ -702,191 +355,8 @@ func (a *App) listPanelBackupsLocked() ([]PanelBackupSummary, error) {
 	return result, nil
 }
 
-func (s *PanelConfig) GetPanelBackup(id string) (PanelBackup, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return PanelBackup{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	path, err := a.panelBackupPath(id)
-	if err != nil {
-		return PanelBackup{}, err
-	}
-	state, err := panelstore.LoadStateFile(filepath.Join(path, "panel.json"))
-	if err != nil {
-		return PanelBackup{}, fmt.Errorf("读取备份 JSON 失败: %w", err)
-	}
-	manifest, files, err := readBackupManifest(path)
-	if err != nil {
-		return PanelBackup{}, err
-	}
-	return PanelBackup{
-		Summary: PanelBackupSummary{ID: filepath.Base(path), Path: path, CreatedAt: manifest.CreatedAt, Revision: state.Revision, HostCount: len(state.Hosts), GroupCount: len(state.Groups), FileCount: len(files), Size: directorySize(path), Operation: "automatic"},
-		State:   a.editablePanelState(state), Files: a.panelBackupFiles(path, files),
-	}, nil
-}
-
-func (s *PanelConfig) RestorePanelBackup(id string) (panelsync.WriteResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.WriteResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	path, err := a.panelBackupPath(id)
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	backupState, files, err := loadBackupStateAndFiles(path)
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	root, err := sshConfigPath()
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	currentFiles, err := panelsync.ReadTree(root)
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	generation := panelsync.GenerationResult{Files: files, GeneratedAt: time.Now().Unix()}
-	backupPaths := make(map[string]bool, len(files))
-	for _, file := range files {
-		backupPaths[file.Path] = true
-	}
-	for _, file := range currentFiles {
-		if !backupPaths[file.Path] {
-			generation.RemovedFiles = append(generation.RemovedFiles, file.Path)
-		}
-	}
-	if err := validateGeneratedConfig(backupState, generation); err != nil {
-		return panelsync.WriteResult{}, fmt.Errorf("备份 SSH 配置校验失败: %w", err)
-	}
-	backupRoot := filepath.Join(filepath.Dir(a.panelStore.Path()), "backups")
-	result, err := panelsync.Write(root, backupRoot, a.panelStore.Snapshot(), generation)
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	backupState.ConfigStale = false
-	backupState.LastError = ""
-	if err := a.panelStore.Replace(backupState); err != nil {
-		_ = a.markPanelConfigStale(err)
-		return result, fmt.Errorf("恢复 Panel JSON 失败，SSH 配置已写入并标记为过期: %w", err)
-	}
-	if err := a.syncLegacyGroupsFromPanel(a.panelStore.Snapshot()); err != nil {
-		return result, err
-	}
-	_ = panelsync.PruneBackups(backupRoot, 50)
-	return result, nil
-}
-
-func (s *PanelConfig) OpenPanelPath(path string) error {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return fmt.Errorf("Panel 主机存储未初始化")
-	}
-	allowed, err := a.controlledPanelPath(path)
-	if err != nil {
-		return err
-	}
-	return openPanelPath(allowed, false)
-}
-
-// ListSystemEditors returns the installed applications that Panel can safely
-// launch for a controlled config path. Discovery is performed on every call
-// so an editor installed or removed while Panel is running is reflected in
-// the picker immediately.
-func (s *PanelConfig) ListSystemEditors() ([]PanelSystemEditor, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return nil, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	return discoverSystemEditors(), nil
-}
-
-// OpenPanelPathWithEditor opens a controlled Panel file in an editor selected
-// from ListSystemEditors. The editor ID is resolved again on the backend so a
-// caller cannot turn this into an arbitrary command or path launcher.
-func (s *PanelConfig) OpenPanelPathWithEditor(path, editorID string) error {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return fmt.Errorf("Panel 主机存储未初始化")
-	}
-	allowed, err := a.controlledPanelPath(path)
-	if err != nil {
-		return err
-	}
-	if editorID == "" || editorID == "system-default" {
-		return openPanelPath(allowed, false)
-	}
-	editor, ok := findSystemEditor(editorID)
-	if !ok {
-		return fmt.Errorf("系统编辑器不可用或已被卸载: %s", editorID)
-	}
-	return openPanelPathWithEditor(allowed, editor)
-}
-
-func (s *PanelConfig) RevealPanelPath(path string) error {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return fmt.Errorf("Panel 主机存储未初始化")
-	}
-	allowed, err := a.controlledPanelPath(path)
-	if err != nil {
-		return err
-	}
-	return openPanelPath(allowed, true)
-}
-
-func (a *App) panelBackupPath(id string) (string, error) {
-	if !safeBackupID(id) {
-		return "", fmt.Errorf("备份 ID 无效")
-	}
-	root := filepath.Join(filepath.Dir(a.panelStore.Path()), "backups")
-	path := filepath.Join(root, id)
-	resolved, err := filepath.Abs(path)
-	if err != nil {
-		return "", err
-	}
-	base, err := filepath.Abs(root)
-	if err != nil {
-		return "", err
-	}
-	if !strings.HasPrefix(resolved, base+string(filepath.Separator)) {
-		return "", fmt.Errorf("备份路径越界")
-	}
-	if linkInfo, err := os.Lstat(resolved); err != nil || linkInfo.Mode()&os.ModeSymlink != 0 || !linkInfo.IsDir() {
-		return "", fmt.Errorf("备份不存在: %s", id)
-	}
-	return resolved, nil
-}
-
 func safeBackupID(id string) bool {
 	return id != "" && id != "." && id != ".." && filepath.Base(id) == id && !strings.ContainsAny(id, `/\\`) && !strings.ContainsAny(id, "\r\n")
-}
-
-func loadBackupStateAndFiles(path string) (panelstore.State, []panelsync.ConfigFile, error) {
-	state, err := panelstore.LoadStateFile(filepath.Join(path, "panel.json"))
-	if err != nil {
-		return panelstore.State{}, nil, fmt.Errorf("读取备份 JSON 失败: %w", err)
-	}
-	_, files, err := readBackupManifest(path)
-	if err != nil {
-		return panelstore.State{}, nil, err
-	}
-	for i := range files {
-		if !safeConfigRelative(files[i].Path) {
-			return panelstore.State{}, nil, fmt.Errorf("备份配置路径越界: %s", files[i].Path)
-		}
-		content, err := os.ReadFile(filepath.Join(path, "config", filepath.FromSlash(files[i].Path)))
-		if err != nil {
-			return panelstore.State{}, nil, fmt.Errorf("读取备份配置失败: %s: %w", files[i].Path, err)
-		}
-		files[i].Content = string(content)
-		files[i].SHA256 = panelstore.SHA256(content)
-	}
-	return state, files, nil
 }
 
 func readBackupManifest(path string) (struct {
@@ -907,18 +377,6 @@ func readBackupManifest(path string) (struct {
 		return manifest, nil, fmt.Errorf("解析备份清单失败: %w", err)
 	}
 	return manifest, manifest.Files, nil
-}
-
-func (a *App) panelBackupFiles(path string, files []panelsync.ConfigFile) []PanelConfigFile {
-	out := make([]PanelConfigFile, 0, len(files))
-	for _, file := range files {
-		content, err := os.ReadFile(filepath.Join(path, "config", filepath.FromSlash(file.Path)))
-		if err != nil {
-			continue
-		}
-		out = append(out, PanelConfigFile{Path: file.Path, DisplayPath: file.Path, AbsolutePath: filepath.Join(path, "config", filepath.FromSlash(file.Path)), Mode: file.Mode, Size: int64(len(content)), SHA256: panelstore.SHA256(content), Content: string(content), Source: "备份", Generated: true})
-	}
-	return out
 }
 
 func (a *App) controlledPanelPath(input string) (string, error) {
@@ -976,73 +434,6 @@ func (a *App) controlledPanelPath(input string) (string, error) {
 	return clean, nil
 }
 
-func discoverSystemEditors() []PanelSystemEditor {
-	editors := []PanelSystemEditor{{
-		ID:            "system-default",
-		Name:          "系统默认编辑器",
-		Path:          "由系统默认应用打开",
-		Installed:     true,
-		SystemDefault: true,
-	}}
-	for _, definition := range systemEditorDefinitions {
-		path := resolveSystemEditorPath(definition)
-		if path == "" {
-			continue
-		}
-		editors = append(editors, PanelSystemEditor{ID: definition.ID, Name: definition.Name, Path: path, Installed: true})
-	}
-	return editors
-}
-
-func findSystemEditor(id string) (PanelSystemEditor, bool) {
-	for _, editor := range discoverSystemEditors() {
-		if editor.ID == id && !editor.SystemDefault {
-			return editor, true
-		}
-	}
-	return PanelSystemEditor{}, false
-}
-
-func resolveSystemEditorPath(definition systemEditorDefinition) string {
-	switch runtime.GOOS {
-	case "darwin":
-		home, _ := os.UserHomeDir()
-		roots := []string{"/Applications", filepath.Join(home, "Applications"), "/System/Applications"}
-		for _, root := range roots {
-			for _, appName := range definition.AppNames {
-				candidate := filepath.Join(root, appName)
-				if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-					return candidate
-				}
-			}
-		}
-		if _, err := exec.LookPath("mdfind"); err == nil {
-			for _, bundleID := range definition.BundleIDs {
-				query := fmt.Sprintf("kMDItemCFBundleIdentifier == '%s'", bundleID)
-				output, err := exec.Command("mdfind", query).Output()
-				if err != nil {
-					continue
-				}
-				for _, candidate := range strings.Split(string(output), "\n") {
-					candidate = strings.TrimSpace(candidate)
-					if strings.HasSuffix(candidate, ".app") {
-						if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-							return candidate
-						}
-					}
-				}
-			}
-		}
-	case "windows", "linux":
-		for _, executable := range definition.Executables {
-			if path, err := exec.LookPath(executable); err == nil {
-				return path
-			}
-		}
-	}
-	return ""
-}
-
 func openPanelPath(path string, reveal bool) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -1067,19 +458,6 @@ func openPanelPath(path string, reveal bool) error {
 	prochide.Hide(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("打开配置路径失败: %w", err)
-	}
-	return nil
-}
-
-func openPanelPathWithEditor(path string, editor PanelSystemEditor) error {
-	var cmd *exec.Cmd
-	if runtime.GOOS == "darwin" {
-		cmd = exec.Command("open", "-a", editor.Path, path)
-	} else {
-		cmd = exec.Command(editor.Path, path)
-	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("使用 %s 打开配置失败: %w", editor.Name, err)
 	}
 	return nil
 }
@@ -1164,16 +542,6 @@ func hostByAlias(hosts []panelstore.PanelHost, alias string) (panelstore.PanelHo
 	return panelstore.PanelHost{}, false
 }
 
-func replacePanelHost(hosts []panelstore.PanelHost, replacement panelstore.PanelHost) []panelstore.PanelHost {
-	for i := range hosts {
-		if hosts[i].Alias == replacement.Alias {
-			hosts[i] = replacement
-			return hosts
-		}
-	}
-	return append(hosts, replacement)
-}
-
 func panelFile(files []panelstore.ConfigFile, path string) (panelstore.ConfigFile, bool) {
 	for _, file := range files {
 		if file.Path == path {
@@ -1181,16 +549,6 @@ func panelFile(files []panelstore.ConfigFile, path string) (panelstore.ConfigFil
 		}
 	}
 	return panelstore.ConfigFile{}, false
-}
-
-func replaceConfigFile(files []panelsync.ConfigFile, replacement panelsync.ConfigFile) []panelsync.ConfigFile {
-	for i := range files {
-		if files[i].Path == replacement.Path {
-			files[i] = replacement
-			return files
-		}
-	}
-	return append(files, replacement)
 }
 
 func (a *App) makePanelConfigDiff(state panelstore.State, current []panelsync.ConfigFile, diff panelsync.ConfigDiff, generated *panelsync.GenerationResult) PanelConfigDiff {
@@ -1390,22 +748,6 @@ func (a *App) publicConfigConflicts(conflicts []string, panel, external panelsto
 		result = append(result, conflict)
 	}
 	return result
-}
-
-func (a *App) driftConflicts(panel panelstore.State, current []panelsync.ConfigFile, diff panelsync.ConfigDiff) []PanelConfigConflict {
-	conflicts := a.publicConfigConflicts(diff.Conflicts, panel, panel, current)
-	for _, path := range diff.ChangedFiles {
-		conflicts = append(conflicts, PanelConfigConflict{ID: uuid.NewString(), Kind: "external-drift", File: path, Summary: fmt.Sprintf("文件 %s 在草稿期间被外部修改", path)})
-	}
-	return conflicts
-}
-
-func filesToPanelFiles(files []panelstore.ConfigFile) []panelsync.ConfigFile {
-	out := make([]panelsync.ConfigFile, 0, len(files))
-	for _, file := range files {
-		out = append(out, panelsync.ConfigFile{Path: file.Path, Content: file.Content, Mode: file.Mode, SHA256: file.SHA256})
-	}
-	return out
 }
 
 func hostForAlias(hosts []panelstore.PanelHost, alias string) panelstore.PanelHost {

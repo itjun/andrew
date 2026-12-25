@@ -23,14 +23,6 @@ export function GetHostCardSnapshot(host: string, isDetailsIncluded: boolean): $
 }
 
 /**
- * ListGroupOverview 采集所有分组的所有主机概览（较慢，慎用）
- * 并发上限 5；单台失败不拖垮其它主机
- */
-export function ListGroupOverview(): $CancellablePromise<$models.GroupOverview[] | null> {
-    return $Call.ByID(2526353723);
-}
-
-/**
  * ListOneGroupOverview 只采集指定分组子树内全部主机
  */
 export function ListOneGroupOverview(groupID: string): $CancellablePromise<$models.GroupOverview> {

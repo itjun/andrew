@@ -535,31 +535,6 @@ export interface RuntimeCounts {
 }
 
 /**
- * RuntimeInfo 常用运行环境的识别结果（未安装时 Version/Path 为空）
- */
-export interface RuntimeInfo {
-    /**
-     * java / go / python / node / bun
-     */
-    "name": string;
-
-    /**
-     * 提取的版本号，如 17.0.2
-     */
-    "version": string;
-
-    /**
-     * 可执行文件绝对路径
-     */
-    "path": string;
-
-    /**
-     * 版本命令原始输出首行（悬浮查看）
-     */
-    "detail": string;
-}
-
-/**
  * RuntimeProc 运行时进程（java/go/node/bun/python）的列表信息（进程页各运行时视图主列表）
  */
 export interface RuntimeProc {

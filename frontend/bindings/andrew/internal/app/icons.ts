@@ -22,22 +22,8 @@ export function ListHostIcons(): $CancellablePromise<$models.HostIcon[] | null> 
 }
 
 /**
- * RefreshAllHostIcons 强制重新探测全部主机并更新记录
- */
-export function RefreshAllHostIcons(): $CancellablePromise<$models.HostIcon[] | null> {
-    return $Call.ByID(201697400);
-}
-
-/**
  * RefreshHostIcon 远程探测一台主机的发行版并落盘（强制更新）
  */
 export function RefreshHostIcon(host: string): $CancellablePromise<$models.HostIcon> {
     return $Call.ByID(3703446406, host);
-}
-
-/**
- * RefreshMissingHostIcons 只探测还没有图标记录的主机，已有记录直接返回
- */
-export function RefreshMissingHostIcons(): $CancellablePromise<$models.HostIcon[] | null> {
-    return $Call.ByID(3790656421);
 }

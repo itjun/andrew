@@ -13,9 +13,6 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as agentcli$0 from "../agentcli/models.js";
-// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-// @ts-ignore: Unused imports
-import * as agentinstall$0 from "../agentinstall/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -51,27 +48,6 @@ export function AgentBatchUninstall(hosts: string[] | null, keepData: boolean): 
 }
 
 /**
- * AgentCurrent 最新采样 + 静态信息（概览页轮询；比 /collect 零命令更快）
- */
-export function AgentCurrent(host: string): $CancellablePromise<agentcli$0.CurrentResponse> {
-    return $Call.ByID(1464255061, host);
-}
-
-/**
- * AgentEmbedded 面板是否已内置该架构的 agent 二进制
- */
-export function AgentEmbedded(arch: string): $CancellablePromise<boolean> {
-    return $Call.ByID(2415308826, arch);
-}
-
-/**
- * AgentEvents agent 事件列表（默认最近 24h）
- */
-export function AgentEvents(host: string): $CancellablePromise<agentcli$0.AgentEvent[] | null> {
-    return $Call.ByID(3709829969, host);
-}
-
-/**
  * AgentGetWatch 拉取 watch.yml
  */
 export function AgentGetWatch(host: string): $CancellablePromise<agentcli$0.WatchYAML> {
@@ -79,24 +55,10 @@ export function AgentGetWatch(host: string): $CancellablePromise<agentcli$0.Watc
 }
 
 /**
- * AgentHealth agent 健康/自身资源（含版本、RSS、丢弃计数）
- */
-export function AgentHealth(host: string): $CancellablePromise<agentcli$0.Health> {
-    return $Call.ByID(2527239798, host);
-}
-
-/**
  * AgentLatestVersion 面板内置的 agent 版本（前端比对显示「可更新」）
  */
 export function AgentLatestVersion(): $CancellablePromise<string> {
     return $Call.ByID(354751541);
-}
-
-/**
- * AgentProbeInfo 探测目标主机（架构/systemd/安装状态）
- */
-export function AgentProbeInfo(host: string): $CancellablePromise<agentinstall$0.ProbeInfo> {
-    return $Call.ByID(2066599234, host);
 }
 
 /**
@@ -118,13 +80,6 @@ export function AgentRange(host: string, $from: number, to: number, src: string)
  */
 export function AgentStatus(host: string, force: boolean): $CancellablePromise<agentcli$0.Status> {
     return $Call.ByID(3074430098, host, force);
-}
-
-/**
- * AgentSummary 最近 1h/6h/24h/7d 摘要
- */
-export function AgentSummary(host: string): $CancellablePromise<agentcli$0.SummaryRange[] | null> {
-    return $Call.ByID(2311696776, host);
 }
 
 /**
@@ -161,14 +116,6 @@ export function AgentWatchStatus(host: string): $CancellablePromise<agentcli$0.W
  */
 export function CheckAgent(host: string): $CancellablePromise<agentcli$0.CheckReport> {
     return $Call.ByID(875089478, host);
-}
-
-/**
- * InstallAgent 安装或更新单台（幂等）：探测 → 上传校验 → 原子替换 → systemd 启动
- * → 隧道健康检查（版本比对）→ 失败自动回滚旧版。
- */
-export function InstallAgent(host: string): $CancellablePromise<void> {
-    return $Call.ByID(170780359, host);
 }
 
 /**

@@ -30,54 +30,6 @@ type PanelConfigStatus struct {
 	Diff          panelsync.ConfigDiff `json:"diff"`
 }
 
-// ConfigDraft is used by the existing text editor. The editor submits the
-// complete config tree, which is parsed into Panel JSON and then regenerated;
-// it never becomes a second runtime source of truth.
-type ConfigDraft struct {
-	Files []panelsync.ConfigFile `json:"files"`
-}
-
-func (s *PanelConfig) GetPanelState() (panelstore.State, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelstore.State{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	return a.panelStore.Snapshot(), nil
-}
-
-func (s *PanelConfig) GetConfigFiles() ([]panelsync.ConfigFile, error) {
-	path, err := sshConfigPath()
-	if err != nil {
-		return nil, err
-	}
-	return panelsync.ReadTree(path)
-}
-
-func (s *PanelConfig) GetConfigText() (string, error) {
-	path, err := sshConfigPath()
-	if err != nil {
-		return "", err
-	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("读取 SSH 配置失败: %w", err)
-	}
-	return string(b), nil
-}
-
-func (s *PanelConfig) CompareConfig() (panelsync.ConfigDiff, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.ConfigDiff{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	return a.comparePanelConfigLocked()
-}
-
 func (s *PanelConfig) GetStatus() (PanelConfigStatus, error) {
 	a := (*App)(s)
 	if a == nil || a.panelStore == nil {
@@ -103,130 +55,6 @@ func (s *PanelConfig) GetStatus() (PanelConfigStatus, error) {
 		NeedsReview:   len(diff.Conflicts) > 0,
 		Diff:          diff,
 	}, nil
-}
-
-// ImportConfig imports non-conflicting external edits into Panel JSON. It
-// does not immediately rewrite the config: the next Panel save/generation is
-// the point at which the JSON model becomes the generated artifact again.
-func (s *PanelConfig) ImportConfig() (panelsync.ImportResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.ImportResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	return a.importPanelConfigLocked()
-}
-
-// ConfirmConfigImport explicitly accepts an ambiguous external config diff.
-// The accepted tree becomes the new JSON snapshot, but remains config-stale
-// until the normal generation path re-tests every host and runs ssh -G.
-func (s *PanelConfig) ConfirmConfigImport() (panelsync.ImportResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.ImportResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	path, err := sshConfigPath()
-	if err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	result, err := panelsync.Import(context.Background(), path, a.panelStore.Snapshot())
-	if err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	if !result.NeedsReview {
-		return a.importPanelConfigLocked()
-	}
-	if result.Diff.Imported == nil {
-		return result, fmt.Errorf("配置差异没有可导入的 Panel 模型")
-	}
-	if err := a.backupPanelStateLocked(); err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	next := *result.Diff.Imported
-	next.ConfigStale = true
-	next.LastError = "外部 SSH 配置已确认导入，请重新生成配置"
-	if err := a.panelStore.Replace(next); err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	if err := a.syncLegacyGroupsFromPanel(next); err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	result.State = next
-	result.NeedsReview = false
-	return result, nil
-}
-
-// SaveState replaces the JSON draft and runs the same validation, connectivity
-// and ssh -G checks as a normal generation. A failed generation leaves the
-// JSON saved and marks it config-stale for a later retry.
-func (s *PanelConfig) SaveState(state panelstore.State) error {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	if err := a.backupPanelStateLocked(); err != nil {
-		return err
-	}
-	state.ConfigStale = true
-	state.LastError = ""
-	if err := a.panelStore.Replace(state); err != nil {
-		return err
-	}
-	_, err := a.generatePanelConfigLocked(nil, false)
-	return err
-}
-
-func (s *PanelConfig) GenerateConfig() (panelsync.WriteResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.WriteResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	return a.generatePanelConfigLocked(nil, false)
-}
-
-// SaveConfigDraft parses a complete editor draft into JSON, then force-generates
-// the formal config from that JSON. This is the only supported "save" path for
-// text editing, so a manual config edit cannot create a second live model.
-func (s *PanelConfig) SaveConfigDraft(draft ConfigDraft) (panelsync.WriteResult, error) {
-	a := (*App)(s)
-	if a == nil || a.panelStore == nil {
-		return panelsync.WriteResult{}, fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	if err := a.backupPanelStateLocked(); err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	imported, err := importDraft(draft, a.panelStore.Snapshot())
-	if err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	if imported.NeedsReview {
-		return panelsync.WriteResult{}, fmt.Errorf("配置草稿存在冲突，需要先处理: %s", strings.Join(imported.Diff.Conflicts, "; "))
-	}
-	imported.State.ConfigStale = true
-	imported.State.LastError = ""
-	if err := a.panelStore.Replace(imported.State); err != nil {
-		return panelsync.WriteResult{}, err
-	}
-	return a.generatePanelConfigLocked(nil, true)
-}
-
-// TestHost is the explicit connectivity gate for the JSON editor. It tests
-// the JSON fields directly and does not read OpenSSH config.
-func (s *PanelConfig) TestHost(host panelstore.PanelHost) (string, error) {
-	a := (*App)(s)
-	if a == nil {
-		return "", fmt.Errorf("应用未初始化")
-	}
-	return a.testPanelHost(host)
 }
 
 func (a *App) comparePanelConfigLocked() (panelsync.ConfigDiff, error) {
@@ -377,18 +205,6 @@ func (a *App) invalidateChangedPanelConnections(before, after panelstore.State) 
 			a.agentPool.InvalidateStatus(alias)
 		}
 	}
-}
-
-func (a *App) updatePanelState(mutate func(*panelstore.State) error) error {
-	if a == nil || a.panelStore == nil {
-		return fmt.Errorf("Panel 主机存储未初始化")
-	}
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
-	if err := a.backupPanelStateLocked(); err != nil {
-		return err
-	}
-	return a.panelStore.Update(mutate)
 }
 
 // generatePanelConfigLocked is the commit adapter shared by UI edits and
@@ -580,28 +396,6 @@ func writeValidationFile(root, relative, content string) error {
 		return err
 	}
 	return os.WriteFile(clean, []byte(content), 0600)
-}
-
-func importDraft(draft ConfigDraft, previous panelstore.State) (panelsync.ImportResult, error) {
-	tempRoot, err := os.MkdirTemp("", "1pannel-config-draft-")
-	if err != nil {
-		return panelsync.ImportResult{}, err
-	}
-	defer os.RemoveAll(tempRoot)
-	if len(draft.Files) == 0 {
-		draft.Files = []panelsync.ConfigFile{{Path: "config", Content: ""}}
-	}
-	for _, file := range draft.Files {
-		content := file.Content
-		if file.Path == "config" {
-			include := filepath.ToSlash(filepath.Join(tempRoot, "config.d", "*"))
-			content = strings.ReplaceAll(content, "Include ~/.ssh/config.d/*", "Include "+include)
-		}
-		if err := writeValidationFile(tempRoot, file.Path, content); err != nil {
-			return panelsync.ImportResult{}, err
-		}
-	}
-	return panelsync.Import(context.Background(), filepath.Join(tempRoot, "config"), previous)
 }
 
 func sshConfigPath() (string, error) {

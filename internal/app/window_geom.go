@@ -41,18 +41,6 @@ func windowGeomPath() string {
 	return filepath.Join(dir, appdata.DirName, "window.json")
 }
 
-func loadWindowGeom() (int, int, bool) {
-	b, ok := loadMainWindowBounds()
-	if !ok {
-		return 0, 0, false
-	}
-	return b.Width, b.Height, true
-}
-
-func saveWindowGeom(w, h int) {
-	saveMainWindowBounds(windowBounds{Width: w, Height: h})
-}
-
 func loadMainWindowBounds() (windowBounds, bool) {
 	windowGeomMu.Lock()
 	defer windowGeomMu.Unlock()

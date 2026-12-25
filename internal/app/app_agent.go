@@ -18,90 +18,39 @@ import (
 // Agent agent 状态与历史数据服务（数据全部来自目标主机上的 spanel-agent）
 type Agent App
 
+func agentPoolGet[T any](s *Agent, host, path string, heavy ...bool) (T, error) {
+	var zero T
+	cli, err := s.agentPool.Get(host)
+	if err != nil {
+		return zero, err
+	}
+	var out T
+	err = cli.GetJSON(context.Background(), path, &out, heavy...)
+	return out, err
+}
+
 // AgentStatus 探测主机 agent 状态（30s 缓存；force 跳过缓存）
 func (s *Agent) AgentStatus(host string, force bool) (agentcli.Status, error) {
 	return s.agentPool.Status(host, force), nil
 }
 
-// AgentHealth agent 健康/自身资源（含版本、RSS、丢弃计数）
-func (s *Agent) AgentHealth(host string) (agentcli.Health, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return agentcli.Health{}, err
-	}
-	var h agentcli.Health
-	err = cli.GetJSON(context.Background(), "/health", &h)
-	return h, err
-}
-
-// AgentCurrent 最新采样 + 静态信息（概览页轮询；比 /collect 零命令更快）
-func (s *Agent) AgentCurrent(host string) (agentcli.CurrentResponse, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return agentcli.CurrentResponse{}, err
-	}
-	var r agentcli.CurrentResponse
-	err = cli.GetJSON(context.Background(), "/metrics/current", &r)
-	return r, err
-}
-
 // AgentRange 历史时间序列（from/to 为 Unix 秒；src: auto/raw/agg）
 func (s *Agent) AgentRange(host string, from, to int64, src string) (agentcli.RangeResponse, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return agentcli.RangeResponse{}, err
-	}
 	if src == "" {
 		src = "auto"
 	}
-	var r agentcli.RangeResponse
 	q := url.Values{"from": {strconv.FormatInt(from, 10)}, "to": {strconv.FormatInt(to, 10)}, "src": {src}}
-	err = cli.GetJSON(context.Background(), "/metrics/range?"+q.Encode(), &r)
-	return r, err
-}
-
-// AgentSummary 最近 1h/6h/24h/7d 摘要
-func (s *Agent) AgentSummary(host string) ([]agentcli.SummaryRange, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return nil, err
-	}
-	var r []agentcli.SummaryRange
-	err = cli.GetJSON(context.Background(), "/metrics/summary", &r)
-	return r, err
-}
-
-// AgentEvents agent 事件列表（默认最近 24h）
-func (s *Agent) AgentEvents(host string) ([]agentcli.AgentEvent, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return nil, err
-	}
-	var r []agentcli.AgentEvent
-	err = cli.GetJSON(context.Background(), "/events", &r)
-	return r, err
+	return agentPoolGet[agentcli.RangeResponse](s, host, "/metrics/range?"+q.Encode())
 }
 
 // AgentWatchStatus 分层探活卡片
 func (s *Agent) AgentWatchStatus(host string) ([]agentcli.WatchStatus, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return nil, err
-	}
-	var r []agentcli.WatchStatus
-	err = cli.GetJSON(context.Background(), "/watch/status", &r, true)
-	return r, err
+	return agentPoolGet[[]agentcli.WatchStatus](s, host, "/watch/status", true)
 }
 
 // AgentWatchInstances Java 应用实例表
 func (s *Agent) AgentWatchInstances(host string) ([]agentcli.JavaAppInstance, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return nil, err
-	}
-	var r []agentcli.JavaAppInstance
-	err = cli.GetJSON(context.Background(), "/watch/instances", &r, true)
-	return r, err
+	return agentPoolGet[[]agentcli.JavaAppInstance](s, host, "/watch/instances", true)
 }
 
 // AgentAppShutdown 下线单个 Java 实例（SIGTERM → 轮询 → SIGKILL → screen quit）
@@ -117,25 +66,15 @@ func (s *Agent) AgentAppShutdown(host string, req agentcli.AppShutdownReq) (agen
 
 // AgentWatchRange JAR 采样序列
 func (s *Agent) AgentWatchRange(host, service string, from, to int64) (agentcli.WatchRangeResponse, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return agentcli.WatchRangeResponse{}, err
-	}
 	q := url.Values{"from": {strconv.FormatInt(from, 10)}, "to": {strconv.FormatInt(to, 10)}}
 	if service != "" {
 		q.Set("service", service)
 	}
-	var r agentcli.WatchRangeResponse
-	err = cli.GetJSON(context.Background(), "/watch/range?"+q.Encode(), &r, true)
-	return r, err
+	return agentPoolGet[agentcli.WatchRangeResponse](s, host, "/watch/range?"+q.Encode(), true)
 }
 
 // AgentWatchEvents 分层探活事件
 func (s *Agent) AgentWatchEvents(host, service string, from, to int64) ([]agentcli.WatchEventRow, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return nil, err
-	}
 	q := url.Values{}
 	if from > 0 {
 		q.Set("from", strconv.FormatInt(from, 10))
@@ -150,20 +89,12 @@ func (s *Agent) AgentWatchEvents(host, service string, from, to int64) ([]agentc
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
-	var r []agentcli.WatchEventRow
-	err = cli.GetJSON(context.Background(), path, &r, true)
-	return r, err
+	return agentPoolGet[[]agentcli.WatchEventRow](s, host, path, true)
 }
 
 // AgentGetWatch 拉取 watch.yml
 func (s *Agent) AgentGetWatch(host string) (agentcli.WatchYAML, error) {
-	cli, err := s.agentPool.Get(host)
-	if err != nil {
-		return agentcli.WatchYAML{}, err
-	}
-	var r agentcli.WatchYAML
-	err = cli.GetJSON(context.Background(), "/admin/watch", &r)
-	return r, err
+	return agentPoolGet[agentcli.WatchYAML](s, host, "/admin/watch")
 }
 
 // AgentPutWatch 下发并热加载 watch.yml
@@ -177,15 +108,6 @@ func (s *Agent) AgentPutWatch(host, yamlText string) error {
 }
 
 // ============ 安装 / 更新 / 卸载（SSH 管理面，一次性命令） ============
-
-// AgentProbeInfo 探测目标主机（架构/systemd/安装状态）
-func (s *Agent) AgentProbeInfo(host string) (agentinstall.ProbeInfo, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
-	if err != nil {
-		return agentinstall.ProbeInfo{}, err
-	}
-	return s.installer.Probe(host, opt)
-}
 
 // AgentLatestVersion 面板内置的 agent 版本（前端比对显示「可更新」）
 func (s *Agent) AgentLatestVersion() string {
@@ -246,18 +168,6 @@ func (s *Agent) CheckAgent(host string) (agentcli.CheckReport, error) {
 		}
 	}
 	return agentcli.BuildCheckReport(in), nil
-}
-
-// AgentEmbedded 面板是否已内置该架构的 agent 二进制
-func (s *Agent) AgentEmbedded(arch string) bool {
-	return agentres.HasBinary(arch)
-}
-
-// InstallAgent 安装或更新单台（幂等）：探测 → 上传校验 → 原子替换 → systemd 启动
-// → 隧道健康检查（版本比对）→ 失败自动回滚旧版。
-func (s *Agent) InstallAgent(host string) error {
-	_, err := s.installAgentOn(host)
-	return err
 }
 
 // AgentBatchResult 批量安装/更新单台结果
