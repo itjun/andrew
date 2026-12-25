@@ -1,12 +1,10 @@
 import {
-  SheetLayer,
-  SheetOverlay,
+  Sheet,
   SheetPanel,
   SheetHeader,
   SheetTitle,
 } from "@/react/components/ui/sheet";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { api, type filetext, type main } from "@/api";
 import { CurrentTextRefresh } from "@/react/components/current-text-refresh";
 import { Button } from "@/react/components/ui/button";
@@ -153,13 +151,8 @@ export function FilePreviewDrawer({
   if (!mounted) return null;
 
   // 挂到 body，避免页面动效的堆叠上下文让顶栏浮在蒙层上方。
-  return createPortal(
-    <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
-      <SheetOverlay
-        data-open={visible ? "true" : "false"}
-        aria-label="关闭预览"
-        onClick={onClose}
-      />
+  return (
+    <Sheet open={open} onClose={onClose} label={preview?.name || displayTarget?.name || "预览"} closeLabel="关闭预览">
       <SheetPanel
         className="h-full w-1/2 min-w-[320px] border-l border-line bg-surface"
         data-open={visible ? "true" : "false"}
@@ -276,7 +269,6 @@ export function FilePreviewDrawer({
           )}
         </div>
       </SheetPanel>
-    </SheetLayer>,
-    document.body,
+    </Sheet>
   );
 }

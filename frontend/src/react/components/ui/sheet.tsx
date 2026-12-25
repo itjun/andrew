@@ -1,4 +1,5 @@
-import type { ComponentProps } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import type { ComponentProps, ReactElement } from "react";
 import { cn } from "@/react/lib/utils";
 import { Button } from "./button";
 
@@ -33,4 +34,31 @@ export function SheetHeader({ className, ...props }: ComponentProps<"div">) {
 
 export function SheetTitle({ className, ...props }: ComponentProps<"h2">) {
   return <h2 data-slot="sheet-title" className={cn("min-w-0 flex-1 truncate text-sm font-semibold text-ink", className)} {...props} />;
+}
+
+// 全窗口抽屉由 Dialog 管理焦点和 Escape，分区内的停靠面板仍留在原容器。
+export function Sheet({ open, onClose, label, closeLabel, children }: {
+  open: boolean;
+  onClose: () => void;
+  label: string;
+  closeLabel: string;
+  children: ReactElement;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+      <Dialog.Portal forceMount>
+        <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
+          <Dialog.Overlay forceMount asChild>
+            <SheetOverlay data-open={open} aria-label={closeLabel} onClick={onClose} />
+          </Dialog.Overlay>
+          <Dialog.Content forceMount asChild aria-describedby={undefined}>
+            <div className="contents">
+              <Dialog.Title className="sr-only">{label}</Dialog.Title>
+              {children}
+            </div>
+          </Dialog.Content>
+        </SheetLayer>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }

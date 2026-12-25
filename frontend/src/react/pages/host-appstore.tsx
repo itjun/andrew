@@ -1,11 +1,10 @@
-import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
+import { Sheet, SheetPanel } from "@/react/components/ui/sheet";
 import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { api } from "@/api";
 import { JavaList } from "./java-list";
 import { useSettings } from "@/react/state/settings";
@@ -373,15 +372,6 @@ function HostComponents({ host }: { host: string }) {
   const visible = items.filter((item) => (category === "all" || category === item.category)
     && [item.name, item.id, item.summary].some((text) => text.toLowerCase().includes(kw)));
   const current = items.find((item) => item.id === selected);
-  useEffect(() => {
-    if (!isOpen) return;
-    function keydown(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("keydown", keydown);
-    return () => window.removeEventListener("keydown", keydown);
-  }, [isOpen]);
-
   const [action, setAction] = useState("");
   const actionRef = useRef(false);
   async function runAction(kind: "website" | "copy") {
@@ -485,10 +475,8 @@ function HostComponents({ host }: { host: string }) {
         {query.isLoading && <p className="text-sm text-muted">正在检测组件…</p>}
         {data?.supported && !visible.length && <p className="text-sm text-muted">暂无匹配组件</p>}
       </div>
-      {presence.mounted && current && data && createPortal(
-        <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
-          <SheetOverlay
-            data-open={presence.visible} aria-label="关闭详情" onClick={() => setOpen(false)} />
+      {presence.mounted && current && data && (
+        <Sheet open={isOpen} onClose={() => setOpen(false)} label={current.name + " 组件详情"} closeLabel="关闭详情">
           <SheetPanel className="h-full w-1/2 min-w-[360px] max-w-[560px] border-l border-line bg-surface"
             data-open={presence.visible} aria-label={current.name + " 组件详情"}>
             <div className="flex shrink-0 items-center gap-3 px-6 py-4">
@@ -536,7 +524,7 @@ function HostComponents({ host }: { host: string }) {
               </Button>}
             </div>
           </SheetPanel>
-        </SheetLayer>, document.body)}
+        </Sheet>)}
     </Page>
   );
 }
