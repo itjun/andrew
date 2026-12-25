@@ -199,7 +199,7 @@ function DetailRow({ label, value }: { label: string; value: ReactNode }) {
 }
 
 async function copyText(text: string) {
-  await navigator.clipboard.writeText(text);
+  await copyToClipboard(text);
 }
 
 function pad2(n: number) {
