@@ -920,11 +920,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   animation: motion-notice-in var(--duration-slow) var(--ease-out) both;
 }
 
-/* 成功提示条到点淡出；时长须与 useFlashMessage 里的 MOTION_MS.base 一致 */
-.motion-notice-out {
-  animation: motion-fade-out var(--duration-base) var(--ease-in) both;
-}
-
 @utility motion-colors {
   @apply transition-[color,background-color,border-color,opacity] duration-(--duration-base) ease-standard motion-reduce:transition-none;
 }
@@ -974,7 +969,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   .motion-axis-x-in,
   .motion-axis-y-in,
   .motion-notice-in,
-  .motion-notice-out,
   .motion-dialog-overlay[data-state="open"],
   .motion-dialog-overlay[data-state="closed"],
   .motion-dialog-content[data-state="open"],

@@ -2,7 +2,7 @@ import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/shee
 import { WorkspaceLayout } from "@/react/components/workspace-layout";
 import { HostNavigator } from "@/react/components/host-navigator";
 import { DialogHost } from "@/react/components/ui/confirm-dialog";
-import { FlashNotices } from "@/react/components/page";
+import { FlashNotices, FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { AgentInstallDialogHost } from "@/react/components/agent-install-dialog";
 import { HostSetupDialogHost } from "@/react/components/host-setup-dialog";
@@ -257,6 +257,7 @@ function Shell() {
             ) : null}
           </div>
       </WorkspaceLayout>
+      <FlashToaster />
       <DialogHost />
       <HostSetupDialogHost />
       <AgentInstallDialogHost />

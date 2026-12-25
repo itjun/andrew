@@ -1,3 +1,4 @@
+import { Toaster } from "sonner";
 import { Alert, AlertDescription } from "@/react/components/ui/alert";
 import { Button } from "@/react/components/ui/button";
 import { X } from "lucide-react";
@@ -142,26 +143,17 @@ export function Notice({
   tone = "error",
   actions,
   onClose,
-  leaving = false,
-  onMouseEnter,
-  onMouseLeave,
 }: {
   text: string;
   tone?: NoticeTone;
   actions?: ReactNode;
   /** 传了才显示右侧关闭按钮 */
   onClose?: () => void;
-  /** true 时播放淡出 */
-  leaving?: boolean;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
 }) {
   return (
     <Alert
       variant={tone}
-      className={cn(actions && "flex-wrap", leaving ? "motion-notice-out" : "motion-notice-in")}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      className={cn(actions && "flex-wrap", "motion-notice-in")}
     >
       <NoticeIcon tone={tone} />
       <AlertDescription className={actions ? "basis-48" : undefined}>{text}</AlertDescription>
@@ -198,10 +190,15 @@ function useContentTop(): number {
   return bottom;
 }
 
-/**
- * 渲染 useFlashMessage 的错误 / 待处理 / 成功提示条；三者互斥，同一时刻最多一条。
- * 浮层不占位，层级压过对话框遮罩（docs/design/specification.md §9「操作提示条浮层」）。
- */
+export function FlashToaster() {
+  const top = useContentTop();
+  return createPortal(
+    <Toaster position="top-center" offset={{ top: top + 16 }} visibleToasts={1}
+      toastOptions={{ className: "pointer-events-auto left-1/2 -translate-x-1/2 w-max max-w-[min(560px,calc(100vw-32px))]" }} />,
+    document.body,
+  );
+}
+
 export function FlashNotices({ flash }: { flash: FlashMessage }) {
   const top = useContentTop();
 
@@ -210,17 +207,6 @@ export function FlashNotices({ flash }: { flash: FlashMessage }) {
     notice = <Notice text={flash.error} onClose={flash.clearError} />;
   } else if (flash.warn) {
     notice = <Notice text={flash.warn} tone="warning" onClose={flash.clearWarn} />;
-  } else if (flash.toast) {
-    notice = (
-      <Notice
-        text={flash.toast}
-        tone="success"
-        leaving={flash.toastLeaving}
-        onClose={flash.clearToast}
-        onMouseEnter={flash.pauseToast}
-        onMouseLeave={flash.resumeToast}
-      />
-    );
   }
   if (!notice) return null;
 
