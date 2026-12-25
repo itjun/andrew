@@ -1,26 +1,19 @@
 import { DndContext, PointerSensor, pointerWithin, useSensor, useSensors, type DragMoveEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, horizontalListSortingStrategy } from "@dnd-kit/sortable";
+import { useTable, type RowData } from "@tanstack/react-table";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
-import {
-  createColumnHelper,
-  tableFeatures,
-  useTable,
-  type ColumnDef,
-  type RowData,
-} from "@tanstack/react-table";
 import {
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ComponentProps,
   type ReactNode,
 } from "react";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { cn } from "@/react/lib/utils";
 import { fitColumnWidths, groupSortColumn, groupTableFeatures, moveColumn, type GroupSortValue } from "@/utils/groupTableState";
-
-const features = tableFeatures({});
 
 /* 表格行高 40 / 表头 36：与 globals.css 同源（--spacing-table-row / --spacing-table-head），
    只通过 h-table-row / h-table-head 使用，不要在这里写死像素。 */
@@ -29,59 +22,114 @@ const features = tableFeatures({});
 export const TH_STICKY_LINE =
   "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line";
 
-export function createAppColumnHelper<T extends Record<string, unknown>>() {
-  return createColumnHelper<typeof features, T>();
-}
+export type SimpleRowHeader = {
+  key: string;
+  label: string;
+  tip?: string;
+  align?: "left" | "right";
+  mono?: boolean;
+};
 
-export function DataTable<T extends Record<string, unknown>>({
-  columns,
-  data,
-  empty = "暂无数据",
+export function SimpleRows({
+  headers,
+  rows,
+  indexed = false,
+  progressive = false,
+  containerClassName,
+  headNoWrap = false,
+  onRowClick,
+  onRowContextMenu,
+  selectedId,
+  indexOffset = 0,
 }: {
-  columns: ColumnDef<typeof features, T, any>[];
-  data: T[];
-  empty?: string;
+  headers: SimpleRowHeader[];
+  rows: { id: string; cells: ReactNode[]; className?: string }[];
+  indexed?: boolean;
+  progressive?: boolean;
+  containerClassName?: string;
+  headNoWrap?: boolean;
+  onRowClick?: (id: string, event: ReactMouseEvent) => void;
+  onRowContextMenu?: (id: string, event: ReactMouseEvent) => void;
+  selectedId?: string | null;
+  indexOffset?: number;
 }) {
-  const table = useTable({ features, columns, data });
-  const rows = table.getRowModel().rows;
+  const colCount = Math.max(1, headers.length + (indexed ? 1 : 0));
   const listKey = `${rows.length}:${rows[0]?.id || ""}:${rows[rows.length - 1]?.id || ""}`;
-  const visibleRows = useProgressiveList(rows, listKey);
-
+  const progressiveRows = useProgressiveList(rows, listKey);
+  const visibleRows = progressive ? progressiveRows : rows;
+  const interactive = Boolean(onRowClick || onRowContextMenu);
   return (
-    <div className="uiux-data-table surface-float min-w-0 overflow-auto">
-      <Table className="min-w-[560px]">
-        {/* 表头无底色，只留下方 1px line（docs/design/specification.md §4.4） */}
-        <TableHeader className="text-xs font-semibold text-muted">
-          {table.getHeaderGroups().map((group) => (
-            <TableRow key={group.id} className="h-table-head border-b border-line">
-              {group.headers.map((header) => (
-                <TableHead key={header.id} className="px-3 font-semibold">
-                  {header.isPlaceholder ? null : (
-                    <table.FlexRender header={header} />
-                  )}
-                </TableHead>
-              ))}
-            </TableRow>
-          ))}
+    <div className={containerClassName ?? (indexed ? "surface-float min-h-48 flex-1 overflow-auto" : "surface-float overflow-auto")}>
+      <Table>
+        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
+          <TableRow className="h-table-head border-b border-line">
+            {indexed && <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>}
+            {headers.map((header) => (
+              <TableHead
+                key={header.key}
+                className={cn("px-3 font-semibold", headNoWrap && "whitespace-nowrap", header.align === "right" && "text-right")}
+              >
+                {header.tip ? (
+                  <span data-tip={header.tip} className="cursor-help underline decoration-dotted underline-offset-4">
+                    {header.label}
+                  </span>
+                ) : (
+                  header.label
+                )}
+              </TableHead>
+            ))}
+          </TableRow>
         </TableHeader>
         <TableBody>
           {rows.length === 0 ? (
             <TableRow className="h-table-row">
-              <TableCell
-                colSpan={table.getAllColumns().length || 1}
-                className="h-24 px-3 text-center text-muted"
-              >
-                {empty}
+              <TableCell className="px-3 text-muted" colSpan={colCount}>
+                暂无数据
               </TableCell>
             </TableRow>
           ) : (
-            visibleRows.map((row) => (
-              <TableRow key={row.id} className="h-table-row border-b border-line">
-                {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id} className={cn("px-3 text-ink")}>
-                    <table.FlexRender cell={cell} />
+            visibleRows.map((row, rowIndex) => (
+              <TableRow
+                key={row.id}
+                className={
+                  row.className ??
+                  (interactive
+                    ? row.id === selectedId
+                      ? "h-table-row cursor-pointer border-b border-line bg-item-selected font-semibold text-item-selected-text"
+                      : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
+                    : "h-table-row border-b border-line")
+                }
+                onClick={onRowClick ? (e) => onRowClick(row.id, e) : undefined}
+                onContextMenu={
+                  onRowContextMenu
+                    ? (e) => {
+                        e.preventDefault();
+                        onRowContextMenu(row.id, e);
+                      }
+                    : undefined
+                }
+              >
+                {indexed && (
+                  <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+                    {indexOffset + rowIndex + 1}
                   </TableCell>
-                ))}
+                )}
+                {row.cells.map((cell, index) => {
+                  const header = headers[index];
+                  return (
+                    <TableCell
+                      key={index}
+                      className={cn(
+                        "max-w-[360px] truncate px-3",
+                        !indexed && "align-middle",
+                        header?.align === "right" && "text-right tabular-nums",
+                        header?.mono && "font-mono",
+                      )}
+                    >
+                      {cell}
+                    </TableCell>
+                  );
+                })}
               </TableRow>
             ))
           )}

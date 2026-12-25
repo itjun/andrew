@@ -1,4 +1,4 @@
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { SimpleRows } from "@/react/components/data-table";
 import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -10,7 +10,7 @@ import { Checkbox } from "@/react/components/ui/checkbox";
 import { Tag, type TagTone } from "@/react/components/ui/tag";
 import { FlashNotices, Notice, Page } from "@/react/components/page";
 import { useFlashMessage, type FlashMessage } from "@/react/lib/use-flash-message";
-import { cn, readThemeColor } from "@/react/lib/utils";
+import { readThemeColor } from "@/react/lib/utils";
 import { ChartHost, RX_TIP, TX_TIP } from "@/react/components/monitor/charts";
 import { chartPalette, trendLineStyle, trendTooltip, type TrendDirection } from "@/react/lib/chart-style";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
@@ -99,17 +99,6 @@ function ListenScopeTag({ scope }: { scope: ListenScope }) {
   return <Tag>指定地址</Tag>;
 }
 
-type ColumnHeader = {
-  key: string;
-  label: string;
-  /** 数值列右对齐（docs/design/specification.md §4.4） */
-  align?: "right";
-  /** 地址、MAC 等需要纵向对齐的列用等宽字体 */
-  mono?: boolean;
-  /** 表头悬停说明 */
-  tip?: string;
-};
-
 const TRAFFIC_VERDICT_TIP =
   "判断方法：拿最近 3 天的流入 : 流出比例，和过去 30 天每天比例的中位数（平时水平）比。偏离 1.6 倍标橙，偏离 2.5 倍标红；比例正常时再看近 7 天总量比前 7 天涨跌超过一半没有";
 const PRIVATE_IP_TIP =
@@ -122,74 +111,6 @@ const GATEWAY_IP_TIP = "默认路由的下一跳，访问其它网段和外网�
 const DOCKER_IP_TIP = "Docker 网桥及容器网卡的地址，只在本机和容器之间使用，外部不可直接访问";
 const TRAFFIC_USAGE_TIP =
   "这台机器主网卡（通常是 eth0）在一段时间里流入和流出的数据总量；包含内网机器之间的传输，不含机器自己跟自己的通信（lo）";
-
-function SimpleRows({
-  headers,
-  rows,
-}: {
-  headers: ColumnHeader[];
-  rows: { id: string; cells: ReactNode[]; className?: string }[];
-}) {
-  return (
-    <div className="surface-float overflow-auto">
-      <Table>
-        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <TableRow className="h-table-head border-b border-line">
-            {headers.map((header) => (
-              <TableHead
-                key={header.key}
-                className={cn("px-3 font-semibold", header.align === "right" && "text-right")}
-              >
-                {header.tip ? (
-                  <span
-                    data-tip={header.tip}
-                    className="cursor-help underline decoration-dotted underline-offset-4"
-                  >
-                    {header.label}
-                  </span>
-                ) : (
-                  header.label
-                )}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow className="h-table-row">
-              <TableCell className="px-3 text-muted" colSpan={headers.length || 1}>
-                暂无数据
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row) => (
-              <TableRow
-                key={row.id}
-                className={row.className || "h-table-row border-b border-line"}
-              >
-                {row.cells.map((cell, index) => {
-                  const header = headers[index];
-                  return (
-                    <TableCell
-                      key={index}
-                      className={cn(
-                        "max-w-[360px] truncate px-3 align-middle",
-                        header?.align === "right" && "text-right tabular-nums",
-                        header?.mono && "font-mono",
-                      )}
-                    >
-                      {cell}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
 
 function IpCopyButton({
   ip,

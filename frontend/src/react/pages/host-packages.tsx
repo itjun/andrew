@@ -1,7 +1,7 @@
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { SimpleRows } from "@/react/components/data-table";
 import { Input } from "@/react/components/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { api } from "@/api";
 import type { monitor } from "@/api";
 import { Button } from "@/react/components/ui/button";
@@ -19,54 +19,6 @@ import { formatErr } from "@/utils/format";
 
 type AptPackage = monitor.AptPackage;
 type SortKey = "name" | "version" | "depends" | "dependedBy";
-
-function SimpleRows({
-  headers,
-  rows,
-}: {
-  headers: { key: string; label: string }[];
-  rows: { id: string; cells: ReactNode[] }[];
-}) {
-  const colCount = headers.length + 1;
-  return (
-    <div className="surface-float min-h-48 flex-1 overflow-auto">
-      <Table>
-        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <TableRow className="h-table-head border-b border-line">
-            <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>
-            {headers.map((header) => (
-              <TableHead key={header.key} className="whitespace-nowrap px-3 font-semibold">
-                {header.label}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow className="h-table-row">
-              <TableCell className="px-3 text-muted" colSpan={colCount}>
-                暂无数据
-              </TableCell>
-            </TableRow>
-          ) : (
-            rows.map((row, rowIndex) => (
-              <TableRow key={row.id} className="h-table-row border-b border-line">
-                <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
-                  {rowIndex + 1}
-                </TableCell>
-                {row.cells.map((cell, index) => (
-                  <TableCell key={index} className="max-w-[360px] truncate px-3">
-                    {cell}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
 
 function buildReverseIndex(pkgs: AptPackage[]) {
   const counts = new Map<string, number>();
@@ -255,7 +207,7 @@ export function PackagesPage({ host }: { host: string }) {
       ) : null}
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       {list.length ? (
-        <SimpleRows
+        <SimpleRows indexed headNoWrap
           headers={[
             { key: "name", label: "包名" },
             { key: "ver", label: "版本" },

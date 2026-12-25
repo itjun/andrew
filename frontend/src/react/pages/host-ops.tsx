@@ -1,5 +1,5 @@
+import { SimpleRows } from "@/react/components/data-table";
 import { overviewLayout } from "@/react/components/overview/overview-layout";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
 import { collectionState } from "@/utils/collectionState";
@@ -51,13 +51,11 @@ import {
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { FlashNotices, Notice, Page } from "@/react/components/page";
-import { Meter } from "@/react/components/ui/meter";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
 import { Tag } from "@/react/components/ui/tag";
 import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
-import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { usageBands } from "@/react/lib/usage-tone";
@@ -157,75 +155,8 @@ function ConfirmDialog({
   );
 }
 
-function SimpleRows({
-  headers,
-  rows,
-  onRowClick,
-  onRowContextMenu,
-  selectedId,
-  indexOffset = 0,
-}: {
-  headers: { key: string; label: string }[];
-  rows: { id: string; cells: ReactNode[] }[];
-  onRowClick?: (id: string, event: React.MouseEvent) => void;
-  onRowContextMenu?: (id: string, event: React.MouseEvent) => void;
-  selectedId?: string | null;
-  /** 分页场景下序号起始偏移（已展示行数），默认 0 表示从 1 起 */
-  indexOffset?: number;
-}) {
-  const colCount = headers.length + 1;
-  const listKey = `${rows.length}:${rows[0]?.id || ""}:${rows[rows.length - 1]?.id || ""}`;
-  const visibleRows = useProgressiveList(rows, listKey);
-  return (
-    <div className="surface-float min-h-48 flex-1 overflow-auto">
-      <Table>
-        <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
-          <TableRow className="h-table-head border-b border-line">
-            <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>
-            {headers.map((header) => (
-              <TableHead key={header.key} className="px-3 font-semibold">
-                {header.label}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
-            <TableRow className="h-table-row">
-              <TableCell className="px-3 text-muted" colSpan={colCount}>
-                暂无数据
-              </TableCell>
-            </TableRow>
-          ) : (
-            visibleRows.map((row, rowIndex) => (
-              <TableRow
-                key={row.id}
-                className={
-                  row.id === selectedId
-                    ? "h-table-row cursor-pointer border-b border-line bg-item-selected font-semibold text-item-selected-text"
-                    : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
-                }
-                onClick={(e) => onRowClick?.(row.id, e)}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  onRowContextMenu?.(row.id, e);
-                }}
-              >
-                <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
-                  {indexOffset + rowIndex + 1}
-                </TableCell>
-                {row.cells.map((cell, index) => (
-                  <TableCell key={index} className="max-w-[360px] truncate px-3">
-                    {cell}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
-    </div>
-  );
+function OpsRows(props: Omit<Parameters<typeof SimpleRows>[0], "indexed" | "progressive">) {
+  return <SimpleRows {...props} indexed progressive />;
 }
 
 function DetailPanel({
@@ -1357,7 +1288,7 @@ function ProcessesPage({ host }: { host: string }) {
         </div>
       ) : (
         <>
-          <SimpleRows
+          <OpsRows
             headers={[
               { key: "pid", label: "PID" },
               { key: "user", label: "用户" },
@@ -1595,7 +1526,7 @@ function CertsPage({ host }: { host: string }) {
       {query.data?.noOpenssl ? (
         <Notice text="远程缺少 openssl，无法解析证书内容" tone="warn" />
       ) : null}
-      <SimpleRows
+      <OpsRows
         headers={[
           { key: "name", label: "名称" },
           { key: "domains", label: "域名" },
@@ -1749,7 +1680,7 @@ function ServicesPage({ host }: { host: string }) {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <SimpleRows
+      <OpsRows
         headers={[
           { key: "name", label: "名称" },
           { key: "active", label: "状态" },
@@ -1814,7 +1745,7 @@ export function CronPage({ host }: { host?: string }) {
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       <FlashNotices flash={flash} />
-      <SimpleRows
+      <OpsRows
         headers={[
           { key: "source", label: "来源" },
           { key: "user", label: "用户" },
