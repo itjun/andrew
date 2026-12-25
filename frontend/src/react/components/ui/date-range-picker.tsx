@@ -1,3 +1,5 @@
+import { DayPicker } from "react-day-picker";
+import { zhCN } from "react-day-picker/locale";
 import {
   Calendar,
   ChevronLeft,
@@ -13,7 +15,6 @@ import { cn } from "@/react/lib/utils";
 /** 值格式与原生 datetime-local 一致：YYYY-MM-DDTHH:mm（本地时间） */
 export type DateRangeValue = [string, string];
 
-const WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 
@@ -250,9 +251,6 @@ function CalendarPanel({
   onHoverDay: (day: Date | null) => void;
   onPickDay: (day: Date) => void;
 }) {
-  const today = startOfDay(new Date());
-  const days = buildCalendarDays(viewMonth);
-
   // 正在选结束、且已有开始时，悬停显示预览区间
   let previewStart = rangeStart ? startOfDay(rangeStart) : null;
   let previewEnd = rangeEnd ? startOfDay(rangeEnd) : null;
@@ -291,56 +289,33 @@ function CalendarPanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-7">
-        {WEEKDAYS.map((name) => (
-          <div key={name} className="flex h-7 items-center justify-center text-xs text-muted">
-            {name}
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-7" onMouseLeave={() => onHoverDay(null)}>
-        {days.map((day) => {
-          const inMonth = day.getMonth() === viewMonth.getMonth();
-          const isStart = rangeStart ? isSameDay(day, rangeStart) : false;
-          const isEnd = rangeEnd ? isSameDay(day, rangeEnd) : false;
-          const isEndpoint = isStart || isEnd;
-          let inRange = false;
-          if (previewStart && previewEnd) {
-            const t = day.getTime();
-            inRange = t > previewStart.getTime() && t < previewEnd.getTime();
-          }
-          const isToday = isSameDay(day, today);
-
-          let cellClass = "text-ink hover:bg-item-hover";
-          if (!inMonth) {
-            cellClass = "text-muted hover:bg-item-hover";
-          }
-          if (inRange) {
-            cellClass = "bg-item-selected text-item-selected-text";
-          }
-          if (isEndpoint) {
-            cellClass = "bg-item-selected font-semibold text-item-selected-text";
-          }
-
-          return (
-            <Button
-              key={day.getTime()}
-              variant="cell"
-              onClick={() => onPickDay(day)}
-              onMouseEnter={() => onHoverDay(startOfDay(day))}
-              aria-label={formatDisplay(day).slice(0, 10)}
-              aria-pressed={isEndpoint}
-              className={cn(
-                "size-8",
-                cellClass,
-                isToday && !isEndpoint && "border border-accent",
-              )}
-            >
-              {day.getDate()}
-            </Button>
-          );
-        })}
+      <div onMouseLeave={() => onHoverDay(null)}>
+        <DayPicker
+          locale={zhCN}
+          month={viewMonth}
+          onMonthChange={onViewMonthChange}
+          weekStartsOn={1}
+          fixedWeeks showOutsideDays hideNavigation
+          mode="range"
+          selected={{ from: rangeStart ?? undefined, to: rangeEnd ?? undefined }}
+          onDayClick={onPickDay}
+          onDayMouseEnter={onHoverDay}
+          modifiers={{ preview: previewStart && previewEnd ? { after: previewStart, before: previewEnd } : [] }}
+          modifiersClassNames={{ preview: "bg-item-selected text-item-selected-text" }}
+          formatters={{ formatWeekdayName: (date) => "日一二三四五六"[date.getDay()] }}
+          labels={{ labelDayButton: (date) => formatDisplay(date).slice(0, 10) }}
+          classNames={{
+            month_caption: "sr-only",
+            month_grid: "w-full table-fixed border-collapse",
+            weekday: "h-7 text-xs font-normal text-muted",
+            day: "p-0 text-center text-sm text-ink",
+            day_button: "size-8 cursor-pointer rounded-control hover:bg-item-hover focus-visible:outline-accent",
+            outside: "text-muted",
+            today: "[&:not([aria-selected=true])_button]:border [&_button]:border-accent",
+            range_start: "bg-item-selected font-semibold text-item-selected-text",
+            range_end: "bg-item-selected font-semibold text-item-selected-text",
+          }}
+        />
       </div>
     </div>
   );
@@ -444,24 +419,4 @@ function startOfDay(d: Date): Date {
 
 function startOfMonth(d: Date): Date {
   return new Date(d.getFullYear(), d.getMonth(), 1);
-}
-
-function isSameDay(a: Date, b: Date): boolean {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-/** 周一起始，固定 6 行 × 7 列 = 42 天，头尾用相邻月份补齐 */
-function buildCalendarDays(viewMonth: Date): Date[] {
-  const first = startOfMonth(viewMonth);
-  // getDay(): 0 = 周日；换成周一 = 0 的偏移
-  const offset = (first.getDay() + 6) % 7;
-  const days: Date[] = [];
-  for (let i = 0; i < 42; i += 1) {
-    days.push(new Date(first.getFullYear(), first.getMonth(), 1 - offset + i));
-  }
-  return days;
 }
