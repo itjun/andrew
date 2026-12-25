@@ -1,6 +1,10 @@
+import { create } from "zustand";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/api";
 import { Button } from "@/react/components/ui/button";
 import {
@@ -12,63 +16,61 @@ import {
 import { useSession } from "@/react/state/session";
 import { formatErr } from "@/utils/format";
 
-let target: string | null = null;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-};
+const useTarget = create<string | null>(() => null);
 
 export function openHostRename(host: string) {
-  target = host;
-  listeners.forEach((listener) => listener());
+  useTarget.setState(host, true);
 }
 
 function closeHostRename() {
-  target = null;
-  listeners.forEach((listener) => listener());
+  useTarget.setState(null, true);
 }
 
 export function HostRenameDialogHost() {
-  const host = useSyncExternalStore(subscribe, () => target);
+  const host = useTarget();
   return host ? <HostRenameDialog key={host} host={host} /> : null;
 }
 
+const renameSchema = z.object({
+  name: z.string().trim().min(1, "请输入主机名称")
+    .refine((name) => !/[\s*?#!"'\\]/u.test(name), "主机名称不能包含空白、通配符、注释字符、引号或反斜杠"),
+});
+
 function HostRenameDialog({ host }: { host: string }) {
   const session = useSession();
-  const [name, setName] = useState(host);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { register, watch, handleSubmit, setError, clearErrors, formState: { errors, isSubmitting: busy } } =
+    useForm({ resolver: zodResolver(renameSchema), defaultValues: { name: host } });
+  const error = errors.name?.message ?? errors.root?.message;
   const saving = useRef(false);
   // 保存成功后若刷新失败，重试只刷新列表，不再提交旧名称。
   const [saved, setSaved] = useState(false);
-  const nextName = name.trim();
+  const nextName = watch("name").trim();
 
-  async function save() {
-    if (saving.current) return;
-    if (!saved && (!nextName || nextName === host)) return;
-    if (!saved && /[\s*?#!"'\\]/u.test(nextName)) {
-      setError("主机名称不能包含空白、通配符、注释字符、引号或反斜杠");
-      return;
-    }
-    saving.current = true;
-    setBusy(true);
-    setError("");
+  const save = handleSubmit(async ({ name }) => {
+    if (!saved && name === host) return;
     let renamed = saved;
     try {
       if (!saved) {
-        await api.renameHost(host, nextName);
+        await api.renameHost(host, name);
         renamed = true;
         setSaved(true);
-        session.renameHostRefs(host, nextName);
+        session.renameHostRefs(host, name);
       }
       await session.refresh();
       closeHostRename();
     } catch (err) {
-      setError(`${renamed ? "名称已保存，刷新失败：" : ""}${formatErr(err)}`);
+      setError("root", { message: `${renamed ? "名称已保存，刷新失败：" : ""}${formatErr(err)}` });
+    }
+  });
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      await save();
     } finally {
       saving.current = false;
-      setBusy(false);
     }
   }
 
@@ -76,14 +78,13 @@ function HostRenameDialog({ host }: { host: string }) {
     <Dialog open onOpenChange={(open) => { if (!open && !saving.current) closeHostRename(); }}>
       <DialogContent aria-describedby={undefined}>
         <DialogTitle>重命名主机</DialogTitle>
-        <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <form onSubmit={submit}>
           <Label className="mt-5 block text-sm" htmlFor="host-rename-name">主机名称</Label>
           <Input
             id="host-rename-name"
             className="mt-2 h-9 w-full rounded-control px-3 text-sm text-ink disabled:text-muted"
-            value={name}
+            {...register("name", { onChange: () => clearErrors() })}
             disabled={busy || saved}
-            onChange={(event) => { setName(event.target.value); setError(""); }}
             onFocus={(event) => event.currentTarget.select()}
             aria-invalid={!!error}
             aria-describedby={error ? "host-rename-error" : undefined}

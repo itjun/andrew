@@ -4,6 +4,9 @@
  * INTEGRATION:
  * - entry 里的创建/编辑改用本文件导出
  */
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { Button } from "@/react/components/ui/button";
 import { Input } from "@/react/components/ui/input";
 import { Textarea } from "@/react/components/ui/textarea";
@@ -21,6 +24,47 @@ const DOCK_SAVE_BUTTON =
   "h-10 w-full rounded-control bg-primary text-sm font-semibold text-on-accent disabled:cursor-not-allowed disabled:opacity-60";
 
 const GROUP_NAME_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+
+const requiredMessage = "别名、地址、用户、密码不能为空";
+const fields = z.object({
+  name: z.string().trim(),
+  hostName: z.string().trim(),
+  user: z.string().trim(),
+  password: z.string(),
+  groupId: z.string().trim(),
+  note: z.string().trim(),
+  port: z.string(),
+});
+const hostSchema = fields.refine(
+  ({ name, hostName, user, password }) => !!(name && hostName && user && password),
+  { path: ["name"], message: requiredMessage },
+);
+const groupSchema = fields.extend({
+  name: z.string().trim().min(1, "分组名不能为空").regex(GROUP_NAME_RE, "只允许英文字母、数字和短横线，例如 cdcp-main 或 01-cdcp-main"),
+});
+type HostFields = z.infer<typeof fields>;
+
+function useHostForm(kind: "host" | "group", defaults: HostFields, save: (values: HostFields) => Promise<void>) {
+  const form = useForm({ defaultValues: defaults, resolver: zodResolver(kind === "group" ? groupSchema : hostSchema) });
+  const [success, setSuccess] = useState("");
+  const saving = useRef(false);
+  const { errors, isSubmitting } = form.formState;
+
+  async function handleSave() {
+    if (saving.current) return;
+    saving.current = true;
+    setSuccess("");
+    try {
+      await form.handleSubmit(save)();
+    } catch (err) {
+      form.setError("root", { message: formatErr(err) });
+    } finally {
+      saving.current = false;
+    }
+  }
+
+  return { form, handleSave, success, setSuccess, busy: isSubmitting, error: errors.name?.message ?? errors.root?.message };
+}
 
 /** 保存成功后验证结果（密码验证/公钥状态）在抽屉内联展示的时长 */
 const SUCCESS_PAUSE_MS = 1100;
@@ -111,82 +155,22 @@ export function HostCreateForm({
     preferred = session.activeGroupId;
   }
 
-  const [name, setName] = useState("");
-  const [hostName, setHostName] = useState("");
-  const [user, setUser] = useState("root");
-  const [password, setPassword] = useState("");
-  const [note, setNote] = useState("");
-  const [groupId, setGroupId] = useState(preferred);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function handleSave() {
+  const { form, handleSave, success, setSuccess, error, busy } = useHostForm(kind, {
+    name: "", hostName: "", user: "root", password: "", note: "", groupId: preferred, port: "",
+  }, async ({ name, hostName, user, password, note, groupId }) => {
     if (kind === "group") {
-      const groupName = name.trim();
-      if (!groupName) {
-        setError("分组名不能为空");
-        return;
-      }
-      if (!GROUP_NAME_RE.test(groupName)) {
-        setError("只允许英文字母、数字和短横线，例如 cdcp-main 或 01-cdcp-main");
-        return;
-      }
-      setBusy(true);
-      setError("");
-      try {
-        await api.upsertGroup({
-          id: "",
-          name: groupName,
-          parentId: "",
-          order: 0,
-          hosts: [],
-        });
-        onDone();
-      } catch (err) {
-        setError(formatErr(err));
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    const alias = name.trim();
-    const addr = hostName.trim();
-    const login = user.trim();
-    if (!alias || !addr || !login || !password) {
-      setError("别名、地址、用户、密码不能为空");
-      return;
-    }
-
-    setBusy(true);
-    setError("");
-    setSuccess("");
-    try {
-      // 密码必填：密码验证 + 检查/上传公钥；agent 的 sudo 提权也依赖存储的密码
-      const msg = await api.addHost({
-        name: alias,
-        hostName: addr,
-        user: login,
-        password,
-        note: note.trim(),
-      });
-      const gid = groupId.trim();
-      if (gid) {
-        await api.assignHost(alias, gid);
-      }
+      await api.upsertGroup({ id: "", name, parentId: "", order: 0, hosts: [] });
+    } else {
+      const msg = await api.addHost({ name, hostName, user, password, note });
+      if (groupId) await api.assignHost(name, groupId);
       if (msg) {
-        // 抽屉挂在 Shell 层拿不到页面 FlashNotices，验证结果内联展示片刻再收起
         setSuccess(msg);
         await new Promise((resolve) => setTimeout(resolve, SUCCESS_PAUSE_MS));
       }
-      onDone();
-    } catch (err) {
-      setError(formatErr(err));
-    } finally {
-      setBusy(false);
     }
-  }
+    onDone();
+  });
+  const { name, hostName, user, password, groupId } = form.watch();
 
   const title = kind === "group" ? "新建分组" : "添加主机";
   const saveLabel =
@@ -230,11 +214,10 @@ export function HostCreateForm({
             <Input
               className={EDIT_INPUT}
               placeholder="如 04-new-group"
-              value={name}
+              {...form.register("name")}
               disabled={busy}
-              onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") void handleSave();
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) void handleSave();
               }}
               autoFocus
             />
@@ -246,9 +229,8 @@ export function HostCreateForm({
               <Input
                 className={EDIT_INPUT}
                 placeholder="IP / 域名"
-                value={hostName}
+                {...form.register("hostName")}
                 disabled={busy}
-                onChange={(event) => setHostName(event.target.value)}
                 autoFocus
               />
             </section>
@@ -259,15 +241,14 @@ export function HostCreateForm({
                 <Input
                   className={EDIT_INPUT}
                   placeholder="别名"
-                  value={name}
+                  {...form.register("name")}
                   disabled={busy}
-                  onChange={(event) => setName(event.target.value)}
                 />
                 <GroupSelect
                   className={EDIT_INPUT}
                   value={groupId}
                   disabled={busy}
-                  onChange={setGroupId}
+                  onChange={(id) => form.setValue("groupId", id)}
                 />
               </div>
             </section>
@@ -278,17 +259,15 @@ export function HostCreateForm({
                 <Input
                   className={EDIT_INPUT}
                   placeholder="用户"
-                  value={user}
+                  {...form.register("user")}
                   disabled={busy}
-                  onChange={(event) => setUser(event.target.value)}
                 />
                 <Input
                   className={EDIT_INPUT}
                   placeholder="密码"
                   type="password"
-                  value={password}
+                  {...form.register("password")}
                   disabled={busy}
-                  onChange={(event) => setPassword(event.target.value)}
                 />
               </div>
             </section>
@@ -298,9 +277,8 @@ export function HostCreateForm({
               <Textarea
                 className="min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
                 placeholder="备注（可选）"
-                value={note}
+                {...form.register("note")}
                 disabled={busy}
-                onChange={(event) => setNote(event.target.value)}
               />
             </section>
           </>
@@ -331,72 +309,29 @@ export function HostEditForm({
   onDone: () => Promise<void>;
 }) {
   const session = useSession();
-  const [alias, setAlias] = useState(host.name);
-  const [hostName, setHostName] = useState(host.hostName);
-  const [user, setUser] = useState(host.user);
-  const [password, setPassword] = useState("");
-  const [note, setNote] = useState(host.note || "");
-  const [port, setPort] = useState(normalizePort(host.port || ""));
-  const [groupId, setGroupId] = useState(() => session.groupIdOf(host.name));
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [busy, setBusy] = useState(false);
-  // 改名成功但后续步骤失败时，重试要以已生效的新别名为准
   const currentNameRef = useRef(host.name);
-
-  useEffect(() => {
-    currentNameRef.current = host.name;
-    setAlias(host.name);
-    setHostName(host.hostName);
-    setUser(host.user);
-    setNote(host.note || "");
-    setPort(normalizePort(host.port || ""));
-    setGroupId(session.groupIdOf(host.name));
-    setPassword("");
-    setError("");
-    setSuccess("");
-    void api
-      .getHostPassword(host.name)
-      .then((pwd) => {
-        setPassword(pwd || "");
-      })
-      .catch(() => {
-        /* 预填失败不影响编辑，用户可手动输入 */
-      });
-  }, [host, session.groupIdOf]);
-
-  async function handleSave() {
-    const nextAlias = alias.trim();
-    const addr = hostName.trim();
-    const login = user.trim();
-    if (!nextAlias || !addr || !login || !password) {
-      setError("别名、地址、用户、密码不能为空");
-      return;
-    }
-
-    // 在任何 rename/update 之前记下原分组，避免 rename 后用旧别名查不到
-    const prevGroup = session.groupIdOf(host.name);
-    const nextGroup = groupId.trim();
-    const nextNote = note.trim();
-
-    setBusy(true);
-    setError("");
-    setSuccess("");
-    try {
+  const defaults = {
+    name: host.name, hostName: host.hostName, user: host.user, password: "", note: host.note || "",
+    port: normalizePort(host.port || ""), groupId: session.groupIdOf(host.name),
+  };
+  const { form, handleSave, success, setSuccess, error, busy } = useHostForm("host", defaults,
+    async ({ name: nextAlias, hostName, user, password, note, port, groupId }) => {
+      // 名称修改后分组更新可能失败，重试时使用已生效的名称。
+      const prevGroup = session.groupIdOf(host.name);
       const verifyMsg = await api.updateHost({
         name: currentNameRef.current,
         newName: nextAlias,
-        hostName: addr,
+        hostName,
         port: normalizePort(port),
-        user: login,
+        user,
         password,
-        note: nextNote,
+        note,
       });
       currentNameRef.current = nextAlias;
 
       // 空字符串表示未分组。
-      if (nextGroup !== prevGroup) {
-        await api.assignHost(nextAlias, nextGroup);
+      if (groupId !== prevGroup) {
+        await api.assignHost(nextAlias, groupId);
       }
 
       session.renameHostRefs(host.name, nextAlias);
@@ -406,12 +341,22 @@ export function HostEditForm({
         await new Promise((resolve) => setTimeout(resolve, SUCCESS_PAUSE_MS));
       }
       await onDone();
-    } catch (err) {
-      setError(formatErr(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+  );
+  const { name: alias, hostName, user, password, groupId } = form.watch();
+  const { reset, setValue, getFieldState } = form;
+  useEffect(() => {
+    currentNameRef.current = host.name;
+    reset(defaults);
+    setSuccess("");
+    let cancelled = false;
+    void api.getHostPassword(host.name).then((pwd) => {
+      if (!cancelled && !getFieldState("password").isDirty) setValue("password", pwd || "");
+    }).catch(() => {
+      // 预填失败不影响用户手动输入。
+    });
+    return () => { cancelled = true; };
+  }, [host, session.groupIdOf, reset, setValue, getFieldState]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -442,9 +387,8 @@ export function HostEditForm({
           <Input
             className={EDIT_INPUT}
             placeholder="IP / 域名"
-            value={hostName}
+            {...form.register("hostName")}
             disabled={busy}
-            onChange={(event) => setHostName(event.target.value)}
           />
         </section>
 
@@ -454,15 +398,14 @@ export function HostEditForm({
             <Input
               className={EDIT_INPUT}
               placeholder="别名"
-              value={alias}
+              {...form.register("name")}
               disabled={busy}
-              onChange={(event) => setAlias(event.target.value)}
             />
             <GroupSelect
               className={EDIT_INPUT}
               value={groupId}
               disabled={busy}
-              onChange={setGroupId}
+              onChange={(id) => form.setValue("groupId", id)}
             />
           </div>
         </section>
@@ -473,9 +416,8 @@ export function HostEditForm({
             <span>端口</span>
             <Input
               className="h-9 w-16 rounded-control px-2 text-center text-sm text-ink disabled:text-muted"
-              value={port}
+              {...form.register("port")}
               disabled={busy}
-              onChange={(event) => setPort(event.target.value)}
             />
           </div>
         </section>
@@ -486,17 +428,15 @@ export function HostEditForm({
             <Input
               className={EDIT_INPUT}
               placeholder="用户"
-              value={user}
+              {...form.register("user")}
               disabled={busy}
-              onChange={(event) => setUser(event.target.value)}
             />
             <Input
               className={EDIT_INPUT}
               placeholder="密码"
               type="password"
-              value={password}
+              {...form.register("password")}
               disabled={busy}
-              onChange={(event) => setPassword(event.target.value)}
             />
           </div>
         </section>
@@ -506,9 +446,8 @@ export function HostEditForm({
           <Textarea
             className="min-h-[88px] w-full resize-y rounded-control px-3 py-2 text-sm text-ink"
             placeholder="备注"
-            value={note}
+            {...form.register("note")}
             disabled={busy}
-            onChange={(event) => setNote(event.target.value)}
           />
         </section>
       </div>
