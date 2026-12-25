@@ -1,8 +1,8 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Button } from "@/react/components/ui/button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "@/utils/clipboard";
 import {
-  firstPaintLineCount,
   highlightLineBodies,
   plainLineBodies,
 } from "@/utils/codeLineBodies";
@@ -31,8 +31,6 @@ export function VirtualCodePane({
   // 同步 plain 保证首帧可读；高亮等下一帧再跑，避免 setTimeout(0) 抢在 paint 前把主线程卡住。
   const plain = useMemo(() => plainLineBodies(text), [text]);
   const [bodies, setBodies] = useState(plain);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportH, setViewportH] = useState(480);
   const [copied, setCopied] = useState(false);
   const scrollerRef = useRef<HTMLPreElement>(null);
 
@@ -53,22 +51,16 @@ export function VirtualCodePane({
     };
   }, [text, path, plain]);
 
-  useEffect(() => {
-    const el = scrollerRef.current;
-    if (!el) return;
-    const sync = () => setViewportH(el.clientHeight || 480);
-    sync();
-    const ro = new ResizeObserver(sync);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [text]);
-
-  const total = Math.max(lines.length, bodies.length, 1);
-  const visible = firstPaintLineCount(viewportH, LINE_PX, OVERSCAN);
-  const start = Math.max(0, Math.min(total - 1, Math.floor(scrollTop / LINE_PX) - OVERSCAN));
-  const end = Math.min(total, start + visible);
-  const topPad = start * LINE_PX;
-  const bottomPad = Math.max(0, (total - end) * LINE_PX);
+  const virtualizer = useVirtualizer({
+    count: Math.max(lines.length, bodies.length, 1),
+    getScrollElement: () => scrollerRef.current,
+    estimateSize: () => LINE_PX,
+    initialRect: { width: 0, height: 480 },
+    overscan: OVERSCAN,
+  });
+  const visible = virtualizer.getVirtualItems();
+  const topPad = visible[0]?.start ?? 0;
+  const bottomPad = Math.max(0, virtualizer.getTotalSize() - (visible[visible.length - 1]?.end ?? 0));
 
   async function onCopy() {
     if (!text) return;
@@ -99,11 +91,9 @@ export function VirtualCodePane({
           className={codePane.pre}
           tabIndex={label ? 0 : -1}
           aria-label={label}
-          onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
         >
           <span style={{ display: "block", height: topPad }} aria-hidden="true" />
-          {Array.from({ length: end - start }, (_, offset) => {
-            const index = start + offset;
+          {visible.map(({ index }) => {
             const body = bodies[index] ?? escapePlain(lines[index] ?? "");
             // 每行自带 counter-reset，虚拟窗口内行号仍连续正确。
             return (
