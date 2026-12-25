@@ -37,13 +37,6 @@ export function GetAppInfo(): $CancellablePromise<$models.AppInfo> {
     return $Call.ByID(3679361260);
 }
 
-/**
- * GetBoardHTTPConfig 返回当前看板 HTTP 开关与端口。
- */
-export function GetBoardHTTPConfig(): $CancellablePromise<$models.BoardHTTPConfig> {
-    return $Call.ByID(1591861565);
-}
-
 export function GetLaunchAtLoginState(): $CancellablePromise<$models.LaunchAtLoginState> {
     return $Call.ByID(3661668601);
 }
@@ -66,14 +59,6 @@ export function GetZshSetup(host: string): $CancellablePromise<$models.ZshSetupT
 
 export function InspectZsh(host: string): $CancellablePromise<$models.ZshEnvironment> {
     return $Call.ByID(4035558090, host);
-}
-
-/**
- * ListBoardURLs 返回该分组在本机私网 IP 上的看板链接。
- * groupName 为空时只返回 http://ip:port 基址（设置页示例）。
- */
-export function ListBoardURLs(groupName: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(3117552495, groupName);
 }
 
 /**
@@ -114,13 +99,6 @@ export function NotifyHostConn($in: $models.HostConnNotify): $CancellablePromise
 }
 
 /**
- * OpenBoardInBrowser 用系统浏览器打开该分组看板（取第一条私网 URL）。
- */
-export function OpenBoardInBrowser(groupName: string): $CancellablePromise<void> {
-    return $Call.ByID(1630337094, groupName);
-}
-
-/**
  * OpenExternalURL 用系统默认浏览器打开 http(s) 链接（「关于」页链接按钮）。
  */
 export function OpenExternalURL(target: string): $CancellablePromise<void> {
@@ -150,13 +128,6 @@ export function PrepareHostSetupCommand(host: string): $CancellablePromise<strin
  */
 export function PreviewHostAlertMarkdown($in: $models.HostAlertNotify): $CancellablePromise<string> {
     return $Call.ByID(1481862450, $in);
-}
-
-/**
- * SetBoardHTTPConfig 保存并热重载看板 HTTP 监听。
- */
-export function SetBoardHTTPConfig(cfg: $models.BoardHTTPConfig): $CancellablePromise<void> {
-    return $Call.ByID(2355312241, cfg);
 }
 
 export function SetLaunchAtLogin(enabled: boolean): $CancellablePromise<$models.LaunchAtLoginState> {

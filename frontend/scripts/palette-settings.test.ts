@@ -36,7 +36,7 @@ test("旧版选中的 1Agent 在读取和保存时迁移为 Natty", () => {
   expect(JSON.parse(values.get("ipannel.settings.v1")!).terminalApp).toBe("natty");
 });
 
-test("保存更新时丢弃旧配色，同时使用默认色绘制图表和应用内看板", () => {
+test("保存更新时丢弃旧配色，同时使用默认色绘制图表", () => {
   settings.updateSettings({ appearance: "light" });
   expect(JSON.parse(values.get("ipannel.settings.v1")!)).not.toHaveProperty("colorPalette");
   expect(JSON.parse(values.get("ipannel.settings.v1")!)).not.toHaveProperty("startupPage");
@@ -57,30 +57,23 @@ test("system changes repaint the selected palette and reset restores defaults", 
   expect(readThemeSignature()).toBe("dark");
 });
 
-test("startup ignores retired palette values while HTTP boards use TDesign dark roles", () => {
+test("startup ignores retired palette values", () => {
   values.set("ipannel.settings.v1", JSON.stringify({ appearance: "light", colorPalette: "latte" }));
   applySavedFont();
   expect(readThemeSignature()).toBe("light");
-  applySavedFont(true);
-  expect(readThemeSignature()).toBe("dark");
-  expect(variables.has("--board-color-surface")).toBe(false);
-  expect(variables.get("--color-line")).toBe(paletteTokens("dark")["--color-line"]);
-  // HTTP 图表读取看板根元素的实际深色。
-  classes.add("board-http");
-  expect(readThemeColor("--color-line", "", "dark")).toBe("#393939");
-  classes.delete("board-http");
   values.set("ipannel.settings.v1", JSON.stringify({ appearance: "light", colorPalette: "not-a-palette" }));
   applySavedFont();
   expect(readThemeSignature()).toBe("light");
 });
 
-test("damaged appearance settings still paint the independent board dark", () => {
+test("damaged appearance settings follow the system theme", () => {
+  isSystemDark = true;
   const previous = values.get("ipannel.settings.v1")!;
   try {
     for (const value of ["{", "null"]) {
       values.set("ipannel.settings.v1", value);
       variables.clear();
-      applySavedFont(true);
+      applySavedFont();
       expect(readThemeSignature()).toBe("dark");
       expect(variables.get("--color-io-read")).toBe(paletteTokens("dark")["--color-io-read"]);
     }

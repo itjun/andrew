@@ -2,7 +2,7 @@ import { cn } from "@/react/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
-import { api, type monitor } from "@/api";
+import { api, type agentcli, type monitor } from "@/api";
 import { ChartHost, lineOption } from "@/react/components/monitor/charts";
 import { Button } from "@/react/components/ui/button";
 import { Select } from "@/react/components/ui/select";
@@ -12,14 +12,51 @@ import { trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
 import { readThemeColor } from "@/react/lib/utils";
 import { usageBands } from "@/react/lib/usage-tone";
 import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
-import {
-  boardHistorySeries,
-  normalizeBoardHistory,
-  type BoardChartPoint,
-} from "@/utils/boardHistory";
 import { collectionState } from "@/utils/collectionState";
 import { formatErr } from "@/utils/format";
 import type { TrendMetric, TrendRange } from "./state";
+
+type TrendHistoryPoint = { at: number; cpu: number | null; memUsed: number | null };
+type TrendChartPoint = [number, number | null];
+
+function nonNegative(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** 保留真实采样时间与峰值；缺测不能变成零，也不能按索引重造时间轴。 */
+function normalizeTrendHistory(points: agentcli.RangeResponse["points"], from: number, to: number): TrendHistoryPoint[] {
+  const byTime = new Map<number, TrendHistoryPoint>();
+  for (const point of points || []) {
+    const at = point.ts * 1000;
+    if (!Number.isFinite(at) || at < from || at > to) continue;
+    const cpu = nonNegative(point.cpuPercent);
+    byTime.set(at, { at, cpu: cpu !== null && cpu <= 100 ? cpu : null, memUsed: nonNegative(point.memUsed) });
+  }
+  return [...byTime.values()].sort((a, b) => a.at - b.at);
+}
+
+/** 历史先返回时，overview 到达后直接按内存总量换算，无需重发历史请求。 */
+function trendHistorySeries(points: TrendHistoryPoint[], memTotal?: number) {
+  const cpu: TrendChartPoint[] = [];
+  const mem: TrendChartPoint[] = [];
+  const intervals = points.slice(1).map((p, i) => p.at - points[i].at).sort((a, b) => a - b);
+  const cadence = intervals[Math.floor(intervals.length / 2)] || 5000;
+  const gapLimit = Math.max(30_000, cadence * 3);
+  const hasTotal = typeof memTotal === "number" && Number.isFinite(memTotal) && memTotal > 0;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i];
+    const previous = points[i - 1];
+    if (previous && point.at - previous.at > gapLimit) {
+      // 断开离线区间，避免把没有采样的时间画成平稳运行。
+      cpu.push([previous.at + cadence, null]);
+      mem.push([previous.at + cadence, null]);
+    }
+    cpu.push([point.at, point.cpu]);
+    const percent = hasTotal && point.memUsed !== null ? point.memUsed / memTotal * 100 : null;
+    mem.push([point.at, percent !== null && percent <= 100 ? percent : null]);
+  }
+  return { cpu, mem };
+}
 
 export const timeText = (at: number) =>
   new Date(at).toLocaleTimeString("zh-CN", {
@@ -79,7 +116,7 @@ export function RangeControls({
   );
 }
 function chartOption(
-  data: BoardChartPoint[],
+  data: TrendChartPoint[],
   label: string,
   from: number,
   to: number,
@@ -199,8 +236,8 @@ export function ResourceTrends({
   });
   const series = useMemo(
     () =>
-      boardHistorySeries(
-        normalizeBoardHistory(history.data?.points || [], from, to),
+      trendHistorySeries(
+        normalizeTrendHistory(history.data?.points || [], from, to),
         overview?.memTotal,
       ),
     [history.data, from, to, overview?.memTotal],

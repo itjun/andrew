@@ -5,9 +5,9 @@ import { paletteTokens } from "../src/react/lib/color-palettes";
 
 const css = readFileSync(new URL("../src/react/styles/globals.css", import.meta.url), "utf8");
 
-test("启动、运行时和独立看板共用企微向亮蓝角色", () => {
+test("启动和运行时共用企微向亮蓝角色", () => {
   const light = css.match(/@theme static \{([^}]+)}/)![1];
-  const dark = css.match(/html\.dark,\s*html\.board-http,\s*\.board-mode,\s*\.board-dialog \{([^}]+)}/)![1];
+  const dark = css.match(/html\.dark \{([^}]+)}/)![1];
   for (const [mode, source] of [["light", light], ["dark", dark]] as const) {
     const definitions = Object.fromEntries(Array.from(source.matchAll(/^  (--[\w-]+): ([^;]+);/gm), match => [match[1], match[2]]));
     expect(definitions).toMatchObject(paletteTokens(mode));
@@ -99,7 +99,7 @@ for (const mode of ["light", "dark"] as const) {
 
 test("麦芽黄样式和色板一致，白蓝默认值不变", () => {
   const light = css.match(/html\.malt \{([^}]+)}/)![1];
-  const dark = css.match(/html\.dark\.malt,\s*html\.board-http\.malt,\s*html\.malt \.board-mode,\s*html\.malt \.board-dialog \{([^}]+)}/)![1];
+  const dark = css.match(/html\.dark\.malt \{([^}]+)}/)![1];
   for (const [mode, source] of [["light", light], ["dark", dark]] as const) {
     const definitions = Object.fromEntries(Array.from(source.matchAll(/^  (--[\w-]+): ([^;]+);/gm), match => [match[1], match[2]]));
     expect(definitions).toMatchObject(paletteTokens(mode, "malt"));

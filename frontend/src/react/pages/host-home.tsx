@@ -221,7 +221,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
   const [groupSettings, setGroupSettings] = useState<{
     id: string;
     name: string;
-    boardTitle: string;
   } | null>(null);
   const [rackSettings, setRackSettings] = useState<{ id: string; name: string } | null>(null);
   const [groupSettingsBusy, setGroupSettingsBusy] = useState(false);
@@ -747,11 +746,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         }));
         updateSettings({ hostHomeRacks: racks });
       }
-      const nextBoard = groupSettings.boardTitle.trim();
-      const curBoard = (g?.boardTitle || "").trim();
-      if (nextBoard !== curBoard) {
-        await api.setBoardTitle(effectiveID, nextBoard);
-      }
       setGroupSettings(null);
       await session.refresh();
       showToast("已保存");
@@ -1252,38 +1246,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
           />
           {groupMenu.id !== UNGROUPED_ID ? (
             <>
-              <MenuItem
-                label="浏览器打开看板"
-                onClick={() => {
-                  const id = groupMenu.id;
-                  closeAllMenus();
-                  void api.openBoardInBrowser(id).catch((err) => {
-                    showError(`打开看板失败: ${formatErr(err)}`);
-                  });
-                }}
-              />
-              <MenuItem
-                label="复制看板链接"
-                onClick={() => {
-                  const id = groupMenu.id;
-                  closeAllMenus();
-                  void api
-                    .listBoardURLs(id)
-                    .then(async (urls) => {
-                      const url = (urls || [])[0];
-                      if (!url) throw new Error("无可用内网地址");
-                      await copyText(url);
-                      showToast("看板链接已复制");
-                    })
-                    .catch((err) => {
-                      showError(`复制失败: ${formatErr(err)}`);
-                    });
-                }}
-              />
-            </>
-          ) : null}
-          {groupMenu.id !== UNGROUPED_ID ? (
-            <>
               <MenuDivider />
               <MenuItem
                 label="分组设置…"
@@ -1295,7 +1257,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                   setGroupSettings({
                     id,
                     name,
-                    boardTitle: (g?.boardTitle || "").trim(),
                   });
                 }}
               />
@@ -1581,17 +1542,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
             onChange={(event) =>
               setGroupSettings((prev) =>
                 prev ? { ...prev, name: event.target.value } : prev,
-              )
-            }
-          />
-          <Label className="mt-3 block text-sm text-muted">看板标题</Label>
-          <Input
-            className="mt-1 h-9 w-full rounded-control px-3"
-            value={groupSettings?.boardTitle || ""}
-            placeholder="看板正中标题，可空"
-            onChange={(event) =>
-              setGroupSettings((prev) =>
-                prev ? { ...prev, boardTitle: event.target.value } : prev,
               )
             }
           />

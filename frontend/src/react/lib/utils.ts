@@ -21,7 +21,7 @@ export function cn(...inputs: ClassValue[]) {
 /** 读取当前主题 CSS 变量（图表 / SVG 内联色用） */
 export function readThemeColor(varName: string, fallback: string, mode?: PaletteMode): string {
   if (typeof document === "undefined") return fallback;
-  if (mode && !document.documentElement.classList.contains("board-http")) {
+  if (mode) {
     const color = paletteTokens(mode, readColorTheme())[varName as `--${string}`];
     if (color) return color;
   }
@@ -32,7 +32,7 @@ export function readThemeColor(varName: string, fallback: string, mode?: Palette
 }
 
 /** 与设置页共用同一份本地配置，预览窗沿用已选主题、字体和字号。 */
-export function applySavedFont(isBoard = false) {
+export function applySavedFont() {
   let parsed: Record<string, unknown> = {};
   try {
     const raw = localStorage.getItem("ipannel.settings.v1");
@@ -51,7 +51,7 @@ export function applySavedFont(isBoard = false) {
       : "system";
   const colorTheme: ColorTheme = parsed.colorTheme === "malt" ? "malt" : "classic";
   const root = document.documentElement;
-  const resolved = isBoard ? "dark" :
+  const resolved =
     appearance === "system"
       ? window.matchMedia("(prefers-color-scheme: dark)").matches
         ? "dark"

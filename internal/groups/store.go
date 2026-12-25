@@ -15,12 +15,11 @@ const MaxDepth = 1
 
 // Group 表示一个服务器分组（ParentID 空为顶层；MaxDepth=1 时不允许嵌套）
 type Group struct {
-	ID         string   `json:"id"`                   // 分组唯一 ID
-	Name       string   `json:"name"`                 // 分组显示名
-	ParentID   string   `json:"parentId,omitempty"`   // 父分组 ID；空 = 顶层
-	BoardTitle string   `json:"boardTitle,omitempty"` // 看板模式中间标题（可空）
-	Order      int      `json:"order"`                // 同级排序权重
-	Hosts      []string `json:"hosts"`                // 该节点直接包含的 Host 名称
+	ID       string   `json:"id"`                 // 分组唯一 ID
+	Name     string   `json:"name"`               // 分组显示名
+	ParentID string   `json:"parentId,omitempty"` // 父分组 ID；空 = 顶层
+	Order    int      `json:"order"`              // 同级排序权重
+	Hosts    []string `json:"hosts"`              // 该节点直接包含的 Host 名称
 }
 
 // DeleteStats 级联删除统计（供确认文案）
@@ -101,14 +100,11 @@ func (s *Store) Upsert(g Group) error {
 		if g.Order == 0 && existing.Order != 0 {
 			g.Order = existing.Order
 		}
-		if g.BoardTitle == "" && existing.BoardTitle != "" {
-			g.BoardTitle = existing.BoardTitle
-		}
 		// 未显式改父级时：若入参 ParentID 空且原有父级，保留（避免误升顶层）
 		// 真正改父级走 MoveGroup；创建子组时 ParentID 非空
 		if g.ParentID == "" && existing.ParentID != "" {
 			// 允许通过 Upsert 显式清空父级升为顶层（MoveGroup 也走这里的校验路径）
-			// 这里若调用方传空，视为「未改父」保留 —— 与 BoardTitle 策略一致
+			// 这里若调用方传空，视为「未改父」保留
 			g.ParentID = existing.ParentID
 		}
 	}
@@ -223,22 +219,6 @@ func (s *Store) ReorderGroups(parentID string, orderedIDs []string) error {
 	for i, id := range siblings {
 		s.data[id].Order = i
 	}
-	return s.saveLocked()
-}
-
-// SetBoardTitle 设置看板中间标题；title 为空表示清空
-func (s *Store) SetBoardTitle(id, title string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	title = strings.TrimSpace(title)
-	if id == "" {
-		return fmt.Errorf("分组 ID 不能为空")
-	}
-	g, ok := s.data[id]
-	if !ok {
-		return fmt.Errorf("分组 %s 不存在", id)
-	}
-	g.BoardTitle = title
 	return s.saveLocked()
 }
 

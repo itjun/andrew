@@ -2,7 +2,6 @@ import type { AppOs } from "@/react/lib/platform";
 
 export const SETTINGS_SECTIONS = [
   { id: "look", label: "外观" },
-  { id: "board", label: "看板" },
   { id: "app", label: "应用" },
   { id: "shortcuts", label: "热键" },
   { id: "about", label: "关于" },

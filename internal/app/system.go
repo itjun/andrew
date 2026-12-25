@@ -8,10 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"andrew/internal/appdata"
-	"andrew/internal/boardhttp"
 	"andrew/internal/desktop"
-	"andrew/internal/groupid"
 	"andrew/internal/macui"
 	"andrew/internal/monitor"
 	"andrew/internal/prochide"
@@ -75,79 +72,6 @@ func (s *System) applyAppearanceOnWindow(win *application.WebviewWindow) {
 	}
 	macui.SetWindowAppearance(win, mode)
 	windowmaterial.SetAppearance(win, string(mode))
-}
-
-// BoardHTTPConfig 看板 HTTP 网关配置（供前端设置页）。
-type BoardHTTPConfig struct {
-	Enabled bool `json:"enabled"`
-	Port    int  `json:"port"`
-}
-
-// GetBoardHTTPConfig 返回当前看板 HTTP 开关与端口。
-func (s *System) GetBoardHTTPConfig() BoardHTTPConfig {
-	if s.boardHTTP != nil {
-		c := s.boardHTTP.Config()
-		return BoardHTTPConfig{Enabled: c.Enabled, Port: c.Port}
-	}
-	c := boardhttp.LoadConfig(appdata.DirName)
-	return BoardHTTPConfig{Enabled: c.Enabled, Port: c.Port}
-}
-
-// SetBoardHTTPConfig 保存并热重载看板 HTTP 监听。
-func (s *System) SetBoardHTTPConfig(cfg BoardHTTPConfig) error {
-	next := boardhttp.Config{Enabled: cfg.Enabled, Port: cfg.Port}
-	if next.Port <= 0 {
-		next.Port = boardhttp.DefaultPort
-	}
-	if err := boardhttp.SaveConfig(appdata.DirName, next); err != nil {
-		return err
-	}
-	if s.boardHTTP == nil {
-		(*App)(s).startBoardHTTP()
-		if s.boardHTTP == nil {
-			return fmt.Errorf("看板 HTTP 未启动")
-		}
-		return nil
-	}
-	return s.boardHTTP.Apply(next)
-}
-
-// ListBoardURLs 返回该分组在本机私网 IP 上的看板链接。
-// groupName 为空时只返回 http://ip:port 基址（设置页示例）。
-func (s *System) ListBoardURLs(groupName string) ([]string, error) {
-	groupName = strings.TrimSpace(groupName)
-	if groupName != "" {
-		if err := groupid.Validate(groupName); err != nil {
-			return nil, err
-		}
-	}
-	port := boardhttp.DefaultPort
-	if s.boardHTTP != nil {
-		c := s.boardHTTP.Config()
-		if !c.Enabled {
-			return nil, fmt.Errorf("看板 HTTP 未开启")
-		}
-		port = c.Port
-	} else {
-		c := boardhttp.LoadConfig(appdata.DirName)
-		if !c.Enabled {
-			return nil, fmt.Errorf("看板 HTTP 未开启")
-		}
-		port = c.Port
-	}
-	return boardhttp.BuildURLs(port, groupName), nil
-}
-
-// OpenBoardInBrowser 用系统浏览器打开该分组看板（取第一条私网 URL）。
-func (s *System) OpenBoardInBrowser(groupName string) error {
-	urls, err := s.ListBoardURLs(groupName)
-	if err != nil {
-		return err
-	}
-	if len(urls) == 0 {
-		return fmt.Errorf("无可用内网地址")
-	}
-	return openSystemURL(urls[0])
 }
 
 func openSystemURL(target string) error {

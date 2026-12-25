@@ -272,17 +272,10 @@ export function GroupPage({
     () => hosts.map((h) => h.name).join("\0"),
     [hosts],
   );
-  const boardTitle = useMemo(() => {
-    if (!canEditGroup) return "";
-    const g = session.groups.find((item) => item.id === groupId);
-    return (g?.boardTitle || "").trim();
-  }, [canEditGroup, groupId, session.groups]);
-
   const [columnOrder, setColumnOrder] = useState<GroupColumnKey[]>(readColumnOrder);
   const [sort, setSort] = useState(readTableSort);
   const [refreshing, setRefreshing] = useState(false);
-  const [boardBusy, setBoardBusy] = useState(false);
-  const boardFlash = useFlashMessage();
+  const ipFlash = useFlashMessage();
 
   const [agentStatuses, setAgentStatuses] = useState<Record<string, agentcli.Status>>({});
   const [latestAgentVersion, setLatestAgentVersion] = useState("");
@@ -301,7 +294,6 @@ export function GroupPage({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsName, setSettingsName] = useState("");
-  const [settingsBoardTitle, setSettingsBoardTitle] = useState("");
   const [settingsError, setSettingsError] = useState("");
 
   const overview = useQuery({
@@ -397,12 +389,12 @@ export function GroupPage({
 
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
 
-  const boardFlashRef = useRef(boardFlash);
-  boardFlashRef.current = boardFlash;
+  const ipFlashRef = useRef(ipFlash);
+  ipFlashRef.current = ipFlash;
   const copyIp = useCallback((ip: string) => {
     void copyText(ip)
-      .then(() => boardFlashRef.current.showToast(`已复制 ${ip}`))
-      .catch((err) => boardFlashRef.current.showError(`复制失败: ${formatErr(err)}`));
+      .then(() => ipFlashRef.current.showToast(`已复制 ${ip}`))
+      .catch((err) => ipFlashRef.current.showError(`复制失败: ${formatErr(err)}`));
   }, []);
 
   const columns: InteractiveColumn<GroupRow>[] = useMemo(
@@ -536,40 +528,9 @@ export function GroupPage({
     }
   }
 
-  async function copyBoardLink() {
-    if (!canEditGroup) return;
-    setBoardBusy(true);
-    boardFlash.clear();
-    try {
-      const urls = await api.listBoardURLs(groupId);
-      const url = (urls || [])[0];
-      if (!url) throw new Error("无可用内网地址");
-      await copyText(url);
-      boardFlash.showToast("看板链接已复制");
-    } catch (err) {
-      boardFlash.showError(`复制失败: ${formatErr(err)}`);
-    } finally {
-      setBoardBusy(false);
-    }
-  }
-
-  async function openBoardBrowser() {
-    if (!canEditGroup) return;
-    setBoardBusy(true);
-    boardFlash.clear();
-    try {
-      await api.openBoardInBrowser(groupId);
-    } catch (err) {
-      boardFlash.showError(`打开失败: ${formatErr(err)}`);
-    } finally {
-      setBoardBusy(false);
-    }
-  }
-
   function openGroupSettings() {
     if (!canEditGroup) return;
     setSettingsName(groupLabel);
-    setSettingsBoardTitle(boardTitle);
     setSettingsError("");
     setSettingsOpen(true);
   }
@@ -591,10 +552,6 @@ export function GroupPage({
       let effectiveId = groupId;
       if (nextName !== groupLabel) {
         effectiveId = await api.renameGroup(groupId, nextName);
-      }
-      const nextBoard = settingsBoardTitle.trim();
-      if (nextBoard !== boardTitle) {
-        await api.setBoardTitle(effectiveId, nextBoard);
       }
       setSettingsOpen(false);
       await session.refresh();
@@ -634,7 +591,7 @@ export function GroupPage({
     >
       {/* 内容区四周 16px 安全边距：白色平面上直接放扁平表格 */}
       <div className="workbench-group @container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">
-        <FlashNotices flash={boardFlash} />
+        <FlashNotices flash={ipFlash} />
         <div className="workbench-group-heading flex flex-wrap items-center justify-between gap-4 pb-1">
           <div className="min-w-0"><h1 className="text-[20px] font-semibold wrap-anywhere">{groupLabel}</h1><p className="mt-1 text-[12px] text-muted">{summaryText}</p></div>
         </div>
@@ -643,11 +600,9 @@ export function GroupPage({
             检查 Agent
           </Button>
           {isAgentCheckOpen ? <AgentFleetCheckDialog hosts={hosts.map(host => host.name)} latestVersion={latestAgentVersion} onClose={() => setIsAgentCheckOpen(false)} /> : null}
-          {canEditGroup && <>
-            <Button size="sm" variant="secondary" disabled={boardBusy} onClick={() => void copyBoardLink()}>复制链接</Button>
-            <Button size="sm" variant="secondary" disabled={boardBusy} onClick={() => void openBoardBrowser()}>快速打开</Button>
+          {canEditGroup && (
             <Button size="sm" variant="secondary" onClick={openGroupSettings}>分组设置</Button>
-          </>}
+          )}
           {hosts.length > 0 && <div className="workbench-group-toolbar-section flex items-center gap-2 pl-2 border-l border-line *:shrink-0">
             <Button size="sm" aria-pressed={onlyAlerts} onClick={() => setOnlyAlerts(!onlyAlerts)}>{onlyAlerts ? "清除告警筛选" : `查看告警 ${alertNames.size}`}</Button>
           </div>}
@@ -692,18 +647,6 @@ export function GroupPage({
                 value={settingsName}
                 placeholder="如 04-new-group"
                 onChange={(e) => setSettingsName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void saveGroupSettings();
-                }}
-              />
-            </Label>
-            <Label className="block">
-              <span className="mb-1.5 block text-sm text-muted">看板标题</span>
-              <Input
-                className={INPUT_CLASS}
-                value={settingsBoardTitle}
-                placeholder="看板正中标题，可空"
-                onChange={(e) => setSettingsBoardTitle(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void saveGroupSettings();
                 }}

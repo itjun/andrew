@@ -6,7 +6,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [项目术语](glossary.md) | 主机、分组、看板、通知和 Agent 的统一用语 |
+| [项目术语](glossary.md) | 主机、分组、通知和 Agent 的统一用语 |
 | [设计文档索引](design/README.md) | 设计规范与色彩规划 |
 | [视觉与交互规范](design/specification.md) | UI、CSS、主题、动效和窗口壳层改动的统一依据 |
 

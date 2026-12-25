@@ -71,13 +71,6 @@ export function ReorderHosts(groupID: string, orderedNames: string[] | null): $C
 }
 
 /**
- * SetBoardTitle 设置分组看板中间标题；title 为空表示清空
- */
-export function SetBoardTitle(id: string, title: string): $CancellablePromise<void> {
-    return $Call.ByID(3077497162, id, title);
-}
-
-/**
  * SubtreeHostNames 返回分组子树内主机名
  */
 export function SubtreeHostNames(id: string): $CancellablePromise<string[] | null> {

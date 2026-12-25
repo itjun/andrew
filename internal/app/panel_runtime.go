@@ -81,7 +81,7 @@ func (a *App) bootstrapPanelState() error {
 			if !containsPanelGroup(next.Groups, groupID) {
 				next.Groups = append(next.Groups, panelstore.PanelGroup{
 					ID: groupID, Name: groupID, ParentID: g.ParentID,
-					BoardTitle: g.BoardTitle, Order: g.Order,
+					Order: g.Order,
 				})
 			}
 			for i := range next.Hosts {
@@ -316,7 +316,7 @@ func panelGroupsAsLegacy(state panelstore.State) []groups.Group {
 		}
 		out = append(out, groups.Group{
 			ID: group.ID, Name: group.Name, ParentID: group.ParentID,
-			BoardTitle: group.BoardTitle, Order: group.Order, Hosts: members,
+			Order: group.Order, Hosts: members,
 		})
 	}
 	// panel JSON 里分组的存储顺序不等于展示顺序，与 groups.Store.List 一样按 Order 升序返回

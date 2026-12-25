@@ -57,7 +57,7 @@ func legacyBackupPanelState(current panelstore.State, data *legacyBackupData) (*
 		}
 		next.Groups = append(next.Groups, panelstore.PanelGroup{
 			ID: id, Name: id, ParentID: group.ParentID,
-			BoardTitle: group.BoardTitle, Order: group.Order,
+			Order: group.Order,
 		})
 		if group.Order == 0 {
 			next.Groups[len(next.Groups)-1].Order = index

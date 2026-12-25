@@ -128,9 +128,6 @@ const apiImpl = {
   },
   renameGroup: (id: string, newName: string): Promise<string> =>
     str(Groups.RenameGroup(id, newName)),
-  setBoardTitle: async (id: string, title: string): Promise<void> => {
-    await Groups.SetBoardTitle(id, title);
-  },
   moveGroup: async (id: string, parentID: string): Promise<void> => {
     await Groups.MoveGroup(id, parentID);
   },
@@ -580,19 +577,6 @@ const apiImpl = {
   windowThemeReady: (revision: number): Promise<boolean> => System.WindowThemeReady(revision),
   /** 本机已安装的字体家族（设置页「自定义字体」列表） */
   listSystemFonts: (): Promise<sysfonts.SystemFont[]> => arr(System.ListSystemFonts()),
-  /** 看板 HTTP 配置 */
-  getBoardHTTPConfig: (): Promise<main.BoardHTTPConfig> =>
-    must(System.GetBoardHTTPConfig()),
-  setBoardHTTPConfig: async (cfg: main.BoardHTTPConfig): Promise<void> => {
-    await System.SetBoardHTTPConfig(cfg);
-  },
-  /** 该分组看板内网链接列表 */
-  listBoardURLs: (groupName: string): Promise<string[]> =>
-    arr(System.ListBoardURLs(groupName)),
-  /** 系统浏览器打开看板 */
-  openBoardInBrowser: async (groupName: string): Promise<void> => {
-    await System.OpenBoardInBrowser(groupName);
-  },
   /** 显示并聚焦主窗口 */
   focusMainWindow: async (): Promise<void> => {
     await System.FocusMainWindow();

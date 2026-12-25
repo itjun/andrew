@@ -12,7 +12,6 @@ import {
 import { Label } from "@/react/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
-import { InputNumber } from "@/react/components/ui/input-number";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Slider } from "@/react/components/ui/slider";
@@ -46,8 +45,6 @@ export function SettingsPage() {
   const settings = useSettings();
   const os = detectAppOs();
   const flash = useFlashMessage();
-  const [boardEnabled, setBoardEnabled] = useState(true);
-  const [boardPort, setBoardPort] = useState(8888);
   const [restorePath, setRestorePath] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const launchAtLogin = useQuery({
@@ -79,23 +76,6 @@ export function SettingsPage() {
   const status = useQuery({
     queryKey: ["panel-config-status"],
     queryFn: () => api.getPanelConfigStatus(),
-  });
-  const boardUrls = useQuery({
-    queryKey: ["board-http-urls", boardEnabled, boardPort],
-    queryFn: () => api.listBoardURLs(""),
-    enabled: boardEnabled,
-    retry: false,
-  });
-
-
-  useQuery({
-    queryKey: ["board-http-config"],
-    queryFn: async () => {
-      const cfg = await api.getBoardHTTPConfig();
-      setBoardEnabled(!!cfg.enabled);
-      setBoardPort(cfg.port > 0 ? cfg.port : 8888);
-      return cfg;
-    },
   });
 
   const changed =
@@ -167,61 +147,6 @@ export function SettingsPage() {
               <span className="text-sm tabular-nums">{settings.fontSize} px</span>
             </SettingRow>
             <SettingRow label="字体预览"><div className="flex w-full max-w-[640px] min-w-0 flex-wrap items-center gap-x-6 gap-y-3 rounded-control bg-raised p-3 text-sm wrap-anywhere"><SansFontPreview /><MonoFontPreview /></div></SettingRow>
-        </SettingsSectionBlock> : null}
-
-        {session.settingsSection === "board" ? <SettingsSectionBlock id="board">
-            <SettingRow label="内网看板">
-              <Switch
-                className="mr-3"
-                aria-label="内网看板"
-                checked={boardEnabled}
-                onChange={(enabled) => {
-                  setBoardEnabled(enabled);
-                  void api
-                    .setBoardHTTPConfig({ enabled, port: boardPort })
-                    .then(() => flash.showToast(enabled ? "看板已开启" : "看板已关闭"))
-                    .catch((error) => flash.showError(formatErr(error)));
-                }}
-              />
-              <Label className="inline-flex items-center gap-2 text-sm">
-                端口
-                <InputNumber
-                  aria-label="看板端口"
-                  min={1}
-                  max={65535}
-                  value={boardPort}
-                  onCommit={(port) => {
-                    if (port === boardPort) return;
-                    setBoardPort(port);
-                    void api
-                      .setBoardHTTPConfig({ enabled: boardEnabled, port })
-                      .then(() => {
-                        flash.showToast(`看板端口已设为 ${port}`);
-                        void boardUrls.refetch();
-                      })
-                      .catch((error) => flash.showError(formatErr(error)));
-                  }}
-                />
-              </Label>
-            </SettingRow>
-            <SettingRow label="示例链接">
-              <div className="flex flex-col gap-1 text-sm">
-                {(boardUrls.data || []).length ? (
-                  (boardUrls.data || []).map((url) => (
-                    <code key={url} className="break-all text-xs text-muted">
-                      {url}
-                    </code>
-                  ))
-                ) : (
-                  <span className="text-muted">
-                    {boardEnabled ? "暂无私网 IP，可用 127.0.0.1" : "未开启"}
-                  </span>
-                )}
-              </div>
-              <Button disabled={!boardEnabled} onClick={() => void boardUrls.refetch()}>
-                刷新
-              </Button>
-            </SettingRow>
         </SettingsSectionBlock> : null}
 
         {session.settingsSection === "app" ? <SettingsSectionBlock id="app">

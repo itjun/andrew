@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "./workspace.css";
 
-@custom-variant dark (&:where(.dark, .dark *, .board-mode, .board-mode *, .board-dialog, .board-dialog *, .board-http, .board-http *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* shadcn 的语义色直接读取所在区域的 Andrew 色板，切换外观和大屏局部主题时一起更新。 */
 @theme inline {
@@ -141,7 +141,7 @@
     "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei",
     "Helvetica Neue", Arial, system-ui, sans-serif;
   /* 等宽：用户在设置里选了等宽字体时由 state/settings.tsx 写入 --app-font-mono，
-     没选就回落到系统等宽栈。board.css / local.css / code-surface.tsx 直接引用 var(--font-mono) 会一起跟着变。 */
+     没选就回落到系统等宽栈。local.css / code-surface.tsx 直接引用 var(--font-mono) 会一起跟着变。 */
   --font-mono: var(
     --app-font-mono,
     ui-monospace,
@@ -169,11 +169,7 @@
   --drop-shadow-*: initial;
 }
 
-/* 独立看板和应用内看板使用同一套深色角色。 */
-html.dark,
-html.board-http,
-.board-mode,
-.board-dialog {
+html.dark {
   --color-rail: #20232b;
   --color-sidebar: #272b34;
   --color-canvas: #181818;
@@ -349,10 +345,7 @@ html.malt {
   --color-panel: #fef8ec;
 }
 
-html.dark.malt,
-html.board-http.malt,
-html.malt .board-mode,
-html.malt .board-dialog {
+html.dark.malt {
   --color-rail: #221f1a;
   --color-sidebar: #2b2721;
   --color-canvas: #161410;
@@ -455,8 +448,6 @@ html.malt .host-card-selection,
 html.malt .config-data-safety,
 html.malt .config-data-backup-location-action,
 html.malt .config-data-backup-action,
-html.malt .board-host__trend,
-html.malt .board-app-list .board-app-list__more:not(.is-critical, .is-unknown),
 html.malt .host-home-scroll-hint {
   color: var(--color-link);
 }
@@ -534,10 +525,7 @@ html.malt .settings-appearance input:focus-visible + .settings-appearance-frame 
 
   /* 暗色选区底是可访问实蓝，正文 ink 半透明白不够 4.5:1，改实白字。 */
   html.dark .react-root ::selection,
-  html.dark .react-popup ::selection,
-  html.board-http ::selection,
-  .board-mode ::selection,
-  .board-dialog ::selection {
+  html.dark .react-popup ::selection {
     color: #ffffff;
   }
 
@@ -561,7 +549,7 @@ html.malt .settings-appearance input:focus-visible + .settings-appearance-frame 
   }
 }
 
-/* 放在层外，盖过后加载的组件样式。看板、终端、浮层、路径条都不出滚动条。 */
+/* 放在层外，盖过后加载的组件样式。终端、浮层、路径条都不出滚动条。 */
 html,
 html * {
   scrollbar-width: none !important;

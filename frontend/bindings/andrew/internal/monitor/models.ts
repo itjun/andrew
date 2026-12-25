@@ -138,7 +138,7 @@ export interface DiskInfo {
     "percent": number;
 
     /**
-     * Kind：disk=物理盘/zpool（看板总量）；mount=挂载分区（列表与告警）；空视为 mount
+     * Kind：disk=物理盘/zpool；mount=挂载分区（列表与告警）；空视为 mount
      */
     "kind": string;
 }

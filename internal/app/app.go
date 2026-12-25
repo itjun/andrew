@@ -15,7 +15,6 @@ import (
 	"andrew/internal/alerthistory"
 	"andrew/internal/appdata"
 	"andrew/internal/appsession"
-	"andrew/internal/boardhttp"
 	"andrew/internal/certnotify"
 	"andrew/internal/desktop"
 	"andrew/internal/groups"
@@ -79,8 +78,6 @@ type App struct {
 	app        *application.App
 	mainWindow *application.WebviewWindow
 	notifier   *notifications.NotificationService
-
-	boardHTTP *boardhttp.Server // 内网只读看板 HTTP 网关
 
 	themeAppearance        macui.AppearanceMode // light / dark / auto，由前端设置同步
 	themeMu                sync.Mutex           // themeAppearance / appearanceLastDark 的锁（Linux 外观监听与聚焦核对并发读写）
@@ -156,7 +153,7 @@ func NewApp(resources Resources) *application.App {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(resources.Frontend),
 		},
-		// 单实例：重复启动不落第二份进程（双开会撞存储与看板端口），而是
+		// 单实例：重复启动不落第二份进程（双开会撞存储），而是
 		// 把已运行实例的主窗拉到前台后自身退出。锁在 application.New 内
 		// 获取，晚于 main.go 重启接力的 1.5s 等待，更新重启不受影响；
 		// build.py 编译前也会先杀旧进程。UniqueID 取模块名，不随用户可见
@@ -289,7 +286,6 @@ func NewApp(resources Resources) *application.App {
 		}()
 		core.startAlertPollKeepalive()
 		core.startLocalDiskStartupCheck()
-		core.startBoardHTTP()
 		core.updates.start()
 	})
 	win.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) {
@@ -453,9 +449,6 @@ func (a *App) shutdown() {
 	if a.panelConfigStop != nil {
 		close(a.panelConfigStop)
 		a.panelConfigStop = nil
-	}
-	if a.boardHTTP != nil {
-		a.boardHTTP.Stop()
 	}
 	if a.mainWindow != nil {
 		a.saveMainWindowGeom()

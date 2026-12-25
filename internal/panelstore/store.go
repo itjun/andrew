@@ -55,12 +55,11 @@ type PanelHost struct {
 }
 
 type PanelGroup struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	ParentID   string `json:"parentId,omitempty"`
-	BoardTitle string `json:"boardTitle,omitempty"`
-	Order      int    `json:"order"`
-	Color      string `json:"color,omitempty"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parentId,omitempty"`
+	Order    int    `json:"order"`
+	Color    string `json:"color,omitempty"`
 }
 
 // ConfigFile stores the last known raw content of a config file. Keeping the

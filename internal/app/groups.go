@@ -43,7 +43,7 @@ func (s *Groups) UpsertGroup(g groups.Group) error {
 		return s.mutatePanelGroups(func(state *panelstore.State) error {
 			return upsertPanelGroup(state, panelstore.PanelGroup{
 				ID: g.ID, Name: g.Name, ParentID: strings.TrimSpace(g.ParentID),
-				BoardTitle: strings.TrimSpace(g.BoardTitle), Order: g.Order,
+				Order: g.Order,
 			})
 		})
 	}
@@ -83,27 +83,6 @@ func (s *Groups) RenameGroup(id, newName string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(newName), nil
-}
-
-// SetBoardTitle 设置分组看板中间标题；title 为空表示清空
-func (s *Groups) SetBoardTitle(id, title string) error {
-	if a := (*App)(s); a != nil && a.panelStore != nil {
-		return s.mutatePanelGroups(func(state *panelstore.State) error {
-			idx := panelGroupIndex(*state, id)
-			if idx < 0 {
-				return fmt.Errorf("分组 %s 不存在", strings.TrimSpace(id))
-			}
-			state.Groups[idx].BoardTitle = strings.TrimSpace(title)
-			return nil
-		})
-	}
-	if s.groups == nil {
-		return fmt.Errorf("分组存储未初始化")
-	}
-	if err := s.groups.SetBoardTitle(id, title); err != nil {
-		return err
-	}
-	return s.syncPanelModel()
 }
 
 // MoveGroup 将分组移到新父级；parentID 空表示升为顶层
@@ -271,9 +250,6 @@ func upsertPanelGroup(state *panelstore.State, next panelstore.PanelGroup) error
 		current := state.Groups[idx]
 		if next.Order == 0 && current.Order != 0 {
 			next.Order = current.Order
-		}
-		if next.BoardTitle == "" {
-			next.BoardTitle = current.BoardTitle
 		}
 		if next.Color == "" {
 			next.Color = current.Color
@@ -564,7 +540,7 @@ func (s *Groups) syncPanelModel() error {
 		for _, g := range legacy {
 			state.Groups = append(state.Groups, panelstore.PanelGroup{
 				ID: g.ID, Name: g.Name, ParentID: g.ParentID,
-				BoardTitle: g.BoardTitle, Order: g.Order, Color: colors[g.ID],
+				Order: g.Order, Color: colors[g.ID],
 			})
 			for order, host := range g.Hosts {
 				membership[host] = struct {

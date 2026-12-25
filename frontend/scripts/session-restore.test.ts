@@ -49,7 +49,7 @@ test.each([
   { workspace: "local", localSection: "network" },
   { workspace: "notify", notifySection: "setup" },
   { workspace: "config", configSection: "ssh" },
-  { workspace: "config", settingsOpen: true, settingsSection: "board" },
+  { workspace: "config", settingsOpen: true, settingsSection: "app" },
   { workspace: "remote", homeView: "group", activeGroupId: "dev", activeHost: "" },
 ])("重启恢复上次离开的页面 %j", (nav) => {
   expect(restoredSession(nav)).toMatchObject(nav);

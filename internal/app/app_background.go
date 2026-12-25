@@ -23,7 +23,7 @@ func (a *App) shouldQuit() bool {
 	return true
 }
 
-// hideToBackground 隐藏主窗，不销毁 WebView，前端轮询与看板 HTTP 继续跑。
+// hideToBackground 隐藏主窗，不销毁 WebView，前端轮询继续跑。
 // macOS：切到 Accessory，Dock / Cmd-Tab 不显示，菜单栏 extra 保留。
 // Windows：从任务栏拿掉，只留右下角托盘；右键「退出应用」才真正退出。
 func (a *App) hideToBackground() {

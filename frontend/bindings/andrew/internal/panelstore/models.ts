@@ -24,7 +24,6 @@ export interface PanelGroup {
     "id": string;
     "name": string;
     "parentId"?: string;
-    "boardTitle"?: string;
     "order": number;
     "color"?: string;
 }

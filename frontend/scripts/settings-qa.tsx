@@ -10,7 +10,6 @@ const os = params.get("os") || "mac";
 Object.defineProperty(navigator, "platform", { configurable: true, value: os === "mac" ? "MacIntel" : os === "win" ? "Win32" : "Linux x86_64" });
 Object.defineProperty(navigator, "userAgent", { configurable: true, value: os === "mac" ? "Macintosh" : os === "win" ? "Windows NT 10.0" : "Linux" });
 localStorage.setItem("1pannel-react-nav", JSON.stringify({ workspace: "remote", settingsOpen: true, settingsSection: params.get("section") || "look" }));
-let board = { enabled: true, port: 8888 };
 let launchAtLogin = params.get("startup") !== "off";
 let operation = "尚无原生写入";
 const record = (value: string) => { operation = value; window.dispatchEvent(new Event("settings-qa-operation")); };
@@ -27,9 +26,6 @@ Object.assign(api, {
     record(`开机启动：${value}`);
     return { enabled: launchAtLogin, supported: true, reason: "" };
   },
-  getBoardHTTPConfig: async () => ({ ...board }),
-  setBoardHTTPConfig: async (value: typeof board) => { board = { ...value }; record(`内网看板：${board.enabled} / ${board.port}`); },
-  listBoardURLs: async () => board.enabled ? [`http://192.168.1.8:${board.port}`] : [],
   listTerminalApps: async () => [
     { id: "default", name: os === "mac" ? "Terminal" : os === "win" ? "Windows Terminal" : "GNOME Terminal", default: true, supportsWindow: true },
     { id: "other", name: os === "mac" ? "iTerm2" : os === "win" ? "PowerShell" : "Konsole", supportsWindow: false },
@@ -55,7 +51,6 @@ const { useThemeKey } = await import("@/react/lib/use-theme-mode");
 const { ChartHost, lineOption } = await import("@/react/components/monitor/charts");
 const { ResourceRing } = await import("@/react/components/ui/resource-ring");
 const { Meter } = await import("@/react/components/ui/meter");
-await import("@/react/components/board/board.css");
 
 function PaletteMonitorFixture() {
   const theme = useThemeKey();
@@ -75,7 +70,6 @@ function PaletteMonitorFixture() {
     <ChartHost option={option} height={240} />
     <output className="sr-only" aria-label="图表配色">{JSON.stringify(option.color)}</output>
     <div className="flex items-center gap-4 py-6"><span>磁盘使用</span><Meter value={87} segments={20} /></div>
-    <div className="board-dialog p-4"><span>应用内看板深色面</span><Meter value={68} /></div>
   </div>;
 }
 

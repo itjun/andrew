@@ -285,7 +285,7 @@ export function fullestDisk(disks?: monitor.DiskInfo[] | null): monitor.DiskInfo
   return [...list].sort((a, b) => diskPercent(b) - diskPercent(a))[0];
 }
 
-/** 圆环、看板标红用的读数（只有 CPU / 内存 / 磁盘使用率 / load1）；告警推送用 alertReading */
+/** 圆环标红用的读数（只有 CPU / 内存 / 磁盘使用率 / load1）；告警推送用 alertReading */
 export function resourceReading(
   kind: "cpu" | "mem" | "disk" | "load",
   ov?: monitor.Overview | null,

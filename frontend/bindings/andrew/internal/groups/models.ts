@@ -36,11 +36,6 @@ export interface Group {
     "parentId"?: string;
 
     /**
-     * 看板模式中间标题（可空）
-     */
-    "boardTitle"?: string;
-
-    /**
      * 同级排序权重
      */
     "order": number;

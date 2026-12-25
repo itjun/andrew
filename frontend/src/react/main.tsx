@@ -2,7 +2,6 @@ import { createRoot } from "react-dom/client";
 import { hasDesktopBridge, restoreApplicationPreferences } from "@/react/lib/application-data";
 import { TooltipLayer } from "@/react/components/ui/tooltip";
 import { applySavedFont } from "@/react/lib/utils";
-import { boardGroupFromPath } from "@/api/board-http";
 import "@/react/styles/globals.css";
 
 document.addEventListener(
@@ -16,34 +15,22 @@ document.addEventListener(
 const rootEl = document.getElementById("app");
 async function start() {
   if (!rootEl) return;
-  const boardGroup = boardGroupFromPath(location.pathname);
-  if (!boardGroup && hasDesktopBridge()) {
+  if (hasDesktopBridge()) {
     await restoreApplicationPreferences();
     const { hydrateNotifySettings } = await import("@/react/state/settings");
     await hydrateNotifySettings();
   }
-  applySavedFont(!!boardGroup);
+  applySavedFont();
   rootEl.replaceChildren();
   rootEl.classList.add("react-root");
   const root = createRoot(rootEl);
-  if (boardGroup) {
-    const { BoardPage } = await import("@/react/pages/board");
-    document.documentElement.classList.add("board-http");
-    root.render(
-      <>
-        <BoardPage groupId={boardGroup} />
-        <TooltipLayer />
-      </>,
-    );
-  } else {
-    const { App } = await import("@/react/App");
-    root.render(
-      <>
-        <App />
-        <TooltipLayer />
-      </>,
-    );
-  }
+  const { App } = await import("@/react/App");
+  root.render(
+    <>
+      <App />
+      <TooltipLayer />
+    </>,
+  );
 }
 void start().catch((error: unknown) => {
   if (!rootEl) return;

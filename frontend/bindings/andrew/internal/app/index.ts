@@ -55,7 +55,6 @@ export type {
     ApplicationBackup,
     ApplicationPreferences,
     BackupPreview,
-    BoardHTTPConfig,
     CertPairCheck,
     ComponentDetail,
     ComponentInstance,
