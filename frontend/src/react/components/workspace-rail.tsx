@@ -8,7 +8,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -32,6 +31,7 @@ import { readSettings } from "@/react/state/settings";
 import { useSidebar } from "@/react/state/sidebar";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { useHostCards } from "@/react/lib/use-host-cards";
+import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragMoveEvent } from "@dnd-kit/core";
 import type { HostCardEntry } from "@/utils/hostCardPoller";
 import {
   buildRailGroups,
@@ -43,7 +43,6 @@ import {
 
 const RAIL_ORDER_KEY = "1pannel-rail-order";
 const VISITED_GROUPS_KEY = "1pannel-visited-groups";
-const RAIL_ENTRY_MIME = "application/x-rail-entry";
 
 type GroupMenu = { id: string; x: number; y: number };
 
@@ -74,7 +73,6 @@ export function WorkspaceRail() {
   const [railOrder, setRailOrder] = useState(() => loadStringList(RAIL_ORDER_KEY));
   const [selectedHostNames, setSelectedHostNames] = useState<string[]>([]);
   const hostAnchorRef = useRef("");
-  const suppressHostClickRef = useRef(false);
 
   const [hostMenu, setHostMenu] = useState<HostContextMenuState | null>(null);
   const [groupMenu, setGroupMenu] = useState<GroupMenu | null>(null);
@@ -169,58 +167,21 @@ export function WorkspaceRail() {
     if (hostNames.length > 0) session.reorderOpenedHosts(hostNames);
   }
 
-  function startRailDrag(event: DragEvent<HTMLButtonElement>, key: string) {
-    suppressHostClickRef.current = true;
-    setHoverKey("");
-    setRailDrop(null);
-    setRailDragKey(key);
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData(RAIL_ENTRY_MIME, key);
-    event.dataTransfer.setData("text/plain", key);
-    if (railItems.some((item) => item.kind === "group" && item.key === key)) {
-      const block = event.currentTarget.closest<HTMLElement>("[data-rail-group]");
-      if (block) {
-        const rect = block.getBoundingClientRect();
-        event.dataTransfer.setDragImage(block, event.clientX - rect.left, event.clientY - rect.top);
-      }
-    }
-  }
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
-  function dropAt(event: DragEvent<HTMLButtonElement>, targetKey: string, sourceKey: string) {
-    const sourceIsTopLevel = railItems.some((item) =>
-      (item.kind === "group" && item.key === sourceKey) || (item.kind === "host" && item.name === sourceKey),
-    );
-    const block = event.currentTarget.closest<HTMLElement>("[data-rail-group]");
-    const target = sourceIsTopLevel && block ? block : event.currentTarget;
-    const rect = target.getBoundingClientRect();
-    return resolveRailDrop(railItems, sourceKey, targetKey, event.clientY < rect.top + rect.height / 2);
-  }
-
-  function overRailEntry(event: DragEvent<HTMLButtonElement>, key: string) {
-    if (!Array.from(event.dataTransfer.types).includes(RAIL_ENTRY_MIME)) return;
-    const drop = dropAt(event, key, railDragKey);
-    setRailDrop(drop);
-    if (!drop) return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "move";
-  }
-
-  function dropRailEntry(event: DragEvent<HTMLButtonElement>, key: string) {
-    if (!Array.from(event.dataTransfer.types).includes(RAIL_ENTRY_MIME)) return;
-    event.preventDefault();
-    const source = event.dataTransfer.getData(RAIL_ENTRY_MIME) || railDragKey;
-    const drop = dropAt(event, key, source);
-    setRailDrop(null);
-    if (drop) moveRailEntry(source, drop);
+  function railTarget({ active, over, activatorEvent, delta }: DragMoveEvent) {
+    if (!over || !(activatorEvent instanceof PointerEvent)) return null;
+    const source = String(active.id);
+    const topLevel = railItems.some((item) => (item.kind === "group" ? item.key : item.name) === source);
+    const block = topLevel ? over.data.current?.row?.current?.closest("[data-rail-group]") : null;
+    const rect = block?.getBoundingClientRect() ?? over.rect;
+    return resolveRailDrop(railItems, source, String(over.id), activatorEvent.clientY + delta.y < rect.top + rect.height / 2);
   }
 
   function endRailDrag() {
     setHoverKey("");
     setRailDragKey("");
     setRailDrop(null);
-    window.setTimeout(() => {
-      suppressHostClickRef.current = false;
-    }, 0);
   }
 
   /** 右键主机行：只弹主机操作菜单，不切换主机、不改多选。行在多选里就作用于整个多选。 */
@@ -271,7 +232,7 @@ export function WorkspaceRail() {
         dragging={railDragKey === name}
         dropEdge={railDrop?.key === name ? (railDrop.before ? "before" : "after") : null}
         onPointerDown={(e) => {
-          if (e.button !== 0 || suppressHostClickRef.current) return;
+          if (e.button !== 0) return;
           if (e.metaKey || e.ctrlKey) {
             e.preventDefault();
             setSelectedHostNames((prev) => {
@@ -303,10 +264,6 @@ export function WorkspaceRail() {
           e.stopPropagation();
           openHostMenu(name, e.clientX, e.clientY);
         }}
-        onDragStart={(e) => startRailDrag(e, name)}
-        onDragOver={(e) => overRailEntry(e, name)}
-        onDrop={(e) => dropRailEntry(e, name)}
-        onDragEnd={endRailDrag}
       />
     );
   }
@@ -374,6 +331,16 @@ export function WorkspaceRail() {
               }}
             />
             {railItems.length > 0 ? <div className="h-2 shrink-0" /> : null}
+            <DndContext sensors={sensors} collisionDetection={pointerWithin}
+              onDragStart={({ active }) => { setHoverKey(""); setRailDragKey(String(active.id)); }}
+              onDragMove={(event) => setRailDrop(railTarget(event))}
+              onDragOver={(event) => setRailDrop(railTarget(event))}
+              onDragCancel={endRailDrag}
+              onDragEnd={(event) => {
+                const target = railTarget(event);
+                endRailDrag();
+                if (target) moveRailEntry(String(event.active.id), target);
+              }}>
             {railItems.map((item) => {
               if (item.kind === "host") return hostRow(item.name, false);
               return (
@@ -402,7 +369,7 @@ export function WorkspaceRail() {
                   dragging={false}
                   dropEdge={null}
                   onPointerDown={(e) => {
-                    if (e.button !== 0 || suppressHostClickRef.current) return;
+                    if (e.button !== 0) return;
                     clearHostSelection();
                     session.openGroup(item.id);
                   }}
@@ -410,10 +377,6 @@ export function WorkspaceRail() {
                     e.preventDefault();
                     setGroupMenu({ id: item.id, x: e.clientX, y: e.clientY });
                   }}
-                  onDragStart={(e) => startRailDrag(e, item.key)}
-                  onDragOver={(e) => overRailEntry(e, item.key)}
-                  onDrop={(e) => dropRailEntry(e, item.key)}
-                  onDragEnd={endRailDrag}
                 />
                 {item.hosts.map((name) => hostRow(name, true))}
                 {railDrop?.key === item.key ? (
@@ -427,6 +390,7 @@ export function WorkspaceRail() {
               </div>
               );
             })}
+            </DndContext>
           </>
         ) : null}
       </div>
@@ -526,10 +490,6 @@ function RailSessionRow({
   onPointerDown,
   onActivate,
   onContextMenu,
-  onDragStart,
-  onDragOver,
-  onDrop,
-  onDragEnd,
 }: {
   entryKey: string;
   label: string;
@@ -546,14 +506,12 @@ function RailSessionRow({
   onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onActivate: () => void;
   onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => void;
-  onDragStart: (event: DragEvent<HTMLButtonElement>) => void;
-  onDragOver: (event: DragEvent<HTMLButtonElement>) => void;
-  onDrop: (event: DragEvent<HTMLButtonElement>) => void;
-  onDragEnd: () => void;
 }) {
+  const { listeners, setNodeRef: setDrag, node } = useDraggable({ id: entryKey });
+  const { setNodeRef: setDrop } = useDroppable({ id: entryKey, data: { row: node } });
   return (
     <Button variant="row"
-      draggable
+      ref={(element) => { setDrag(element); setDrop(element); }}
       data-rail-key={entryKey}
       aria-current={active ? "page" : undefined}
       aria-pressed={selected}
@@ -567,12 +525,11 @@ function RailSessionRow({
         active ? "rail-item-active" : "text-muted",
         dragging && "opacity-40",
       )}
-      onPointerDown={onPointerDown}
+      onPointerDown={(event) => {
+        listeners?.onPointerDown(event);
+        onPointerDown(event);
+      }}
       onContextMenu={onContextMenu}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={onDragEnd}
     >
       {dropEdge === "before" ? (
         <span className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-accent" />
