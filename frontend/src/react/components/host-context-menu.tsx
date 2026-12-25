@@ -1,8 +1,5 @@
 import { Separator } from "@/react/components/ui/separator";
-import { Button } from "@/react/components/ui/button";
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
-
+import { ActionMenu, MenuItem } from "./ui/action-menu";
 export type HostContextMenuState = {
   host: string;
   hosts: string[];
@@ -33,37 +30,8 @@ export function HostContextMenu({
   onEdit,
   onDisconnect,
 }: Props) {
-  const elRef = useRef<HTMLDivElement>(null);
-  const lastMenuRef = useRef(menu);
-  if (menu) lastMenuRef.current = menu;
-  const { mounted, visible } = usePresence(!!menu, MOTION_MS.moderate);
-  const active = menu ?? lastMenuRef.current;
-
-  useLayoutEffect(() => {
-    if (!active || !elRef.current) return;
-    // 入场动画带 scale，getBoundingClientRect 会量小；offset 尺寸不受 transform 影响
-    const width = elRef.current.offsetWidth;
-    const height = elRef.current.offsetHeight;
-    const maxX = window.innerWidth - width - 8;
-    const maxY = window.innerHeight - height - 8;
-    const x = Math.max(8, Math.min(active.x, maxX));
-    const y = Math.max(8, Math.min(active.y, maxY));
-    elRef.current.style.left = `${x}px`;
-    elRef.current.style.top = `${y}px`;
-  }, [active, mounted]);
-
-  useEffect(() => {
-    if (!menu) return;
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [menu, onClose]);
-
-
-  if (!mounted || !active) return null;
-
+  if (!menu) return null;
+  const active = menu;
   const hosts = active.hosts.length > 0 ? active.hosts : [active.host];
   const batch = hosts.length > 1;
   const isPinned = pinned.includes(active.host);
@@ -72,82 +40,40 @@ export function HostContextMenu({
   if (batch) title = `已选 ${hosts.length} 台`;
 
   return (
-    <>
-      {/* 只在菜单真正打开时挡点击；离场动画阶段不要留下透明全屏遮罩 */}
-      {menu ? (
-        <div
-          className="fixed inset-0 z-[60]"
-          onMouseDown={onClose}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            onClose();
-          }}
-        />
-      ) : null}
-      <div
-        ref={elRef}
-        role="menu"
-        className="motion-menu-panel fixed z-[61] min-w-[160px] rounded-panel border border-line bg-surface py-1 text-sm text-ink"
-        data-open={visible ? "true" : "false"}
-        style={{ left: active.x, top: active.y }}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="truncate px-3 py-1.5 text-sm font-semibold text-ink">{title}</div>
-        <MenuItem
-          label="打开终端"
-          onClick={() => {
-            onClose();
-            onOpenInTerminal(hosts);
-          }}
-        />
-        <MenuItem
-          label={isPinned ? "取消置顶" : "置顶显示"}
-          disabled={batch}
-          onClick={() => {
-            onClose();
-            onTogglePin(active.host);
-          }}
-        />
-        <MenuItem
-          label="编辑主机"
-          disabled={batch}
-          onClick={() => {
-            onClose();
-            onEdit(active.host);
-          }}
-        />
-        <Separator className="my-1" />
-        <MenuItem
-          label="断开连接"
-          danger
-          onClick={() => {
-            onClose();
-            onDisconnect(hosts);
-          }}
-        />
-      </div>
-    </>
-  );
-}
-
-function MenuItem({
-  label,
-  onClick,
-  danger = false,
-  disabled = false,
-}: {
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <Button variant={danger ? "menu-danger" : "menu"}
-      role="menuitem"
-      disabled={disabled}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
+    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="min-w-[160px]">
+      <div className="truncate px-3 py-1.5 text-sm font-semibold text-ink">{title}</div>
+      <MenuItem
+        label="打开终端"
+        onClick={() => {
+          onClose();
+          onOpenInTerminal(hosts);
+        }}
+      />
+      <MenuItem
+        label={isPinned ? "取消置顶" : "置顶显示"}
+        disabled={batch}
+        onClick={() => {
+          onClose();
+          onTogglePin(active.host);
+        }}
+      />
+      <MenuItem
+        label="编辑主机"
+        disabled={batch}
+        onClick={() => {
+          onClose();
+          onEdit(active.host);
+        }}
+      />
+      <Separator className="my-1" />
+      <MenuItem
+        label="断开连接"
+        danger
+        onClick={() => {
+          onClose();
+          onDisconnect(hosts);
+        }}
+      />
+    </ActionMenu>
   );
 }

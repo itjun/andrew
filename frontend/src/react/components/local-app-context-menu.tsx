@@ -1,8 +1,6 @@
 import { Separator } from "@/react/components/ui/separator";
-import { Button } from "@/react/components/ui/button";
-import { useEffect, useRef } from "react";
+import { ActionMenu, MenuItem } from "./ui/action-menu";
 import type { localapps } from "@/api";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
 import { copyText } from "@/utils/clipboard";
 import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
 import { localLangLabel } from "@/utils/localLang";
@@ -26,39 +24,8 @@ export function LocalAppContextMenu({
   onDetail: (proc: localapps.ProcNode) => void;
   onKill: (proc: localapps.ProcNode) => void;
 }) {
-  const elRef = useRef<HTMLDivElement>(null);
-  const lastMenuRef = useRef(menu);
-  if (menu) lastMenuRef.current = menu;
-  const { mounted, visible } = usePresence(!!menu, MOTION_MS.moderate);
-  const active = menu ?? lastMenuRef.current;
-
-  useEffect(() => {
-    if (!active) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active, onClose]);
-
-  useEffect(() => {
-    if (!active || !elRef.current) return;
-    const rect = elRef.current.getBoundingClientRect();
-    const pad = 8;
-    let left = active.x;
-    let top = active.y;
-    if (left + rect.width > window.innerWidth - pad) {
-      left = Math.max(pad, window.innerWidth - rect.width - pad);
-    }
-    if (top + rect.height > window.innerHeight - pad) {
-      top = Math.max(pad, window.innerHeight - rect.height - pad);
-    }
-    elRef.current.style.left = `${left}px`;
-    elRef.current.style.top = `${top}px`;
-  }, [active]);
-
-  if (!mounted || !active) return null;
-  const current = active;
+  if (!menu) return null;
+  const current = menu;
   const proc = current.proc;
   const startCmd = (proc.cmd || "").trim();
   const cwd = (proc.cwd || "").trim();
@@ -120,78 +87,40 @@ export function LocalAppContextMenu({
   }
 
   return (
-    <>
-      <div
-        className="fixed inset-0 z-40"
-        onMouseDown={onClose}
-        onContextMenu={(event) => {
-          event.preventDefault();
+    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="[&_button]:h-9 [&_button:disabled]:opacity-40">
+      <MenuItem
+        label="查看详情"
+        onClick={() => {
+          onDetail(proc);
           onClose();
         }}
       />
-      <div
-        ref={elRef}
-        className="motion-menu-panel fixed z-50 min-w-[180px] rounded-panel border border-line bg-surface py-1"
-        data-open={visible ? "true" : "false"}
-        style={{ left: current.x, top: current.y }}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <MenuItem
-          label="查看详情"
-          onClick={() => {
-            onDetail(proc);
-            onClose();
-          }}
-        />
-        <Separator className="my-1" />
-        <MenuItem label="复制全部信息" onClick={() => void copyAll()} />
-        <MenuItem
-          label="复制启动命令"
-          disabled={!startCmd}
-          onClick={() => void copyStart()}
-        />
-        <MenuItem
-          label="复制 cd && cmd"
-          disabled={!cdAndCmd}
-          onClick={() => void copyCd()}
-        />
-        {canKill ? (
-          <>
-            <Separator className="my-1" />
-            <MenuItem
-              label="结束进程"
-              danger
-              onClick={() => {
-                onKill(proc);
-                onClose();
-              }}
-            />
-          </>
-        ) : null}
-      </div>
-    </>
-  );
-}
-
-function MenuItem({
-  label,
-  onClick,
-  disabled,
-  danger,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-}) {
-  return (
-    <Button variant={danger ? "menu-danger" : "menu"}
-      disabled={disabled}
-      className="block h-9 text-sm disabled:opacity-40"
-      onClick={onClick}
-    >
-      {label}
-    </Button>
+      <Separator className="my-1" />
+      <MenuItem label="复制全部信息" onClick={() => void copyAll()} />
+      <MenuItem
+        label="复制启动命令"
+        disabled={!startCmd}
+        onClick={() => void copyStart()}
+      />
+      <MenuItem
+        label="复制 cd && cmd"
+        disabled={!cdAndCmd}
+        onClick={() => void copyCd()}
+      />
+      {canKill ? (
+        <>
+          <Separator className="my-1" />
+          <MenuItem
+            label="结束进程"
+            danger
+            onClick={() => {
+              onKill(proc);
+              onClose();
+            }}
+          />
+        </>
+      ) : null}
+    </ActionMenu>
   );
 }
 

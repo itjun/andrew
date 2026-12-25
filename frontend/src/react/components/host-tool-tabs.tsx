@@ -1,7 +1,8 @@
 import { Button } from "@/react/components/ui/button";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Popup } from "@/react/components/ui/popup";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { MenuItem } from "./ui/action-menu";
 import { RailSelection } from "./rail-selection";
 import { cn } from "@/react/lib/utils";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
@@ -43,20 +44,9 @@ export function HostToolTabs() {
     pendingFocus.current = null;
     frame.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
   }, [selected]);
-  const anchor = useRef<HTMLButtonElement>(null);
   const [size, setSize] = useState({available: 0, widths: [] as number[], more: 76});
-  const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
   const focusLast = useRef(false);
-  useEffect(() => {
-    if (!open) return;
-    const id = requestAnimationFrame(() => {
-      const buttons =
-        menu.current?.querySelectorAll<HTMLButtonElement>("button");
-      buttons?.[focusLast.current ? buttons.length - 1 : 0]?.focus();
-    });
-    return () => cancelAnimationFrame(id);
-  }, [open]);
+  const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -123,77 +113,40 @@ export function HostToolTabs() {
         })}
       </div>
       {!!hidden.length && (
-        <Button variant="plain"
-          ref={anchor}
-          type="button"
-          className={cn(moreTab, open ? "rounded-t-control bg-item-selected font-semibold text-item-selected-text" : inactiveTab)}
-          aria-label={local ? "更多本机工具" : "更多主机工具"}
-          aria-expanded={open}
-          aria-haspopup="menu"
-          onClick={() => {
-            focusLast.current = false;
-            setOpen(!open);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-            e.preventDefault();
-            focusLast.current = e.key === "ArrowUp";
-            setOpen(true);
-          }}
-        >
-          更多
-          <ChevronDown size={14} />
-        </Button>
-      )}
-      <Popup
-        open={open && !!hidden.length}
-        anchorRef={anchor}
-        onClose={() => setOpen(false)}
-        className="min-w-40 p-1"
-      >
-        <div
-          ref={menu}
-          role="menu"
-          aria-label={local ? "更多本机工具" : "更多主机工具"}
-          onKeyDown={(e) => {
-            if (e.key === "Tab") {
-              setOpen(false);
-              anchor.current?.focus();
-              return;
-            }
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key))
-              return;
-            e.preventDefault();
-            const nodes = Array.from(
-              e.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
-            );
-            const current = nodes.indexOf(
-              document.activeElement as HTMLButtonElement,
-            );
-            const next =
-              e.key === "Home"
-                ? 0
-                : e.key === "End"
-                  ? nodes.length - 1
-                  : (current +
-                      (e.key === "ArrowDown" ? 1 : -1) +
-                      nodes.length) %
-                    nodes.length;
-            nodes[next]?.focus();
-          }}
-        >
-          {hidden.map((tool) => (
-            <Button variant="menu"
-              role="menuitem"
-              key={tool.id}
-              className="rounded-control text-sm focus-visible:outline-2 focus-visible:outline-accent-focus"
-              onClick={() => choose(tool.id)}
-            >
-              {tool.label}
+        <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
+          <Menu.Trigger asChild>
+            <Button variant="plain"
+              className={cn(moreTab, open ? "rounded-t-control bg-item-selected font-semibold text-item-selected-text" : inactiveTab)}
+              aria-label={local ? "更多本机工具" : "更多主机工具"}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  focusLast.current = true;
+                  setOpen(true);
+                }
+              }}>
+              更多
+              <ChevronDown size={14} />
             </Button>
-          ))}
-        </div>
-      </Popup>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content loop align="start" sideOffset={4} collisionPadding={8}
+              aria-label={local ? "更多本机工具" : "更多主机工具"}
+              onFocus={(event) => {
+                if (!focusLast.current) return;
+                focusLast.current = false;
+                event.currentTarget.querySelector<HTMLElement>('[role="menuitem"]:last-child')?.focus();
+              }}
+              onCloseAutoFocus={(event) => { if (pendingFocus.current) event.preventDefault(); }}
+              className="react-popup motion-popup z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-40 overflow-auto rounded-panel border border-border bg-popover p-1 text-popover-foreground outline-none">
+              {hidden.map((tool) => (
+                <MenuItem key={tool.id} label={tool.label} onClick={() => choose(tool.id)}
+                  className="rounded-control text-sm focus-visible:outline-2 focus-visible:outline-accent-focus" />
+              ))}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
       <div ref={measureRef} className="workbench-tab-measure pointer-events-none invisible absolute top-0 left-0 flex h-full w-max gap-0 [contain:layout]" aria-hidden="true">
         {tools.map(tool => <span data-tool-size className={toolTab} key={tool.id}>{tool.label}</span>)}
         <span data-more-size className={moreTab}>更多<ChevronDown size={14}/></span>

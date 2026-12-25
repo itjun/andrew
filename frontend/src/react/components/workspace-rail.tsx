@@ -1,3 +1,4 @@
+import { ActionMenu, MenuItem } from "./ui/action-menu";
 /**
  * WorkspaceRail — 二级标签栏：当前一级模块的分区 / 已打开主机与分组。
  */
@@ -31,7 +32,6 @@ import { readSettings } from "@/react/state/settings";
 import { useSidebar } from "@/react/state/sidebar";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { useHostCards } from "@/react/lib/use-host-cards";
-import { clampContextMenuPos } from "@/utils/contextMenuPos";
 import type { HostCardEntry } from "@/utils/hostCardPoller";
 import {
   buildRailGroups,
@@ -408,8 +408,7 @@ export function WorkspaceRail() {
                   }}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    const pos = clampContextMenuPos(e.clientX, e.clientY, 180, 96);
-                    setGroupMenu({ id: item.id, x: pos.x, y: pos.y });
+                    setGroupMenu({ id: item.id, x: e.clientX, y: e.clientY });
                   }}
                   onDragStart={(e) => startRailDrag(e, item.key)}
                   onDragOver={(e) => overRailEntry(e, item.key)}
@@ -457,8 +456,8 @@ export function WorkspaceRail() {
       />
 
       {groupMenu ? (
-        <CtxMenu x={groupMenu.x} y={groupMenu.y} onClose={() => setGroupMenu(null)}>
-          <CtxItem
+        <ActionMenu x={groupMenu.x} y={groupMenu.y} onClose={() => setGroupMenu(null)}>
+          <MenuItem className="h-auto py-2"
             label="关闭分组页"
             onClick={() => {
               const id = groupMenu.id;
@@ -466,7 +465,7 @@ export function WorkspaceRail() {
               closeGroupTab(id);
             }}
           />
-        </CtxMenu>
+        </ActionMenu>
       ) : null}
     </aside>
   );
@@ -584,68 +583,6 @@ function RailSessionRow({
       {dropEdge === "after" ? (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-accent" />
       ) : null}
-    </Button>
-  );
-}
-
-function CtxMenu({
-  x,
-  y,
-  onClose,
-  children,
-}: {
-  x: number;
-  y: number;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const pos = clampContextMenuPos(x, y, rect.width, rect.height);
-    ref.current.style.left = `${pos.x}px`;
-    ref.current.style.top = `${pos.y}px`;
-  }, [x, y]);
-
-  return (
-    <>
-      <div
-        className="fixed inset-0 z-[60]"
-        onMouseDown={onClose}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onClose();
-        }}
-      />
-      <div
-        ref={ref}
-        className="motion-menu-panel fixed z-[61] min-w-[180px] rounded-panel border border-line bg-surface py-1 text-sm text-ink"
-        data-open="true"
-        style={{ left: x, top: y }}
-        onMouseDown={(e) => e.stopPropagation()}
-      >
-        {children}
-      </div>
-    </>
-  );
-}
-
-function CtxItem({
-  label,
-  danger,
-  onClick,
-}: {
-  label: string;
-  danger?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button variant={danger ? "menu-danger" : "menu"}
-      className="h-auto py-2"
-      onClick={onClick}
-    >
-      {label}
     </Button>
   );
 }

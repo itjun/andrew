@@ -1,3 +1,4 @@
+import { MenuItem } from "@/react/components/ui/action-menu";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
@@ -129,9 +130,9 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
       onOpenProcess={proc ? () => onInspect(proc) : undefined}
       onOpenLogs={proc?.start ? () => onLogs(proc) : undefined}
       onOpen={() => setCharts(target)}
-      extra={<Button variant="menu" role="menuitem" disabled={!target.group.key}
+      extra={<MenuItem label="订阅设置" disabled={!target.group.key}
         className="block h-9 border-t border-line disabled:opacity-40"
-        onClick={() => { setMenu(undefined); setEditing(target.group); }}>订阅设置</Button>} />}
+        onClick={() => { setMenu(undefined); setEditing(target.group); }} />} />}
     {editing && <JavaSubscription group={editing} host={host} onClose={() => setEditing(undefined)} />}
     {charts && <JavaHistory group={charts.group} child={charts.child} host={host} history={history} onClose={() => setCharts(undefined)} />}
   </>;

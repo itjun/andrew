@@ -1,3 +1,4 @@
+import { ActionMenu, MenuItem } from "../ui/action-menu";
 import { cn } from "@/react/lib/utils";
 import { NativeSelect, NativeSelectOption } from "@/react/components/ui/native-select";
 import { Button } from "@/react/components/ui/button";
@@ -848,36 +849,13 @@ export function SunburstView(p: Props) {
         )}
       </div>
       {menu && (
-        <div className="ds-dismiss fixed z-35 inset-0" onPointerDown={() => setMenu(undefined)}>
-          <div
-            className={`ds-menu ${diskPopup} fixed z-35 w-[195px] p-[5px]`}
-            role="menu"
-            onPointerDown={(e) => e.stopPropagation()}
-            style={{
-              left: Math.min(menu.x, innerWidth - 203),
-              top: Math.min(menu.y, innerHeight - 110),
-            }}
-          >
-            <Button variant="menu" className={contextAction}
-              autoFocus
-              role="menuitem"
-              onClick={() => copy(menu.node.path)}
-            >
-              复制路径
-            </Button>
-            {!isBusy && p.onReveal && (
-              <Button variant="menu" className={contextAction}
-                role="menuitem"
-                onClick={() => {
-                  setMenu(undefined);
-                  p.onReveal?.(menu.node.path, !!menu.node.isDir);
-                }}
-              >
-                {p.revealLabel}
-              </Button>
-            )}
-          </div>
-        </div>
+        <ActionMenu x={menu.x} y={menu.y} className={`ds-menu ${diskPopup} w-[195px] p-[5px]`} onClose={() => setMenu(undefined)}>
+          <MenuItem label="复制路径" className={contextAction} onClick={() => copy(menu.node.path)} />
+          {!isBusy && p.onReveal && (
+            <MenuItem label={p.revealLabel ?? "显示位置"} className={contextAction}
+              onClick={() => p.onReveal?.(menu.node.path, !!menu.node.isDir)} />
+          )}
+        </ActionMenu>
       )}
       {group && (
         <Dialog

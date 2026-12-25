@@ -815,17 +815,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   }
 }
 
-@keyframes motion-menu-z-out {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-}
-
 @keyframes motion-drawer-in {
   from {
     opacity: 0;
@@ -915,12 +904,8 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   transform-origin: top left;
 }
 
-.motion-menu-panel[data-open="true"] {
+.motion-menu-panel[data-state="open"] {
   animation: motion-menu-z-in var(--duration-moderate) var(--ease-out) both;
-}
-
-.motion-menu-panel[data-open="false"] {
-  animation: motion-menu-z-out var(--duration-moderate) var(--ease-in) both;
 }
 
 .motion-drawer-panel[data-open="true"] {
@@ -994,8 +979,7 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   .motion-dialog-overlay[data-state="closed"],
   .motion-dialog-content[data-state="open"],
   .motion-dialog-content[data-state="closed"],
-  .motion-menu-panel[data-open="true"],
-  .motion-menu-panel[data-open="false"],
+  .motion-menu-panel[data-state="open"],
   .motion-drawer-panel[data-open="true"],
   .motion-drawer-panel[data-open="false"] {
     animation: none !important;

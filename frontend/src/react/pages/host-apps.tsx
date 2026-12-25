@@ -2,9 +2,8 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { Textarea } from "@/react/components/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
 import * as echarts from "echarts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { api } from "@/api";
 import type { agentapi, agentcli, monitor } from "@/api";
 import { AppLogDialog } from "@/react/components/app-log-dialog";
@@ -28,7 +27,7 @@ import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { readThemeColor } from "@/react/lib/utils";
 import { updateSettings, useSettings } from "@/react/state/settings";
-import { clampContextMenuPos } from "@/utils/contextMenuPos";
+import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
 import {
   formatBytes,
   formatDurationLong,
@@ -639,95 +638,23 @@ export function AppMenu({
   onOpenProcess?: () => void;
   onOpenLogs?: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const pos = clampContextMenuPos(target.x, target.y, el.offsetWidth, el.offsetHeight);
-    el.style.left = `${pos.x}px`;
-    el.style.top = `${pos.y}px`;
-    const previous = document.activeElement;
-    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-    return () => {
-      if (previous instanceof HTMLElement && el.contains(document.activeElement)) {
-        previous.focus({ preventScroll: true });
-      }
-    };
-  }, [target]);
-
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onClose);
     window.addEventListener("scroll", onClose, true);
     window.addEventListener("resize", onClose);
     return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onClose);
       window.removeEventListener("scroll", onClose, true);
       window.removeEventListener("resize", onClose);
     };
   }, [onClose]);
 
-  return createPortal(
-    <div
-      ref={ref}
-      role="menu"
-      aria-label={`${name} 应用操作`}
-      className="motion-menu-panel fixed z-[60] min-w-[180px] rounded-panel border border-line bg-surface py-1 text-sm text-ink"
-      data-open="true"
-      style={{ left: target.x, top: target.y }}
-      onKeyDown={(event) => {
-        if (event.key === "Tab") onClose();
-        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-        event.preventDefault();
-        const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-        if (!items.length) return;
-        const index = items.indexOf(document.activeElement as HTMLButtonElement);
-        items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-      }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onContextMenu={(event) => event.preventDefault()}
-    >
-      <Button variant="menu"
-        role="menuitem"
-        disabled={!onOpenProcess}
-        className="block h-9 disabled:opacity-40"
-        onClick={() => {
-          onClose();
-          onOpenProcess?.();
-        }}
-      >
-        进程信息
-      </Button>
-      <Button variant="menu"
-        role="menuitem"
-        disabled={!onOpenLogs}
-        className="block h-9 disabled:opacity-40"
-        onClick={() => {
-          onClose();
-          onOpenLogs?.();
-        }}
-      >
-        应用日志
-      </Button>
-      <Button variant="menu"
-        role="menuitem"
-        disabled={!onOpen}
-        className="block h-9 disabled:opacity-40"
-        onClick={() => {
-          onClose();
-          onOpen?.();
-        }}
-      >
-        监控曲线
-      </Button>
+  return (
+    <ActionMenu x={target.x} y={target.y} label={`${name} 应用操作`} onClose={onClose}
+      className="[&_button]:h-9 [&_button:disabled]:opacity-40">
+      <MenuItem label="进程信息" disabled={!onOpenProcess} onClick={() => onOpenProcess?.()} />
+      <MenuItem label="应用日志" disabled={!onOpenLogs} onClick={() => onOpenLogs?.()} />
+      <MenuItem label="监控曲线" disabled={!onOpen} onClick={() => onOpen?.()} />
       {extra}
-    </div>,
-    document.body,
+    </ActionMenu>
   );
 }
 

@@ -56,7 +56,7 @@ import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
 import { Tag } from "@/react/components/ui/tag";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
+import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
@@ -100,45 +100,18 @@ type CtxItem = { label: string; danger?: boolean; onClick: () => void };
 type CtxMenu = { x: number; y: number; items: CtxItem[] };
 
 function ContextMenu({ menu, onClose }: { menu: CtxMenu | null; onClose: () => void }) {
-  const lastMenuRef = useRef(menu);
-  if (menu) lastMenuRef.current = menu;
-  const { mounted, visible } = usePresence(!!menu, MOTION_MS.moderate);
-  const active = menu ?? lastMenuRef.current;
-
   useEffect(() => {
     if (!menu) return;
-    const close = () => onClose();
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") close(); };
-    window.addEventListener("keydown", closeOnEscape);
-    window.addEventListener("click", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("keydown", closeOnEscape);
-      window.removeEventListener("click", close);
-      window.removeEventListener("scroll", close, true);
-    };
+    window.addEventListener("scroll", onClose, true);
+    return () => window.removeEventListener("scroll", onClose, true);
   }, [menu, onClose]);
-  if (!mounted || !active) return null;
+  if (!menu) return null;
   return (
-    <div
-      className="motion-menu-panel fixed z-50 min-w-[160px] rounded-panel border border-line bg-surface py-1 text-sm"
-      data-open={visible ? "true" : "false"}
-      style={{ left: active.x, top: active.y }}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {active.items.map((item) => (
-        <Button variant={item.danger ? "menu-danger" : "menu"}
-          key={item.label}
-          className="block h-auto py-2"
-          onClick={() => {
-            item.onClick();
-            onClose();
-          }}
-        >
-          {item.label}
-        </Button>
+    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="min-w-[160px]">
+      {menu.items.map((item) => (
+        <MenuItem key={item.label} {...item} className="block h-auto py-2" />
       ))}
-    </div>
+    </ActionMenu>
   );
 }
 
@@ -358,8 +331,8 @@ function OverviewPage({ host }: { host: string }) {
   function openHostMenu(event: React.MouseEvent) {
     event.preventDefault();
     setMenu({
-      x: Math.min(event.clientX, window.innerWidth - 168),
-      y: Math.min(event.clientY, window.innerHeight - 96),
+      x: event.clientX,
+      y: event.clientY,
       items: [
         { label: "打开终端", onClick: () => {
           const settings = readSettings();
