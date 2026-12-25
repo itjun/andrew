@@ -24,15 +24,6 @@ export type DiskSummaryItem = {
   scope: "disk" | "mount";
 };
 
-export type DiskGroup = {
-  parent: string;
-  label: string;
-  displayName: string;
-  external: boolean;
-  physical?: localsys.DiskInfo;
-  partitions: localsys.DiskInfo[];
-};
-
 export function isExternalMountPath(mount?: string | null): boolean {
   const m = (mount || "").trim();
   if (!m.startsWith("/Volumes/")) return false;
@@ -69,19 +60,6 @@ export function diskMountLabel(d: localsys.DiskInfo): string {
   return m || d.device || "磁盘";
 }
 
-export function diskExternalRowLabel(d: localsys.DiskInfo): string {
-  const m = (d.mount || "").trim();
-  if (isExternalMountPath(m)) {
-    const name = m.slice("/Volumes/".length);
-    return name || m;
-  }
-  if (isLinuxExternalMountPath(m)) {
-    const parts = m.split("/").filter(Boolean);
-    return parts[parts.length - 1] || m;
-  }
-  return diskMountLabel(d);
-}
-
 export function diskPhysicalLabel(d: localsys.DiskInfo): string {
   if (d.kind === "disk" && d.external) {
     return `${d.name || d.device || d.filesystem || "外置磁盘"}（外置）`;
@@ -112,16 +90,6 @@ export function diskMountPercent(d: localsys.DiskInfo): number {
   const total = d.total || 0;
   if (total <= 0) return 0;
   return Math.min(100, Math.round(((d.used || 0) / total) * 100));
-}
-
-export function diskGroupUsed(g: DiskGroup): number {
-  if (g.physical && (g.physical.total || 0) > 0) return g.physical.used || 0;
-  return g.partitions.reduce((s, d) => s + (d.used || 0), 0);
-}
-
-export function diskGroupTotal(g: DiskGroup): number {
-  if (g.physical && (g.physical.total || 0) > 0) return g.physical.total || 0;
-  return Math.max(0, ...g.partitions.map((d) => d.total || 0));
 }
 
 /** 弹出 / 环图：本机 + 外置最多 16 块 */
@@ -184,110 +152,4 @@ export function summarizeDiskItems(items: DiskSummaryItem[]) {
     percent: (used / total) * 100,
     count: items.length,
   };
-}
-
-/** 按物理盘分组：本机竖排分区 + 外置最多 16 盘 */
-export function buildDiskGroups(disks: localsys.DiskInfo[]): {
-  internal: DiskGroup[];
-  external: DiskGroup[];
-  overflow: number;
-} {
-  const all = disks || [];
-  const mounts = all.filter((d) => d.kind !== "disk");
-  const physicals = all.filter((d) => d.kind === "disk" && (d.total || 0) > 0);
-  const byParent = new Map<string, DiskGroup>();
-
-  const ensure = (parent: string, external: boolean): DiskGroup => {
-    let g = byParent.get(parent);
-    if (!g) {
-      g = {
-        parent,
-        label: "",
-        displayName: parent,
-        external,
-        partitions: [],
-      };
-      byParent.set(parent, g);
-    }
-    return g;
-  };
-
-  for (const d of physicals) {
-    const parent = diskParentOf(d);
-    const external = !!d.external;
-    const g = ensure(parent, external);
-    g.external = g.external || external;
-    g.physical = d;
-    if (external) {
-      g.displayName = diskPhysicalLabel(d);
-      g.label = "";
-    } else {
-      g.label = "";
-      g.displayName = d.device || parent;
-    }
-  }
-
-  for (const d of mounts) {
-    const parent = diskParentOf(d);
-    const external = !!d.external;
-    const g = ensure(parent, external);
-    g.external = g.external || external;
-    g.partitions.push(d);
-    if (external && !g.physical) {
-      g.displayName = diskMountLabel(d);
-    }
-  }
-
-  const internal: DiskGroup[] = [];
-  const external: DiskGroup[] = [];
-  for (const g of byParent.values()) {
-    if (!g.partitions.length && !g.physical) continue;
-    if (g.external) {
-      if (!g.partitions.length && g.physical) {
-        g.partitions = [g.physical];
-      }
-      external.push(g);
-    } else {
-      if (!g.partitions.length) continue;
-      internal.push(g);
-    }
-  }
-
-  internal.sort((a, b) => {
-    const at = a.physical?.total || a.partitions[0]?.total || 0;
-    const bt = b.physical?.total || b.partitions[0]?.total || 0;
-    return bt - at;
-  });
-  for (const g of internal) {
-    g.partitions.sort((a, b) => {
-      if (a.mount === "/") return -1;
-      if (b.mount === "/") return 1;
-      return (a.mount || "").localeCompare(b.mount || "");
-    });
-  }
-
-  external.sort((a, b) => diskGroupTotal(b) - diskGroupTotal(a));
-  const shown = external.slice(0, MAX_EXTERNAL_DISKS);
-
-  const parents = new Set<string>();
-  for (const d of all) {
-    if (d.external) {
-      parents.add(diskParentOf(d));
-    }
-  }
-  const overflow = Math.max(0, parents.size - MAX_EXTERNAL_DISKS);
-
-  return { internal, external: shown, overflow };
-}
-
-export function flattenExternalRows(groups: DiskGroup[]): localsys.DiskInfo[] {
-  const rows: localsys.DiskInfo[] = [];
-  for (const g of groups) {
-    if (g.partitions.length) {
-      rows.push(...g.partitions);
-    } else if (g.physical) {
-      rows.push(g.physical);
-    }
-  }
-  return rows;
 }

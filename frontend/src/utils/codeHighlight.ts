@@ -76,13 +76,6 @@ for (const [name, def] of Object.entries(langs)) {
 
 const HIGHLIGHT_MAX_CHARS = 512 * 1024;
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
 /** 按行切开 hljs 输出：跨行 span 行首重开、行尾补闭，每行自身标签平衡、可单独渲染 */
 function splitBalancedLines(html: string): string[] {
   const tagRe = /<span class="([^"]+)">|<\/span>/g;
