@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { create } from "zustand";
 import { Events } from "@wailsio/runtime";
 import { api } from "@/api";
 import type { main } from "@/api";
@@ -19,25 +19,13 @@ type Snapshot = {
   result: UpdateResult | null;
 };
 
-let current: Snapshot = { state: null, dialogOpen: false, failOpen: false, result: null };
-const listeners = new Set<() => void>();
-
-function publish(next: Partial<Snapshot>) {
-  current = { ...current, ...next };
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function useAppUpdate(): Snapshot {
-  return useSyncExternalStore(subscribe, () => current);
-}
+export const useAppUpdate = create<Snapshot>(() => ({
+  state: null, dialogOpen: false, failOpen: false, result: null,
+}));
+const publish = useAppUpdate.setState;
 
 export function setUpdateState(state: main.UpdateState) {
-  const wasPrompt = !!current.state?.prompt;
+  const wasPrompt = !!useAppUpdate.getState().state?.prompt;
   publish({ state });
   if (state.prompt && !wasPrompt) openUpdateDialog();
 }
@@ -52,7 +40,7 @@ function syncFromBackend() {
 }
 
 export function openUpdateDialog() {
-  if (current.state?.hasUpdate) publish({ dialogOpen: true });
+  if (useAppUpdate.getState().state?.hasUpdate) publish({ dialogOpen: true });
 }
 
 export function closeUpdateDialog() {
@@ -61,7 +49,7 @@ export function closeUpdateDialog() {
 
 /** 连不上更新源的引导弹窗；已有可安装更新时不抢新版本弹窗。 */
 export function openCheckFailDialog() {
-  const s = current.state;
+  const s = useAppUpdate.getState().state;
   if (s && !s.hasUpdate && s.checkFailed) publish({ failOpen: true });
 }
 

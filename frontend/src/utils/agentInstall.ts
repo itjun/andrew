@@ -1,3 +1,4 @@
+import { createStore } from "zustand/vanilla";
 import { formatErr } from "./format";
 
 export const AGENT_INSTALL_STEPS = [
@@ -42,22 +43,20 @@ type InstallDependencies = {
 
 /** 单台安装、批量修复和批量卸载共用一个会话，提交时锁定目标并同步防重。 */
 export class AgentInstallController {
-  private state: AgentInstallState = { phase: "idle", rows: [] };
+  readonly store = createStore<AgentInstallState>(() => ({ phase: "idle", rows: [] }));
   private repairTargets: AgentRepairTarget[] | null = null;
   private isUninstall = false;
-  private listeners = new Set<() => void>();
 
   constructor(private dependencies: InstallDependencies) {}
 
-  getSnapshot = () => this.state;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  };
+  getSnapshot = this.store.getState;
+
+  private get state() {
+    return this.store.getState();
+  }
 
   private publish(state: AgentInstallState) {
-    this.state = state;
-    this.listeners.forEach(listener => listener());
+    this.store.setState(state, true);
   }
 
   open(hosts: string[]) {

@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useEffect } from "react";
+import { create } from "zustand";
 import { api, type localsys } from "@/api";
 import { bytesToKBps } from "@/utils/format";
 
@@ -40,7 +41,7 @@ function liveTimeLabel(ms: number): string {
  * 采样缓冲放在模块级：页面卸载不丢，切走再切回曲线连续。
  * 首个订阅者触发轮询，之后在应用生命周期内一直采样，不随订阅者清零停表。
  */
-let state: LocalMetricsState = {
+const useMetrics = create<LocalMetricsState>(() => ({
   overview: null,
   error: null,
   sampledAt: 0,
@@ -49,18 +50,13 @@ let state: LocalMetricsState = {
   memSeries: [],
   netSeries: [],
   ioSeries: [],
-};
-const listeners = new Set<() => void>();
+}));
+const setState = useMetrics.setState;
 let timer: ReturnType<typeof setInterval> | null = null;
 let inflight: Promise<void> | null = null;
 let lastChartAt = 0;
 let lastDisk: { read: number; write: number; ts: number } | null = null;
 let lastNet: { rx: number; tx: number; ts: number } | null = null;
-
-function setState(patch: Partial<LocalMetricsState>) {
-  state = { ...state, ...patch };
-  for (const listener of listeners) listener();
-}
 
 function appendPoint<T>(list: T[], point: T): T[] {
   return [...list, point].slice(-WINDOW);
@@ -72,10 +68,10 @@ function nextIoSeries(data: localsys.Overview, now: number, time: string): IOPoi
   const write = Number(data.diskWriteBytes) || 0;
   const prev = lastDisk;
   lastDisk = { read, write, ts: now };
-  if (!prev) return state.ioSeries;
-  if (now <= prev.ts || read < prev.read || write < prev.write) return state.ioSeries;
+  if (!prev) return useMetrics.getState().ioSeries;
+  if (now <= prev.ts || read < prev.read || write < prev.write) return useMetrics.getState().ioSeries;
   const dt = now - prev.ts;
-  return appendPoint(state.ioSeries, {
+  return appendPoint(useMetrics.getState().ioSeries, {
     time,
     read: bytesToKBps(read - prev.read, dt),
     write: bytesToKBps(write - prev.write, dt),
@@ -88,10 +84,10 @@ function nextNetSeries(data: localsys.Overview, now: number, time: string): NetP
   const tx = Number(data.netTxBytes) || 0;
   const prev = lastNet;
   lastNet = { rx, tx, ts: now };
-  if (!prev) return state.netSeries;
-  if (now <= prev.ts || rx < prev.rx || tx < prev.tx) return state.netSeries;
+  if (!prev) return useMetrics.getState().netSeries;
+  if (now <= prev.ts || rx < prev.rx || tx < prev.tx) return useMetrics.getState().netSeries;
   const dt = now - prev.ts;
-  return appendPoint(state.netSeries, {
+  return appendPoint(useMetrics.getState().netSeries, {
     time,
     rx: bytesToKBps(rx - prev.rx, dt),
     tx: bytesToKBps(tx - prev.tx, dt),
@@ -106,6 +102,7 @@ function ingest(data: localsys.Overview) {
     return;
   }
   lastChartAt = now;
+  const state = useMetrics.getState();
   const time = liveTimeLabel(now);
   setState({
     overview: data,
@@ -138,28 +135,19 @@ function tick(): Promise<void> {
   return inflight;
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  if (!timer) {
-    void tick();
-    timer = setInterval(() => void tick(), POLL_MS);
-  }
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function getSnapshot() {
-  return state;
-}
-
 /** 立即采一次（页面刷新按钮用），与定时轮询共用同一次请求 */
 export async function refreshLocalMetrics(): Promise<void> {
   await tick();
-  if (state.error) throw new Error(state.error);
+  const { error } = useMetrics.getState();
+  if (error) throw new Error(error);
 }
 
 /** 本机指标：最新 Overview + CPU / 负载 / 内存 / 流量 / 磁盘 IO 滑动窗口（概览与监控页共享） */
 export function useLocalMetrics(): LocalMetricsState {
-  return useSyncExternalStore(subscribe, getSnapshot);
+  useEffect(() => {
+    if (timer) return;
+    void tick();
+    timer = setInterval(() => void tick(), POLL_MS);
+  }, []);
+  return useMetrics();
 }

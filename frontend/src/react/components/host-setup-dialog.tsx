@@ -1,6 +1,7 @@
+import { create } from "zustand";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/api";
 import { FlashNotices, Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
@@ -14,28 +15,18 @@ import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { copyText } from "@/utils/clipboard";
 import { formatErr } from "@/utils/format";
 
-let target: string | null = null;
-const listeners = new Set<() => void>();
-const subscribe = (listener: () => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const useTarget = create<string | null>(() => null);
 
-/** Right-click actions retain their target without changing the active workspace. */
 export function openHostSetup(host: string) {
-  target = host;
-  listeners.forEach((listener) => listener());
+  useTarget.setState(host, true);
 }
 
 function closeHostSetup() {
-  target = null;
-  listeners.forEach((listener) => listener());
+  useTarget.setState(null, true);
 }
 
 export function HostSetupDialogHost() {
-  const host = useSyncExternalStore(subscribe, () => target);
+  const host = useTarget();
   return host ? <HostSetupDialog key={host} host={host} /> : null;
 }
 

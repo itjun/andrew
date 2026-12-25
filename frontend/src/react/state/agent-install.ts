@@ -1,5 +1,5 @@
 import { Events } from "@wailsio/runtime";
-import { useSyncExternalStore } from "react";
+import { useStore } from "zustand";
 import { api } from "@/api";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { AgentInstallController, type AgentInstallProgress, type AgentRepairTarget } from "@/utils/agentInstall";
@@ -43,5 +43,5 @@ export async function confirmAgentUninstall(hosts: string[]) {
 }
 
 export function useAgentInstall() {
-  return useSyncExternalStore(agentInstall.subscribe, agentInstall.getSnapshot);
+  return useStore(agentInstall.store);
 }
