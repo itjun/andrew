@@ -134,3 +134,11 @@ test("下拉选项能区分空串、数字和同名字符串", () => {
     expect(html.match(/<button.*?<\/button>/)?.[0]).toContain(label);
   }
 });
+
+test("从消息定位到订阅时，主机和指标标签在可聚焦的复选框上", () => {
+  const html = render(<Checkbox variant="matrix" aria-label="demo diskIO" checked onChange={() => {}} />);
+  const control = html.match(/<button[^>]*>/)?.[0];
+  expect(control).toContain('role="checkbox"');
+  expect(control).toContain('aria-label="demo diskIO"');
+  expect(control).not.toContain("disabled");
+});

@@ -193,19 +193,19 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
         const target = row.getBoundingClientRect();
         node.scrollTop += target.top - bounds.top - (node.clientHeight - target.height) / 2;
       }
-      const input = [
-        ...(row?.querySelectorAll<HTMLInputElement>("input") || []),
+      const checkbox = [
+        ...(row?.querySelectorAll<HTMLElement>('[role="checkbox"]') || []),
       ].find(
         (item) =>
           item.getAttribute("aria-label") === `${focus.host} ${focus.field}`,
       );
-      if (input) {
+      if (checkbox) {
         const bounds = node.getBoundingClientRect();
-        const target = input.getBoundingClientRect();
+        const target = checkbox.getBoundingClientRect();
         const frozenEnd = node.querySelector("th.notify-sub-host")?.getBoundingClientRect().right || bounds.left;
         if (target.right > bounds.right - 16) node.scrollLeft += target.right - bounds.right + 16;
         else if (target.left < frozenEnd + 16) node.scrollLeft += target.left - frozenEnd - 16;
-        input.focus({ preventScroll: true });
+        checkbox.focus({ preventScroll: true });
       }
     } else node.scrollTop = view.scrollTop;
   }, [focus, session.orderedHosts, groupFilter]);
