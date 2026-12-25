@@ -25,7 +25,7 @@ type Side = 0 | 1;
  *
  * - 触发器一个输入框，显示「开始 ~ 结束」。
  * - 面板：上方开始 / 结束两个框（当前编辑侧 accent 描边）；左边月历，右边时 / 分两列；底部「此刻」「确定」。
- * - 先点开始日期自动切到结束；两端都有值「确定」才可点；结束早于开始时自动交换。
+ * - 点击顶部时间框切换编辑侧，选日期和时分时保持当前侧；两端都有值「确定」才可点；结束早于开始时自动交换。
  * - 点「确定」才回写，Esc / 外点关闭不改值。
  */
 export function DateRangePicker({
@@ -71,10 +71,6 @@ export function DateRangePicker({
     const nextDraft: [Date | null, Date | null] = [draft[0], draft[1]];
     nextDraft[side] = next;
     setDraft(nextDraft);
-    // 选完开始自动跳到结束；选完结束停在结束，方便调时间
-    if (side === 0) {
-      setSide(1);
-    }
   }
 
   function pickTime(kind: "hour" | "minute", n: number) {
@@ -221,6 +217,7 @@ function SideField({
   return (
     <Button
       variant="field"
+      aria-pressed={active}
       onClick={onClick}
       className={cn(
         "h-8 flex-1 px-3 font-mono tabular-nums",
