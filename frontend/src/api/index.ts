@@ -410,6 +410,7 @@ const apiImpl = {
   },
 
   /** 本机系统概览 */
+  localCrons: () => arr(LocalSys.Crons()),
   localSysOverview: (): Promise<localsys.Overview> => must(LocalSys.Overview()),
   /** 本机网络信息 */
   localSysNetwork: (): Promise<localsys.NetworkSnapshot> => must(LocalSys.Network()),

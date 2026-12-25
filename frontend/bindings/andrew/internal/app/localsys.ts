@@ -16,12 +16,19 @@ import * as aptsource$0 from "../aptsource/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as localsys$0 from "../localsys/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as monitor$0 from "../monitor/models.js";
 
 /**
  * AptSources 本机 /etc/apt 源文件 + 发行版（只读查看，仅 Linux 侧栏入口）。
  */
 export function AptSources(): $CancellablePromise<aptsource$0.Snapshot | null> {
     return $Call.ByID(2673994687);
+}
+
+export function Crons(): $CancellablePromise<monitor$0.Cron[] | null> {
+    return $Call.ByID(3096943201);
 }
 
 export function ExportNginxLogs(logDir: string, temporaryDir: string, requestID: string): $CancellablePromise<string> {

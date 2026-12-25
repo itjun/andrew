@@ -123,9 +123,12 @@ export interface Cron {
     "line": string;
 
     /**
-     * user / etc-cron.d / etc-crontab
+     * user / etc-cron.d / etc-crontab / launchd / windows
      */
     "source": string;
+    "path"?: string;
+    "schedule"?: string;
+    "description"?: string;
 }
 
 export interface DiskInfo {

@@ -119,9 +119,12 @@ type ServiceDetail struct {
 }
 
 type Cron struct {
-	User   string `json:"user"`
-	Line   string `json:"line"`
-	Source string `json:"source"` // user / etc-cron.d / etc-crontab
+	User        string `json:"user"`
+	Line        string `json:"line"`
+	Source      string `json:"source"` // user / etc-cron.d / etc-crontab / launchd / windows
+	Path        string `json:"path,omitempty"`
+	Schedule    string `json:"schedule,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type AptPackage struct {

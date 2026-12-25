@@ -14,5 +14,6 @@ export const LOCAL_SECTIONS: { id: LocalSection; label: string }[] = [
   { id: "network", label: "网络信息" },
   { id: "nginx", label: "Nginx" },
   { id: "hosts", label: "Hosts" },
+  { id: "cron", label: "定时任务" },
   { id: "runLog", label: "运行日志" },
 ];

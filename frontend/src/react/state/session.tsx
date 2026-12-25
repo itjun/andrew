@@ -64,6 +64,7 @@ export type LocalSection =
   | "apt"
   | "procs"
   | "monitor"
+  | "cron"
   | "runLog"
   | "overview";
 

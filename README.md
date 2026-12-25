@@ -17,7 +17,7 @@ Andrew 和 Natty 的做法是只使用通用 OpenSSH。两个应用都读取本�
 
 Andrew 负责看主机。它把 SSH 配置里的主机分组，直接显示 CPU、内存、磁盘、负载、进程、Java、Docker、服务、定时任务和软件包，不用为了看一眼再去敲命令；同时也提供本机工作区。[Natty](https://github.com/itjun/natty) 负责 macOS 终端：快速打开会话，并保留可恢复的终端历史。两个项目可以单独使用。装在同一台 Mac 上时，Andrew 通过 `natty://open` 把当前主机交给 Natty。Windows 和 Linux 上打开终端时，Andrew 改用本机已安装的终端。
 
-面板基于 Wails v3（Go + React 19 + TypeScript）。读取本机 `~/.ssh/config`，分组管理 SSH 主机，提供：分组概览（卡片 + 发行版 logo + 红/绿预警色）、主机详情（CPU/内存/磁盘/负载/进程/Java/Docker/服务/定时任务/软件包/终端）；同时提供本机工作区（系统概览 / 应用进程 / 软件列表 / 磁盘空间 / 网络信息 / Hosts，macOS 另有 Nginx 页）。
+面板基于 Wails v3（Go + React 19 + TypeScript）。读取本机 `~/.ssh/config`，分组管理 SSH 主机，提供：分组概览（卡片 + 发行版 logo + 红/绿预警色）、主机详情（CPU/内存/磁盘/负载/进程/Java/Docker/服务/定时任务/软件包/终端）；同时提供本机工作区（系统概览 / 应用进程 / 软件列表 / 磁盘空间 / 网络信息 / Hosts / 定时任务，macOS 另有 Nginx 页）。
 
 [Release](https://github.com/itjun/andrew/actions/workflows/release.yml) 在推送 `v*` 版本标签时构建 macOS arm64、Windows x64 和 Linux amd64，并发布到 GitHub Releases。
 
@@ -30,11 +30,12 @@ Andrew 负责看主机。它把 SSH 配置里的主机分组，直接显示 CPU�
   - 进程：可排序/过滤的进程列表（含 PPID、累计时间、命令行）；可单独查看 Java 进程
   - Docker：容器列表 + 实时资源占用，支持启停操作
   - 服务：systemd 运行中的服务
-  - 定时任务：用户 crontab、`/etc/crontab`、`/etc/cron.d/*`
+  - 定时任务读取 `/etc/crontab`、`/etc/cron.d/*` 和 Agent 可读的 `/var/spool/cron/crontabs/<用户>`、`/var/spool/cron/<用户>`。未直接读到自身任务表时，通过 `crontab -l` 补读。
   - 软件包：已安装的 apt 包
   - 终端：内嵌 xterm.js + 系统 ssh，可直接敲 Linux 命令
 - **添加主机**：输入 IP/用户/密码后自动 `ssh-copy-id` 公钥并回写 `~/.ssh/config`
 - **本机工作区**（不经 SSH，直接读本机）：
+  - 定时任务按当前权限读取。Linux 与主机页使用相同的 Cron 扫描规则。macOS 还读取用户和系统的 LaunchAgents、LaunchDaemons 中设置了 StartInterval 或 StartCalendarInterval 的 plist。Windows 通过 Get-ScheduledTask 查询任务计划程序。
   - 系统概览：CPU（整机和每核）、内存、交换、磁盘、负载、运行时长、系统版本、网络/磁盘 IO 曲线
   - 应用进程：按运行时（Java / Go / Node / Python…）归并的本机进程树，CPU/内存/IO 速率、监听端口、进程详情与结束
   - 软件列表、磁盘空间（目录树 / 大文件 / 应用占用）、网络信息（网卡 / 网关）、Hosts

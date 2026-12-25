@@ -106,7 +106,12 @@ export function describeCron(schedule: string): string {
 }
 
 /** System crontabs add a username; @nicknames replace all five date fields. */
-export function parseCronLine(cron: { line: string; source: string; user: string }) {
+export function parseCronLine(cron: {
+  line: string; source: string; user: string; schedule?: string; description?: string;
+}) {
+  if (cron.schedule) {
+    return { schedule: cron.schedule, description: cron.description || describeCron(cron.schedule), user: cron.user, cmd: cron.line };
+  }
   const tokens = [...cron.line.matchAll(/\S+/g)];
   const scheduleFields = tokens[0]?.[0].startsWith("@") ? 1 : 5;
   const isSystem = cron.source === "etc-crontab" || cron.source === "etc-cron.d";

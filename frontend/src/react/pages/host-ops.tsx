@@ -1788,25 +1788,19 @@ function ServicesPage({ host }: { host: string }) {
 
 /* ---------- 定时任务 ---------- */
 
-function CronPage({ host }: { host: string }) {
+export function CronPage({ host }: { host?: string }) {
   const [menu, setMenu] = useState<CtxMenu | null>(null);
   const flash = useFlashMessage();
   const query = useQuery({
     queryKey: ["cron", host],
-    queryFn: () => api.collectCrons(host),
+    queryFn: () => host === undefined ? api.localCrons() : api.collectCrons(host),
   });
-
-  const SOURCE_LABEL: Record<string, string> = {
-    user: "用户 crontab",
-    "etc-cron.d": "/etc/cron.d",
-    "etc-crontab": "/etc/crontab",
-  };
 
   const rows = useMemo(() => {
     return (query.data || []).map((c, index) => {
       return {
         id: String(index),
-        source: c.source,
+        source: c.path || c.source,
         ...parseCronLine(c),
         line: c.line,
       };
@@ -1831,12 +1825,10 @@ function CronPage({ host }: { host: string }) {
         rows={rows.map((item) => ({
           id: item.id,
           cells: [
-            SOURCE_LABEL[item.source] || item.source || "—",
+            item.source || "—",
             item.user || "—",
             item.schedule || "—",
-            <span data-tip={`${item.description}（按远程主机的 Cron 时间设置）`}>
-              {item.description}
-            </span>,
+            item.description || "—",
             item.cmd || item.line || "—",
           ],
         }))}
@@ -1847,6 +1839,12 @@ function CronPage({ host }: { host: string }) {
             x: event.clientX,
             y: event.clientY,
             items: [
+              {
+                label: "复制来源",
+                onClick: () => {
+                  void copyText(row.source).then(() => flash.showToast("已复制"));
+                },
+              },
               {
                 label: "复制计划+命令",
                 onClick: () => {

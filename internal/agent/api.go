@@ -205,7 +205,7 @@ func (s *Server) Handler() http.Handler {
 		return c.CollectServiceDetail("local", q.Get("name"), local)
 	}))
 	mux.HandleFunc("GET /collect/crons", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
-		return c.CollectCrons("local", local)
+		return monitor.LocalCrons()
 	}))
 	mux.HandleFunc("GET /collect/packages", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
 		return c.CollectPackages("local", local)

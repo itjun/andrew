@@ -11,6 +11,7 @@ import { LocalSunburstPage } from "@/react/components/local/sunburst-page";
 import { RunLogPage } from "@/react/components/local/run-log-page";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { isLinuxPlatform } from "@/react/lib/platform";
+import { CronPage } from "./host-ops";
 import { useSession } from "@/react/state/session";
 
 export { LOCAL_SECTIONS };
@@ -18,6 +19,7 @@ export { LOCAL_SECTIONS };
 export function LocalPage() {
   const session = useSession();
   const section = session.localSection;
+  if (section === "cron") return <CronPage />;
   if (section === "runLog") return <RunLogPage />;
   if (section === "monitor") return <LocalMonitorPage />;
   if (section === "procs") return <LocalAppsPage />;

@@ -85,3 +85,12 @@ describe("cron line parsing", () => {
       .toBe("/usr/bin/job --run");
   });
 });
+
+test("native schedules preserve the full command", () => {
+  const job = { source: "launchd", user: "alice", line: "/bin/job --run", schedule: "5 3 * * *" };
+  expect(parseCronLine(job)).toEqual({
+    user: "alice", cmd: "/bin/job --run", schedule: "5 3 * * *", description: "每天 03:05 执行",
+  });
+  const windows = { ...job, source: "windows", schedule: "DailyTrigger", description: "08:00" };
+  expect(parseCronLine(windows).description).toBe("08:00");
+});
