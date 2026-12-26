@@ -2,8 +2,8 @@ import {
   compareGroupSortValues,
   moveColumn,
   fitColumnWidths,
-  sortRowsByGroupValue,
 } from "../src/utils/groupTableState.ts";
+import { sortRowsByGroupValue } from "./group-table-fixture.ts";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -17,8 +17,10 @@ const columns = [
 const narrow = fitColumnWidths(columns, 300);
 assert(narrow.host >= 168 && narrow.addr >= 176 && narrow.cpu >= 112, "窄窗口不能把身份和指标压到最小宽度以下");
 assert(Object.values(narrow).reduce((sum, width) => sum + width, 0) > 300, "无法容纳时应保留可读宽度并允许横向滚动");
-const manual = fitColumnWidths(columns.map(c => c.key === "host" ? { ...c, manual: 240 } : c), 800);
-assert(manual.host === 240, "手动列宽应在容器变化后保持不变");
+for (const available of [300, 800]) {
+  const fixed = fitColumnWidths(columns, available);
+  assert(fixed.addr === 176, "定宽列应在容器变化后保持不变");
+}
 const wide = fitColumnWidths(columns, 800);
 assert(Object.values(wide).reduce((sum, width) => sum + width, 0) === 800, "宽窗口应按权重分配可用空间");
 

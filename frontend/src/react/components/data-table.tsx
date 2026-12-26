@@ -1,18 +1,19 @@
-import { DndContext, PointerSensor, pointerWithin, useSensor, useSensors, type DragMoveEvent } from "@dnd-kit/core";
+import { DndContext, PointerSensor, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragMoveEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import { useTable, type RowData } from "@tanstack/react-table";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, VIRTUAL_TABLE_THRESHOLD, TableCell } from "@/react/components/ui/table";
 import {
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type MouseEvent as ReactMouseEvent,
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { cn } from "@/react/lib/utils";
+import { rowMenu, type MenuPosition } from "@/react/components/ui/action-menu";
+import { Button } from "@/react/components/ui/button";
+import { CancelDragOnBlur } from "@/react/components/ui/cancel-drag-on-blur";
 import { fitColumnWidths, groupSortColumn, groupTableFeatures, moveColumn, type GroupSortValue } from "@/utils/groupTableState";
 
 /* 表格行高 40 / 表头 36：与 globals.css 同源（--spacing-table-row / --spacing-table-head），
@@ -22,7 +23,7 @@ import { fitColumnWidths, groupSortColumn, groupTableFeatures, moveColumn, type 
 export const TH_STICKY_LINE =
   "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-line";
 
-export type SimpleRowHeader = {
+type SimpleRowHeader = {
   key: string;
   label: string;
   tip?: string;
@@ -34,7 +35,6 @@ export function SimpleRows({
   headers,
   rows,
   indexed = false,
-  progressive = false,
   containerClassName,
   headNoWrap = false,
   onRowClick,
@@ -45,30 +45,44 @@ export function SimpleRows({
   headers: SimpleRowHeader[];
   rows: { id: string; cells: ReactNode[]; className?: string }[];
   indexed?: boolean;
-  progressive?: boolean;
   containerClassName?: string;
   headNoWrap?: boolean;
-  onRowClick?: (id: string, event: ReactMouseEvent) => void;
-  onRowContextMenu?: (id: string, event: ReactMouseEvent) => void;
+  onRowClick?: (id: string) => void;
+  onRowContextMenu?: (id: string, position: MenuPosition) => void;
   selectedId?: string | null;
   indexOffset?: number;
 }) {
   const colCount = Math.max(1, headers.length + (indexed ? 1 : 0));
-  const listKey = `${rows.length}:${rows[0]?.id || ""}:${rows[rows.length - 1]?.id || ""}`;
-  const progressiveRows = useProgressiveList(rows, listKey);
-  const visibleRows = progressive ? progressiveRows : rows;
   const interactive = Boolean(onRowClick || onRowContextMenu);
+  // 原生表格只会按已挂载的行定宽。保留每列最长的文本样本，避免滚动时列宽跳动。
+  const widthSamples = useMemo(() => {
+    const samples: string[] = [];
+    if (indexed && rows.length > VIRTUAL_TABLE_THRESHOLD) {
+      for (const row of rows) {
+        row.cells.forEach((cell, i) => {
+          if (typeof cell !== "string" && typeof cell !== "number") return;
+          const text = String(cell);
+          if (text.length > (samples[i]?.length ?? 0)) samples[i] = text;
+        });
+      }
+    }
+    return samples;
+  }, [indexed, rows]);
   return (
-    <div className={containerClassName ?? (indexed ? "surface-float min-h-48 flex-1 overflow-auto" : "surface-float overflow-auto")}>
+    <div data-table-viewport={indexed ? "" : undefined} className={containerClassName ?? (indexed ? "surface-float min-h-48 flex-1 overflow-auto" : "surface-float overflow-auto")}>
       <Table>
         <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
           <TableRow className="h-table-head border-b border-line">
             {indexed && <TableHead className="w-12 px-2 text-center font-semibold">序</TableHead>}
-            {headers.map((header) => (
+            {headers.map((header, i) => (
               <TableHead
                 key={header.key}
                 className={cn("px-3 font-semibold", headNoWrap && "whitespace-nowrap", header.align === "right" && "text-right")}
               >
+                {widthSamples[i] && (
+                  <span aria-hidden="true" data-sample={widthSamples[i]}
+                    className="invisible block h-0 max-w-[336px] truncate text-sm font-normal before:content-[attr(data-sample)]" />
+                )}
                 {header.tip ? (
                   <span data-tip={header.tip} className="cursor-help underline decoration-dotted underline-offset-4">
                     {header.label}
@@ -80,60 +94,57 @@ export function SimpleRows({
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {rows.length === 0 ? (
+        <VirtualTableBody rows={rows} colSpan={colCount} enabled={indexed}
+          empty={
             <TableRow className="h-table-row">
               <TableCell className="px-3 text-muted" colSpan={colCount}>
                 暂无数据
               </TableCell>
             </TableRow>
-          ) : (
-            visibleRows.map((row, rowIndex) => (
-              <TableRow
-                key={row.id}
-                className={
-                  row.className ??
-                  (interactive
-                    ? row.id === selectedId
-                      ? "h-table-row cursor-pointer border-b border-line bg-item-selected font-semibold text-item-selected-text"
-                      : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
-                    : "h-table-row border-b border-line")
-                }
-                onClick={onRowClick ? (e) => onRowClick(row.id, e) : undefined}
-                onContextMenu={
-                  onRowContextMenu
-                    ? (e) => {
-                        e.preventDefault();
-                        onRowContextMenu(row.id, e);
-                      }
-                    : undefined
-                }
-              >
-                {indexed && (
-                  <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
-                    {indexOffset + rowIndex + 1}
+          }>
+          {(row, rowIndex, measure) => (
+            <TableRow
+              {...measure}
+              key={row.id}
+              className={
+                row.className ??
+                (interactive
+                  ? row.id === selectedId
+                    ? "h-table-row cursor-pointer border-b border-line bg-item-selected font-semibold text-item-selected-text"
+                    : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
+                  : "h-table-row border-b border-line")
+              }
+              onClick={onRowClick ? () => onRowClick(row.id) : undefined}
+              {...(onRowContextMenu && rowMenu(position => onRowContextMenu(row.id, position), !!onRowClick))}
+            >
+              {indexed && (
+                <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
+                  {indexOffset + rowIndex + 1}
+                </TableCell>
+              )}
+              {row.cells.map((cell, index) => {
+                const header = headers[index];
+                return (
+                  <TableCell
+                    key={index}
+                    className={cn(
+                      "max-w-[360px] truncate px-3",
+                      !indexed && "align-middle",
+                      header?.align === "right" && "text-right tabular-nums",
+                      header?.mono && "font-mono",
+                    )}
+                  >
+                    {onRowClick && index === 0 ? (
+                      <Button variant="unstyled" className="block max-w-full truncate text-left focus-visible:outline-2 focus-visible:outline-accent">
+                        {cell}
+                      </Button>
+                    ) : cell}
                   </TableCell>
-                )}
-                {row.cells.map((cell, index) => {
-                  const header = headers[index];
-                  return (
-                    <TableCell
-                      key={index}
-                      className={cn(
-                        "max-w-[360px] truncate px-3",
-                        !indexed && "align-middle",
-                        header?.align === "right" && "text-right tabular-nums",
-                        header?.mono && "font-mono",
-                      )}
-                    >
-                      {cell}
-                    </TableCell>
-                  );
-                })}
-              </TableRow>
-            ))
+                );
+              })}
+            </TableRow>
           )}
-        </TableBody>
+        </VirtualTableBody>
       </Table>
     </div>
   );
@@ -336,9 +347,21 @@ export function InteractiveDataTable<T extends RowData>({
     return out;
   }, [ordered, widths]);
 
-  function columnTarget({ active, over, activatorEvent, delta }: DragMoveEvent): ColumnDrag["target"] {
-    if (!over || over.id === active.id || !(activatorEvent instanceof PointerEvent)) return null;
-    const after = activatorEvent.clientX + delta.x > over.rect.left + over.rect.width / 2;
+  // 表体内也允许拖列。保留上下 24px 容差，把指针投到表头，按实际横坐标决定插入哪一侧。
+  const columnCollision: CollisionDetection = (args) => {
+    const bounds = scrollRef.current?.getBoundingClientRect();
+    const head = args.droppableRects.get(args.active.id);
+    const point = args.pointerCoordinates;
+    if (!bounds || !head || !point || point.x < bounds.left || point.x > bounds.right ||
+        point.y < bounds.top - 24 || point.y > bounds.bottom + 24) return [];
+    const hits = pointerWithin({ ...args, pointerCoordinates: { x: point.x, y: head.top + head.height / 2 } });
+    return hits.map(hit => ({ ...hit, data: { ...hit.data, x: point.x } }));
+  };
+
+  function columnTarget({ active, over, collisions }: DragMoveEvent): ColumnDrag["target"] {
+    const x = collisions?.[0]?.data?.x;
+    if (!over || over.id === active.id || typeof x !== "number") return null;
+    const after = x > over.rect.left + over.rect.width / 2;
     const key = String(over.id);
     const next = moveColumn(columnOrder, String(active.id), key, after);
     if (next.every((id, index) => columnOrder[index] === id)) return null;
@@ -354,7 +377,7 @@ export function InteractiveDataTable<T extends RowData>({
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={pointerWithin}
+    <DndContext sensors={sensors} collisionDetection={columnCollision}
       onDragMove={(event) => setColDrag({ key: String(event.active.id), target: columnTarget(event) })}
       onDragOver={(event) => setColDrag({ key: String(event.active.id), target: columnTarget(event) })}
       onDragCancel={() => setColDrag(null)}
@@ -363,8 +386,9 @@ export function InteractiveDataTable<T extends RowData>({
         const target = columnTarget(event);
         if (target) table.setColumnOrder(moveColumn(columnOrder, String(event.active.id), target.key, target.after));
       }}>
+      <CancelDragOnBlur />
       <SortableContext items={columnOrder} strategy={horizontalListSortingStrategy}>
-    <div ref={scrollRef} className="surface-float min-h-0 overflow-auto" style={{ flex: "0 1 auto", height: contentHeight }} tabIndex={0} role="region" aria-label="主机列表，可横向滚动">
+    <div ref={scrollRef} data-table-viewport="" className="surface-float min-h-0 overflow-auto" style={{ flex: "0 1 auto", height: contentHeight }} tabIndex={0} role="region" aria-label="主机列表，可横向滚动">
       <div className="relative" style={{ width: tableWidth }}>
         <Table
           ref={tableRef}
@@ -402,39 +426,39 @@ export function InteractiveDataTable<T extends RowData>({
               })}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {data.length === 0 ? (
+          <VirtualTableBody rows={table.getRowModel().rows} colSpan={ordered.length || 1}
+            empty={
               <TableRow className="h-table-row">
                 <TableCell colSpan={ordered.length || 1} className="px-3 text-muted">
                   {empty}
                 </TableCell>
               </TableRow>
-            ) : (
-              table.getRowModel().rows.map(({ original: row, id }, index) => (
-                <TableRow
-                  key={id}
-                  className={cn("h-table-row border-b border-line bg-surface", onRowDoubleClick && "hover:bg-item-hover")}
-                  onDoubleClick={() => onRowDoubleClick?.(row)}
-                >
-                  {ordered.map((column) => (
-                    <TableCell
-                      key={column.key}
-                      className={cn(
-                        "px-3 text-ink",
-                        column.wrap ? "whitespace-normal align-middle" : "truncate",
-                        column.align === "center" && "text-center",
-                        column.align === "right" && "text-right",
-                        colDrag?.key === column.key && "opacity-50",
-                      )}
-                      style={{ width: widths[column.key], ...(column.pinned ? { position: "sticky", left: 0, zIndex: 1, background: "inherit", boxShadow: "1px 0 var(--color-line)" } : {}) }}
-                    >
-                      {column.render(row, index)}
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
+            }>
+            {({ original: row, id }, index, measure) => (
+              <TableRow
+                {...measure}
+                key={id}
+                className={cn("h-table-row border-b border-line bg-surface", onRowDoubleClick && "hover:bg-item-hover")}
+                onDoubleClick={() => onRowDoubleClick?.(row)}
+              >
+                {ordered.map((column) => (
+                  <TableCell
+                    key={column.key}
+                    className={cn(
+                      "px-3 text-ink",
+                      column.wrap ? "whitespace-normal align-middle" : "truncate",
+                      column.align === "center" && "text-center",
+                      column.align === "right" && "text-right",
+                      colDrag?.key === column.key && "opacity-50",
+                    )}
+                    style={{ width: widths[column.key], ...(column.pinned ? { position: "sticky", left: 0, zIndex: 1, background: "inherit", boxShadow: "1px 0 var(--color-line)" } : {}) }}
+                  >
+                    {column.render(row, index)}
+                  </TableCell>
+                ))}
+              </TableRow>
             )}
-          </TableBody>
+          </VirtualTableBody>
         </Table>
         {insertX != null ? <div className="table-col-insert absolute top-0 bottom-0 z-2 w-[3px] -ml-[1.5px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)] pointer-events-none" style={{ left: insertX }} /> : null}
       </div>

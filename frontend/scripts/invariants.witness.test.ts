@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { moveGroupInRows, reconcileHostRows } from "../src/utils/hostRows";
 import { evaluateJava, type JavaRule, type JavaState } from "../src/utils/javaMonitor";
 import { alertReading } from "../src/utils/alerts";
-import { fitColumnWidths, sortRowsByGroupValue } from "../src/utils/groupTableState";
+import { fitColumnWidths } from "../src/utils/groupTableState";
+import { sortRowsByGroupValue } from "./group-table-fixture";
 import { normalizeAlertBands } from "../src/utils/alert-bands";
 import { describeCron } from "../src/utils/cron";
 import { counterRate } from "../src/utils/counterRate";
@@ -72,7 +73,7 @@ describe("Implicit Invariants: Machine-Verified Counterexamples (Frontend #22–
   // Counterexample #25: frontend/src/utils/groupTableState.ts:91-125
   test("COUNTEREXAMPLE #25 [groupTableState]: NaN breaks comparator & mixed negative numbers/strings break transitivity", () => {
     // 25A: NaN is not placed at end (compare(10, NaN) = NaN)
-    const sortedNaN = sortRowsByGroupValue([{ v: 10 }, { v: NaN }, { v: 2 }], (r) => r.v, "asc");
+    const sortedNaN = sortRowsByGroupValue([{ v: 10 }, { v: NaN }, { v: 2 }], (r) => r.v, "ascending");
     // Invariant wants NaN at end, but NaN disrupts sorting
     const values = sortedNaN.map((r) => r.v);
     expect(Number.isNaN(values[values.length - 1])).toBe(false);

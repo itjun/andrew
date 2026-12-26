@@ -1,5 +1,5 @@
-import { storeReactivityBindings } from "@tanstack/table-core/store-reactivity-bindings";
-import { columnOrderingFeature, constructTable, createSortedRowModel, rowSortingFeature, tableFeatures, type RowData, type SortFn } from "@tanstack/react-table";
+import { columnOrderingFeature, tableFeatures, type RowData, type SortFn } from "@tanstack/react-table";
+import { sortedTableFeatures } from "./tableFeatures";
 import { arrayMove } from "@dnd-kit/sortable";
 
 export type GroupSortValue = string | number | null;
@@ -14,8 +14,6 @@ export interface FitColumn {
   flex?: number;
   /** 空间不够时可压到 min（文字截断）；弹性列总是可压 */
   shrink?: boolean;
-  /** 用户手动拖出的宽度，固定不参与分配 */
-  manual?: number;
 }
 
 /**
@@ -28,15 +26,14 @@ export function fitColumnWidths(
 ): Record<string, number> {
   const widths: Record<string, number> = {};
   for (const col of cols) {
-    widths[col.key] = Math.round(col.manual ?? Math.max(col.natural, col.min));
+    widths[col.key] = Math.round(Math.max(col.natural, col.min));
   }
   if (!(available > 0) || !Number.isFinite(available)) return widths;
   const total = () => cols.reduce((sum, col) => sum + widths[col.key], 0);
-  const auto = cols.filter((col) => col.manual == null);
 
   let diff = Math.floor(available) - total();
   if (diff > 0) {
-    const flexCols = auto.filter((col) => (col.flex ?? 0) > 0);
+    const flexCols = cols.filter((col) => (col.flex ?? 0) > 0);
     const weight = flexCols.reduce((sum, col) => sum + (col.flex ?? 0), 0);
     if (weight > 0) {
       let given = 0;
@@ -51,8 +48,8 @@ export function fitColumnWidths(
   }
 
   const shrinkStages = [
-    auto.filter((col) => (col.flex ?? 0) > 0),
-    auto.filter((col) => !(col.flex ?? 0) && col.shrink),
+    cols.filter((col) => (col.flex ?? 0) > 0),
+    cols.filter((col) => !(col.flex ?? 0) && col.shrink),
   ];
   for (const stage of shrinkStages) {
     if (diff >= 0) break;
@@ -104,9 +101,8 @@ export function compareGroupSortValues(
 }
 
 export const groupTableFeatures = tableFeatures({
+  ...sortedTableFeatures,
   columnOrderingFeature,
-  rowSortingFeature,
-  sortedRowModel: createSortedRowModel(),
 });
 
 export function groupSortColumn<T extends RowData>(valueOf: (row: T) => GroupSortValue) {
@@ -121,20 +117,4 @@ export function groupSortColumn<T extends RowData>(valueOf: (row: T) => GroupSor
     sortDescFirst: false,
     sortFn,
   };
-}
-
-// 非 React 调用方沿用同一列定义和排序规则。
-export function sortRowsByGroupValue<T extends RowData>(
-  rows: readonly T[],
-  valueOf: (row: T) => GroupSortValue,
-  order: "ascending" | "descending"
-): T[] {
-  const features = tableFeatures({ ...groupTableFeatures, coreReactivityFeature: storeReactivityBindings() });
-  const table = constructTable({
-    features,
-    columns: [{ id: "value", ...groupSortColumn(valueOf) }],
-    data: [...rows],
-    state: { sorting: [{ id: "value", desc: order === "descending" }] },
-  });
-  return table.getRowModel().rows.map((row) => row.original);
 }
