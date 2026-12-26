@@ -3,11 +3,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppearancePreviews, ThemePreviews } from "../src/react/components/settings-appearance";
 import { NotifyPreviewNavigation } from "../src/react/components/notify/preview-navigation";
 
-test("外观预览的主题和明暗模式是两个独立的原生单选组", () => {
+test("外观预览的主题和明暗模式是两个独立的单选组，保留表单值", () => {
   const html = renderToStaticMarkup(<>
     <ThemePreviews value="malt" onChange={() => {}} />
     <AppearancePreviews os="mac" colorTheme="malt" value="system" onChange={() => {}} />
   </>);
+  expect(html.match(/role="radiogroup"/g)).toHaveLength(2);
+  expect(html.match(/role="radio"/g)).toHaveLength(5);
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
   const radios = html.match(/<input\b[^>]*type="radio"[^>]*>/g) ?? [];
   const names = radios.map((element) => element.match(/name="([^"]+)"/)?.[1]);
   expect(radios).toHaveLength(5);

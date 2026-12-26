@@ -26,21 +26,27 @@ export function RadioGroupItem({ className, ...props }: ComponentProps<typeof Ra
 
 // 分段单选的底块随所选项宽度和位置移动。
 export function RadioGroup<T extends string>({
-  value, onChange, options, disabled = false, className, "aria-label": ariaLabel,
+  value, onChange, options, disabled = false, className, variant = "segmented", itemClassName, ...groupProps
 }: {
   value: T;
   onChange: (value: T) => void;
   options: RadioOption<T>[];
   disabled?: boolean;
   className?: string;
+  variant?: "segmented" | "plain";
+  itemClassName?: string;
+  name?: string;
   "aria-label"?: string;
 }) {
+  const isSegmented = variant === "segmented";
+  const Item = isSegmented ? RadioGroupItem : RadioPrimitive.Item;
   const root = useRef<HTMLDivElement>(null);
   const selectedIndex = options.findIndex((item) => item.value === value);
   const stepping = useRef(false);
   const [indicator, setIndicator] = useState<CSSProperties>({ opacity: 0 });
 
   useLayoutEffect(() => {
+    if (!isSegmented) return;
     const el = root.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
     if (!el) {
       setIndicator({ opacity: 0 });
@@ -53,14 +59,19 @@ export function RadioGroup<T extends string>({
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [value, options]);
+  }, [isSegmented, value, options]);
 
   // Radix 默认在下一帧移动焦点。快速按下又松开方向键时，可能只聚焦而没有选中。
   // 桌面分段控件在同一次按键中移动并选择，仍由原语统一派发值和表单事件。
   function move(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!isSegmented && event.key === "Enter" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.currentTarget.click();
+      return;
+    }
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1
       : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step || !root.current) return;
+    if (!step || !root.current || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
     const items = Array.from(root.current.querySelectorAll<HTMLButtonElement>('button[role="radio"]:enabled'));
     if (!items.length) return;
@@ -80,16 +91,16 @@ export function RadioGroup<T extends string>({
       disabled={disabled}
       tabIndex={-1}
       aria-disabled={disabled || undefined}
-      aria-label={ariaLabel}
-      className={cn("relative inline-flex rounded-control bg-raised p-0.5", disabled && "opacity-50", className)}
+      {...groupProps}
+      className={cn(isSegmented && "relative inline-flex rounded-control bg-raised p-0.5", disabled && "opacity-50", className)}
     >
-      <span
+      {isSegmented && <span
         aria-hidden
         style={indicator}
         className="absolute inset-y-0.5 rounded-tag bg-item-selected transition-[left,width] duration-(--duration-moderate) ease-standard motion-reduce:transition-none"
-      />
+      />}
       {options.map((item, index) => (
-        <RadioGroupItem
+        <Item
           key={item.value}
           value={item.value}
           disabled={item.disabled}
@@ -97,10 +108,10 @@ export function RadioGroup<T extends string>({
           onKeyDown={move}
           onFocus={(event) => { if (stepping.current) event.preventDefault(); }}
           onClick={index === selectedIndex ? () => onChange(item.value) : undefined}
-          className={item.disabled ? "disabled:data-[state=checked]:text-muted disabled:data-[state=unchecked]:text-muted" : undefined}
+          className={cn(itemClassName, item.disabled && "disabled:data-[state=checked]:text-muted disabled:data-[state=unchecked]:text-muted")}
         >
           {item.label}
-        </RadioGroupItem>
+        </Item>
       ))}
     </RadioPrimitive.Root>
   );

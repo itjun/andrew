@@ -157,6 +157,7 @@
   --duration-base: 200ms;
   --duration-moderate: 240ms;
   --duration-slow: 280ms;
+  --duration-popup: 320ms;
   --ease-standard: cubic-bezier(0.38, 0, 0.24, 1);
   --ease-out: cubic-bezier(0, 0, 0.15, 1);
   --ease-in: cubic-bezier(0.82, 0, 1, 0.9);
@@ -454,8 +455,7 @@ html.malt .host-home-scroll-hint {
 html.malt .host-home-scroll-hint:hover {
   color: var(--color-ink);
 }
-html.malt :focus-visible,
-html.malt .settings-appearance input:focus-visible + .settings-appearance-frame {
+html.malt :focus-visible {
   outline-color: var(--color-accent-focus);
 }
 
@@ -848,13 +848,27 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   animation: motion-axis-y-in var(--duration-moderate) var(--ease-out) both;
 }
 
-/* 锚点翻边时，浮层仍从靠近触发器的一侧展开。 */
-.motion-popup { transform-origin: var(--radix-popper-transform-origin, top left); }
+/* 与 smoothSample 相同的临界阻尼曲线，感知时长之后保留收尾段。 */
+.motion-popup {
+  transform-origin: var(--radix-popper-transform-origin, top left);
+  --popup-ease: var(--ease-out);
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  .motion-popup {
+    --popup-ease: linear(0, .096, .278, .460, .614, .731, .817, .877, .919, .947, .965 50%, .986 60%, .994 70%, .998 80%, 1);
+  }
+}
+.motion-popup[data-state="closed"],
+.motion-menu-panel[data-state="closed"] {
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .motion-popup[data-state="open"] { animation: popup-in var(--duration-moderate) ease-out; }
-  .motion-popup[data-state="closed"] { pointer-events: none; animation: popup-in var(--duration-base) ease-in reverse; }
+  /* Radix 按动画名判断是否等退场结束再卸载。 */
+  .motion-popup[data-state="open"] { animation: popup-in calc(var(--duration-popup) * 1.65) var(--popup-ease); }
+  .motion-popup[data-state="closed"] { animation: popup-out calc(var(--duration-base) * 1.65) var(--popup-ease) both; }
 }
 @keyframes popup-in { from { opacity: 0; transform: scale(.94); } }
+@keyframes popup-out { to { opacity: 0; transform: scale(.94); } }
 
 
 .motion-overlay {

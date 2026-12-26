@@ -1,10 +1,7 @@
 import {
-  cloneElement,
   useEffect,
   useState,
   type ComponentProps,
-  type ReactElement,
-  type ReactNode,
 } from "react";
 import { Portal } from "@radix-ui/react-portal";
 import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react-dom";
@@ -13,7 +10,7 @@ import { cn } from "@/react/lib/utils";
 /*
   文字提示，替代浏览器原生 title。
 
-  用法：在元素上写 data-tip="说明"（或用下面的 <Tooltip> / <Ellipsis>），
+  用法：在元素上写 data-tip="说明"，
   全局只挂一个 <TooltipLayer />，用事件委托统一处理，不用给每个元素包一层。
 
   - 鼠标移入 / 键盘聚焦当帧显示，0 延迟、无入场动画；移开当帧隐藏。
@@ -22,22 +19,21 @@ import { cn } from "@/react/lib/utils";
 */
 
 /** 当前是否真的被截断（单行省略号） */
-function isOverflowing(el: HTMLElement): boolean {
+function isOverflowing(el: Element): boolean {
   return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
 }
 
 /** 从事件目标往上找带 data-tip 的元素；需要截断才提示的，没截断就当没有 */
-function findTipTarget(node: EventTarget | null): HTMLElement | null {
+function findTipTarget(node: EventTarget | null): Element | null {
   if (!(node instanceof Element)) return null;
-  const el = node.closest<HTMLElement>("[data-tip]");
-  if (!el) return null;
-  if (!el.dataset.tip) return null;
+  const el = node.closest("[data-tip]");
+  if (!el?.getAttribute("data-tip")) return null;
   if (el.hasAttribute("data-tip-overflow") && !isOverflowing(el)) return null;
   return el;
 }
 
 export function TooltipLayer() {
-  const [target, setTarget] = useState<HTMLElement | null>(null);
+  const [target, setTarget] = useState<Element | null>(null);
   const [text, setText] = useState("");
   const { refs, floatingStyles, placement, isPositioned, middlewareData } = useFloating({
     open: !!target,
@@ -49,9 +45,9 @@ export function TooltipLayer() {
   });
 
   useEffect(() => {
-    function show(el: HTMLElement | null) {
+    function show(el: Element | null) {
       setTarget(el);
-      setText(el?.dataset.tip ?? "");
+      setText(el?.getAttribute("data-tip") ?? "");
     }
 
     function onPointerOver(event: PointerEvent) {
@@ -64,9 +60,11 @@ export function TooltipLayer() {
     }
 
     function onFocusIn(event: FocusEvent) {
-      const el = findTipTarget(event.target);
-      // 只响应键盘聚焦，鼠标点击产生的聚焦不弹
-      if (el && el.matches(":focus-visible")) show(el);
+      const control = event.target;
+      if (!(control instanceof HTMLElement) || !control.matches(":focus-visible")) return;
+      // 文件名、应用名由按钮内的文字节点裁剪，键盘聚焦的是按钮本身。
+      const label = control instanceof HTMLButtonElement ? control.querySelector(":scope > [data-tip-overflow]") : null;
+      show(findTipTarget(control) ?? findTipTarget(label));
     }
 
     function hide() {
@@ -95,11 +93,12 @@ export function TooltipLayer() {
     if (!target) return;
     const el = target;
     const observer = new MutationObserver(() => {
-      if (!el.isConnected || !el.dataset.tip) {
+      const tip = el.getAttribute("data-tip");
+      if (!el.isConnected || !tip) {
         setTarget(null);
         return;
       }
-      setText(el.dataset.tip);
+      setText(tip);
     });
     observer.observe(el, { attributes: true, attributeFilter: ["data-tip"] });
     if (el.parentNode) {
@@ -144,41 +143,5 @@ export function TooltipContent({
         className={cn("absolute size-2 -translate-x-1/2 rotate-45 bg-tooltip", side === "top" ? "-bottom-1" : "-top-1")}
       />
     </span>
-  );
-}
-
-/**
- * 给单个子元素加文字提示：<Tooltip content="刷新"><button … /></Tooltip>。
- * 等价于直接在子元素上写 data-tip，适合子元素是组件、不方便传属性的场合。
- */
-export function Tooltip({
-  content,
-  children,
-}: {
-  content: string;
-  children: ReactElement<{ "data-tip"?: string }>;
-}) {
-  return cloneElement(children, { "data-tip": content });
-}
-
-/**
- * 单行省略号文本，只有真的被截断时鼠标移上去才显示全名。
- */
-export function Ellipsis({
-  text,
-  as: Tag = "span",
-  className,
-  children,
-}: {
-  /** 提示里显示的全文，默认就是 children（为字符串时） */
-  text: string;
-  as?: "span" | "code" | "div" | "p";
-  className?: string;
-  children?: ReactNode;
-}) {
-  return (
-    <Tag data-tip={text} data-tip-overflow="" className={cn("truncate", className)}>
-      {children ?? text}
-    </Tag>
   );
 }

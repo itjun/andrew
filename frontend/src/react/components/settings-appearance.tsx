@@ -2,8 +2,7 @@ import { Check, Monitor, Server, Settings } from "lucide-react";
 import { useId, type CSSProperties, type ReactNode } from "react";
 import type { AppOs } from "@/react/lib/platform";
 import type { AppearancePref } from "@/react/state/settings";
-import { Input } from "@/react/components/ui/input";
-import { Label } from "@/react/components/ui/label";
+import { RadioGroup } from "@/react/components/ui/radio-group";
 import { paletteTokens, type ColorTheme, type ColorTokens } from "@/react/lib/color-palettes";
 import { useThemeSignature } from "@/react/lib/use-theme-mode";
 
@@ -26,42 +25,25 @@ function PreviewGroup<T extends string>({ label, os, options, value, onChange, c
   onChange: (value: T) => void;
   children: (option: T) => ReactNode;
 }) {
-  const name = useId();
   return (
-    <div className="flex max-w-full flex-wrap gap-4 @max-[901px]/settings:gap-3" role="radiogroup" aria-label={label} data-os={os}>
-      {options.map((option) => {
-        const isSelected = option.value === value;
-        return (
-          <Label
-            key={option.value}
-            data-selected={isSelected || undefined}
-            className="settings-appearance relative flex cursor-pointer flex-col gap-2 rounded-control p-1.5 text-sm text-ink not-data-selected:hover:bg-item-hover data-selected:bg-item-selected data-selected:font-semibold data-selected:text-item-selected-text"
-          >
-            <Input
-              variant="unstyled"
-              className="peer absolute size-px opacity-0"
-              type="radio"
-              name={name}
-              value={option.value}
-              checked={isSelected}
-              onChange={() => onChange(option.value)}
-            />
-            <span
-              aria-hidden="true"
-              className="settings-appearance-frame relative block aspect-[8/5] w-[168px] max-w-full overflow-hidden rounded-control border border-line bg-raised peer-focus-visible:outline-2 peer-focus-visible:outline-offset-3 peer-focus-visible:outline-accent @max-[901px]/settings:w-[120px] @max-[431px]/settings:w-[104px]"
-            >
-              {children(option.value)}
-              {isSelected ? (
-                <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-accent text-on-accent">
-                  <Check size={12} strokeWidth={2} />
-                </span>
-              ) : null}
-            </span>
-            <span>{option.label}</span>
-          </Label>
-        );
-      })}
-    </div>
+    <RadioGroup variant="plain" name={useId()} data-os={os} aria-label={label} value={value} onChange={onChange}
+      className="flex max-w-full flex-wrap gap-4 @max-[901px]/settings:gap-3"
+      itemClassName="group/preview relative flex cursor-pointer flex-col gap-2 rounded-control p-1.5 text-left text-sm text-ink outline-none not-aria-checked:hover:bg-item-hover aria-checked:bg-item-selected aria-checked:font-semibold aria-checked:text-item-selected-text"
+      options={options.map(option => ({
+        value: option.value,
+        label: <>
+          <span aria-hidden="true"
+            className="relative block aspect-[8/5] w-[168px] max-w-full overflow-hidden rounded-control border border-line bg-raised group-focus-visible/preview:outline-2 group-focus-visible/preview:outline-offset-3 group-focus-visible/preview:outline-accent-focus @max-[901px]/settings:w-[120px] @max-[431px]/settings:w-[104px]">
+            {children(option.value)}
+            {option.value === value && (
+              <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-accent text-on-accent">
+                <Check size={12} strokeWidth={2} />
+              </span>
+            )}
+          </span>
+          <span>{option.label}</span>
+        </>,
+      }))} />
   );
 }
 

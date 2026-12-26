@@ -23,12 +23,13 @@ export function MessageActionsMenu({ target, label, items, onClose }: {
   items: MessageAction[];
   onClose: () => void;
 }) {
+  const first = items.findIndex(item => !item.isDisabled && !item.isDanger);
   return (
     <ActionMenu x={target.point?.x} y={target.point?.y} anchor={target.anchor} label={label} onClose={onClose}>
       {items.map((item, index) => (
         <Fragment key={item.label}>
           {item.isSeparated && index > 0 ? <Separator decorative={false} className="my-1 bg-line" /> : null}
-          <MenuItem label={item.label} disabled={item.isDisabled} danger={item.isDanger} onClick={item.run}
+          <MenuItem autoFocus={index === first} label={item.label} disabled={item.isDisabled} danger={item.isDanger} onClick={item.run}
             className="h-auto min-h-9 gap-2 py-2 text-[14px] whitespace-nowrap disabled:text-inherit disabled:opacity-50" />
         </Fragment>
       ))}

@@ -4,7 +4,6 @@ import { Badge } from "../src/react/components/ui/badge";
 import { Button } from "../src/react/components/ui/button";
 import { Card } from "../src/react/components/ui/card";
 import { Checkbox } from "../src/react/components/ui/checkbox";
-import { NativeSelect, NativeSelectOption } from "../src/react/components/ui/native-select";
 import { Progress } from "../src/react/components/ui/progress";
 import { RadioGroup } from "../src/react/components/ui/radio-group";
 import { Select } from "../src/react/components/ui/select";
@@ -78,23 +77,21 @@ test("分段单选只在当前项停留，浏览器不必先聚焦整个分组",
   expect(items[2]).toContain('disabled=""');
 });
 
-test("带筛选的下拉框使用输入焦点，普通下拉框保留数字值和富文本", () => {
+test("下拉框保留数字值、富文本与自定义触发器", () => {
   const props = { value: 42, onChange: () => {}, options: [{ value: 42, label: <strong>主机</strong> }] };
   const plain = render(<Select {...props} />);
   expect(plain).toMatch(/<button[^>]+role="combobox"/);
   expect(plain).toContain("<strong>主机</strong>");
-  const filter = render(<Select filterable {...props} />);
-  expect(filter).toMatch(/<input[^>]+role="combobox"/);
-  expect(filter).not.toContain("<button");
-  expect(filter).toContain('aria-expanded="false"');
-  expect(filter).not.toContain('role="listbox"');
-  const native = render(
-    <NativeSelect defaultValue="y">
-      <NativeSelectOption value="n">否</NativeSelectOption>
-      <NativeSelectOption value="y">是</NativeSelectOption>
-    </NativeSelect>,
+  expect(plain).toContain('aria-expanded="false"');
+  expect(plain).not.toContain('role="listbox"');
+  const custom = render(
+    <Select {...props} disabled aria-label="挂载点" trigger={<Button>根分区</Button>} />,
   );
-  expect(native).toMatch(/<option[^>]*selected=""[^>]*>是<\/option>/);
+  expect(custom).toContain('role="combobox"');
+  expect(custom).toContain('aria-label="挂载点"');
+  expect(custom).toContain('disabled=""');
+  expect(custom).toContain("根分区");
+  expect(custom.match(/<button/g)).toHaveLength(1);
 });
 
 test("抽屉遮罩可单独关闭，面板保留当前挂载点和退场状态", () => {

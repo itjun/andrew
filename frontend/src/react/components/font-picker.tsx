@@ -1,8 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { Command } from "cmdk";
+import { isMacPlatform } from "@/react/lib/platform";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "@/api";
-import { Button } from "@/react/components/ui/button";
 import { Input } from "@/react/components/ui/input";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import {
@@ -13,22 +15,6 @@ import {
   type FontKind,
 } from "@/react/lib/fonts";
 import { formatErr } from "@/utils/format";
-
-type SystemFont = { family: string; monospace: boolean };
-
-/**
- * 本机字体家族列表：只在首次展开面板时请求，两个字体行共用同一份缓存；
- * 后端进程内也只读一次，所以这里不需要重新拉取。
- */
-function useSystemFonts() {
-  return useQuery({
-    queryKey: ["system-fonts"],
-    queryFn: (): Promise<SystemFont[]> => api.listSystemFonts(),
-    staleTime: Infinity,
-    gcTime: Infinity,
-    retry: false,
-  });
-}
 
 /** 用该字体自身渲染；名字加引号，缺字时回落到系统栈 */
 function familyStyle(family: string, kind: FontKind) {
@@ -52,11 +38,18 @@ export function FontListPanel({
   onPick: (value: string) => void;
   onClose: () => void;
 }) {
-  const fonts = useSystemFonts();
+  // 两个字体行首次展开时共用一次本机读取。
+  const fonts = useQuery({
+    queryKey: ["system-fonts"],
+    queryFn: () => api.listSystemFonts(),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
   const [query, setQuery] = useState("");
   const [monoOnly, setMonoOnly] = useState(kind === "mono");
-  const [highlight, setHighlight] = useState(-1);
-  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const list = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState("");
 
   // 预设值（如「苹方」）也能在列表里对上勾；只有自定义值才提示「本机未安装」
   let currentName = "";
@@ -82,45 +75,25 @@ export function FontListPanel({
     currentMissing = !allFonts.some((font) => font.family.toLowerCase() === currentKey);
   }
 
-  // 搜索词或筛选变了，高亮回到第一项
-  useEffect(() => {
-    setHighlight(-1);
+  const activeIndex = filtered.findIndex((font) => font.family === active);
+  const virtual = useVirtualizer({
+    count: filtered.length,
+    getScrollElement: () => list.current,
+    estimateSize: () => 36,
+    overscan: 6,
+    initialRect: { width: 0, height: 280 },
+    // cmdk 从 DOM 中找相邻选项。连续按键可能快于滚动事件，保留当前项及其前后各一项。
+    rangeExtractor: (range) => {
+      const indices = defaultRangeExtractor(range);
+      if (activeIndex < 0 || (activeIndex >= range.startIndex && activeIndex <= range.endIndex)) return indices;
+      const adjacent = defaultRangeExtractor({ ...range, startIndex: activeIndex, endIndex: activeIndex, overscan: 1 });
+      return [...new Set([...indices, ...adjacent])].sort((a, b) => a - b);
+    },
+  });
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+    setActive("");
   }, [keyword, monoOnly]);
-
-  useEffect(() => {
-    if (highlight >= 0) {
-      itemRefs.current[highlight]?.scrollIntoView({ block: "nearest" });
-    }
-  }, [highlight]);
-
-  function pick(family: string) {
-    onPick(customFontValue(family, kind));
-  }
-
-  function onSearchKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      onClose();
-      return;
-    }
-    if (filtered.length === 0) {
-      return;
-    }
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setHighlight(Math.min(highlight + 1, filtered.length - 1));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setHighlight(Math.max(highlight - 1, 0));
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      let index = highlight;
-      if (index < 0) {
-        index = 0;
-      }
-      pick(filtered[index].family);
-    }
-  }
 
   if (fonts.isError) {
     return (
@@ -139,19 +112,32 @@ export function FontListPanel({
   }
 
   return (
-    <div className="mb-3 flex flex-col gap-2 rounded-panel bg-raised p-3">
+    <Command label="本机字体" vimBindings={!isMacPlatform()} shouldFilter={false} value={active} onValueChange={setActive}
+      className="mb-3 flex flex-col gap-2 rounded-panel bg-raised p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Input
-          type="text"
-          autoFocus
-          variant="raised"
-          className="h-8 min-w-0 flex-1 rounded-control px-2 text-sm"
-          placeholder="搜索本机字体"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onSearchKeyDown}
-        />
-        <Checkbox checked={monoOnly} onChange={setMonoOnly}>
+        <Command.Input asChild value={query} onValueChange={setQuery}>
+          <Input autoFocus variant="raised"
+            className="h-8 min-w-0 flex-1 rounded-control px-2 text-sm"
+            placeholder="搜索本机字体"
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onClose();
+              } else if (filtered.length && (event.key === "Home" || event.key === "End")) {
+                // cmdk 只认识已挂载的选项，首尾键要跨过虚拟窗口。
+                event.preventDefault();
+                const index = event.key === "Home" ? 0 : filtered.length - 1;
+                virtual.scrollToIndex(index);
+                setActive(filtered[index].family);
+              } else if (event.key === "Enter" && !active && filtered.length) {
+                event.preventDefault();
+                onPick(customFontValue(filtered[0].family, kind));
+              }
+            }}
+          />
+        </Command.Input>
+        <Checkbox onKeyDown={(event) => event.stopPropagation()} checked={monoOnly} onChange={setMonoOnly}>
           只看等宽字体
         </Checkbox>
         <span className="min-w-12 text-right text-xs tabular-nums text-muted">
@@ -159,7 +145,7 @@ export function FontListPanel({
         </span>
       </div>
 
-      <div className="max-h-[280px] overflow-y-auto rounded-control bg-surface p-1">
+      <Command.List ref={list} label="本机字体" className="max-h-[280px] overflow-y-auto rounded-control bg-surface p-1">
         {currentMissing ? (
           <div className="flex h-9 items-center px-2 text-sm text-muted">
             {currentName}（本机未安装，当前显示系统默认）
@@ -171,44 +157,34 @@ export function FontListPanel({
         {fonts.isSuccess && filtered.length === 0 ? (
           <div className="flex h-9 items-center px-2 text-sm text-muted">没有匹配的字体</div>
         ) : null}
-        {filtered.map((font, index) => {
-          const selected = font.family.toLowerCase() === currentKey;
-          let stateClass = "text-ink hover:bg-item-hover";
-          if (selected) {
-            stateClass = "bg-item-selected text-item-selected-text";
-          } else if (index === highlight) {
-            stateClass = "bg-item-hover text-ink";
-          }
-          return (
-            <Button
-              variant="row"
-              key={font.family}
-              ref={(element) => {
-                itemRefs.current[index] = element;
-              }}
-              type="button"
-              className={`motion-colors h-9 gap-2 rounded-control px-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${stateClass}`}
-              onClick={() => pick(font.family)}
-              onMouseEnter={() => setHighlight(index)}
-            >
-              <span className="flex w-4 shrink-0 items-center justify-center">
-                {selected ? <Check size={14} aria-hidden="true" /> : null}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm" style={familyStyle(font.family, kind)}>
-                {font.family}
-              </span>
-              <span
-                className="shrink-0 truncate text-xs text-muted"
-                style={familyStyle(font.family, kind)}
-                aria-hidden="true"
-              >
-                {sample}
-              </span>
-            </Button>
-          );
-        })}
-      </div>
-    </div>
+        <div className="relative" style={{ height: virtual.getTotalSize() }}>
+          {virtual.getVirtualItems().map(({ index, start }) => {
+            const font = filtered[index];
+            const isSelected = font.family.toLowerCase() === currentKey;
+            return (
+              <Command.Item key={font.family} forceMount value={font.family}
+                style={{ top: start }} aria-posinset={index + 1} aria-setsize={filtered.length}
+                className={`motion-colors absolute flex h-9 w-full cursor-pointer items-center gap-2 rounded-control px-2 text-left ${isSelected ? "bg-item-selected text-item-selected-text" : "text-ink hover:bg-item-hover aria-selected:bg-item-hover"}`}
+                onSelect={() => onPick(customFontValue(font.family, kind))}>
+                <span className="flex w-4 shrink-0 items-center justify-center">
+                  {isSelected ? <Check size={14} aria-hidden="true" /> : null}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm" style={familyStyle(font.family, kind)}>
+                  {font.family}
+                </span>
+                <span
+                  className="shrink-0 truncate text-xs text-muted"
+                  style={familyStyle(font.family, kind)}
+                  aria-hidden="true"
+                >
+                  {sample}
+                </span>
+              </Command.Item>
+            );
+          })}
+        </div>
+      </Command.List>
+    </Command>
   );
 }
 

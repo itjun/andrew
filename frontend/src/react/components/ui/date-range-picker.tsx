@@ -46,6 +46,7 @@ export function DateRangePicker({
   const [hoverDay, setHoverDay] = useState<Date | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  const isKeyboard = useRef(false);
   const start = parseValue(value[0]);
   const end = parseValue(value[1]);
 
@@ -115,7 +116,8 @@ export function DateRangePicker({
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={open}
-        onClick={() => {
+        onClick={(event) => {
+          isKeyboard.current = event.detail === 0;
           if (open) {
             setOpen(false);
           } else {
@@ -136,7 +138,7 @@ export function DateRangePicker({
         <Calendar aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
       </Button>
 
-      <Popup open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} className="p-3">
+      <Popup open={open} onOpenAutoFocus={e => { if (!isKeyboard.current) e.preventDefault(); }} anchorRef={triggerRef} onClose={() => setOpen(false)} className="p-3">
         <div className="mb-3 flex gap-2">
           <SideField
             label="开始时间"
@@ -295,7 +297,7 @@ function CalendarPanel({
           fixedWeeks showOutsideDays hideNavigation
           mode="range"
           selected={{ from: rangeStart ?? undefined, to: rangeEnd ?? undefined }}
-          onDayClick={onPickDay}
+          onSelect={(_, day) => onPickDay(day)}
           onDayMouseEnter={onHoverDay}
           modifiers={{ preview: previewStart && previewEnd ? { after: previewStart, before: previewEnd } : [] }}
           modifiersClassNames={{ preview: "bg-item-selected text-item-selected-text" }}
