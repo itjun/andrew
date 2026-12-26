@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { create, createStore, useStore } from "zustand";
+import { shallow } from "zustand/vanilla/shallow";
+import { useShallow } from "zustand/react/shallow";
 import { api, type notifysubs } from "@/api";
 import { applyColorPalette, type ColorTheme } from "@/react/lib/color-palettes";
 import { USAGE_DANGER, USAGE_WARN } from "@/react/lib/usage-tone";
@@ -10,6 +12,7 @@ import {
   type ResourceAlertKind,
 } from "@/utils/alerts";
 import { bindAlertBandsSettings } from "@/utils/alert-bands";
+import { formatErr } from "@/utils/format";
 import { hostRackRows, parseHostRacks, type HostRack } from "@/utils/hostRacks";
 
 /** 某主机覆盖的资源告警分档 */
@@ -136,8 +139,23 @@ export const ALERT_REPEAT_RANGE = { min: 0, max: 1440 } as const;
 export const ALERT_PERCENT_RANGE = { min: 1, max: 99 } as const;
 export const ALERT_DISK_AVAIL_GB_RANGE = { min: 1, max: 10_000 } as const;
 
-let current = loadSettings();
-const listeners = new Set<() => void>();
+const settings = createStore<AppSettings>(loadSettings);
+export const readSettings = settings.getState;
+
+export function useSettings<T>(select: (state: AppSettings) => T) {
+  return useStore(settings, useShallow(select));
+}
+
+export function selectAlertBands(state: AppSettings) {
+  return {
+    alertWarnPercent: state.alertWarnPercent,
+    alertDangerPercent: state.alertDangerPercent,
+    alertDiskAvailWarnGb: state.alertDiskAvailWarnGb,
+    alertDiskAvailDangerGb: state.alertDiskAvailDangerGb,
+    hostResourceAlertBands: state.hostResourceAlertBands,
+  };
+}
+
 let mediaQuery: MediaQueryList | null = null;
 let mediaListener: (() => void) | null = null;
 
@@ -265,6 +283,7 @@ function loadSettings(): AppSettings {
       monoFontFamily,
       appearance: parseAppearance(parsed.appearance),
       colorTheme: parseColorTheme(parsed.colorTheme),
+      wecomWebhook: typeof parsed.wecomWebhook === "string" ? parsed.wecomWebhook : "",
       alertContentKinds:
         parsed.alertContentKinds || SETTINGS_DEFAULTS.alertContentKinds,
       notifyContentFields:
@@ -369,66 +388,46 @@ function syncSystemAppearanceWatch(pref: AppearancePref) {
     return;
   }
   mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  mediaListener = () => {
-    applyAppearanceToDocument(
-      current.appearance,
-      current.fontFamily,
-      current.fontSize,
-      current.monoFontFamily,
-      undefined,
-      current.colorTheme,
-    );
-  };
+  mediaListener = () => applyCurrentAppearance(readSettings());
   mediaQuery.addEventListener("change", mediaListener);
 }
 
-function applySettings(settings: AppSettings) {
+function applyCurrentAppearance(settings: AppSettings, override?: "light" | "dark") {
   applyAppearanceToDocument(
     settings.appearance,
     settings.fontFamily,
     settings.fontSize,
     settings.monoFontFamily,
-    undefined,
+    override,
     settings.colorTheme,
   );
-  syncSystemAppearanceWatch(settings.appearance);
+}
+
+function applySettings(next: AppSettings) {
+  applyCurrentAppearance(next);
+  syncSystemAppearanceWatch(next.appearance);
 }
 
 /** Linux：WebKitGTK 对 prefers-color-scheme 翻转是否派发 matchMedia change
  * 事件随版本而异，Go 侧监听桌面门户后发 system-appearance-changed，这里按
  * 事件值重铺主题。 */
 export function applySystemAppearanceHint(dark: boolean) {
-  if (current.appearance !== "system") return;
-  applyAppearanceToDocument(
-    current.appearance,
-    current.fontFamily,
-    current.fontSize,
-    current.monoFontFamily,
-    dark ? "dark" : "light",
-    current.colorTheme,
-  );
+  const current = readSettings();
+  if (current.appearance === "system")
+    applyCurrentAppearance(current, dark ? "dark" : "light");
 }
 
 function syncNativeAppearance() {
   if (typeof window === "undefined") return;
   void api
-    .setThemeAppearance(appearanceToNativeMode(current.appearance))
+    .setThemeAppearance(appearanceToNativeMode(readSettings().appearance))
     // Linux 的后端在这次调用里按桌面门户纠正 GTK 深浅色偏好；WebKitGTK 的
     // matchMedia 值随查随新但不发变更事件，返回后重读一次，避免停留在旧值。
-    .then(() =>
-      applyAppearanceToDocument(
-        current.appearance,
-        current.fontFamily,
-        current.fontSize,
-        current.monoFontFamily,
-        undefined,
-        current.colorTheme,
-      ),
-    )
+    .then(() => applyCurrentAppearance(readSettings()))
     .catch(() => {});
 }
 
-function notifySubsPayload() {
+function notifySubsPayload(current = readSettings()) {
   return {
     fromDisk: true,
     notifyEnabled: current.notifyEnabled,
@@ -466,9 +465,14 @@ function hostStringMap(
   return out;
 }
 
+function storeSettings(next: AppSettings) {
+  settings.setState(next, true);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+}
+
 function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySubs>>) {
-  current = {
-    ...current,
+  storeSettings({
+    ...readSettings(),
     notifyEnabled: !!disk.notifyEnabled,
     wecomWebhook: typeof disk.wecomWebhook === "string" ? disk.wecomWebhook : "",
     systemNotifyEnabled: disk.systemNotifyEnabled !== false,
@@ -500,7 +504,25 @@ function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySu
     javaSubscriptions: disk.javaSubscriptions || [],
     hostAppNotifySubs: hostStringMap(disk.hostAppNotifySubs),
     hostResourceAlertBands: parseHostResourceAlertBands(disk.hostResourceAlertBands),
+  });
+}
+
+// 切换页面也要保留测试中的状态和保存结果。
+export const useNotifySave = create(() => ({ isSavingWebhook: false, webhookError: "", writeError: "" }));
+
+// 每次都要写整个通知文件。按提交顺序写，避免慢请求最后覆盖新设置。
+let notifyWrite: Promise<void> | undefined;
+function enqueueNotifyWrite(write: () => Promise<void>) {
+  const pending = notifyWrite ? notifyWrite.then(write, write) : write();
+  notifyWrite = pending;
+  const release = () => {
+    if (notifyWrite === pending) notifyWrite = undefined;
   };
+  void pending.then(() => {
+    release();
+    if (useNotifySave.getState().writeError) useNotifySave.setState({ writeError: "" });
+  }, release);
+  return pending;
 }
 
 /** 启动时从本机 notify_subs.json 回灌；尚未落盘则把 localStorage 迁过去。 */
@@ -509,54 +531,121 @@ export async function hydrateNotifySettings() {
     const disk = await api.getNotifySubs();
     if (disk.fromDisk) {
       applyNotifySubsFromDisk(disk);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-      listeners.forEach((listener) => listener());
       return;
     }
-    await api.setNotifySubs(notifySubsPayload());
+    await enqueueNotifyWrite(() => api.setNotifySubs(notifySubsPayload()));
   } catch {
     // 桥未就绪或读盘失败时沿用 localStorage，不阻断启动
   }
 }
 
-// 订阅和旧服务的通知来源在一次本机保存中切换。写盘失败时保留原订阅。
-let savingJava = false;
-export async function saveJavaSubscription(rule: notifysubs.JavaSubscription, remove = false) {
-  if (savingJava) throw new Error("订阅正在保存，请稍后再试");
-  savingJava = true;
-  try {
-    const before = current;
-    const javaSubscriptions = before.javaSubscriptions.filter((r) => r.host !== rule.host || r.key !== rule.key);
-    const hostAppNotifySubs = { ...before.hostAppNotifySubs };
-    if (!remove) {
-      javaSubscriptions.push(rule);
-      if (rule.legacy) {
-        hostAppNotifySubs[rule.host] = (hostAppNotifySubs[rule.host] || []).filter((name) => name !== rule.legacy);
+// 只检查本次编辑的目标。等待队列和写盘期间，别的开关、主机或订阅都可能改变。
+type NotifyPatch = Pick<AppSettings, "wecomWebhook"> | Pick<AppSettings, "javaSubscriptions" | "hostAppNotifySubs">;
+
+function saveNotifyChanges(changes: (current: AppSettings) => NotifyPatch, isSaved: (disk: notifysubs.Data) => boolean) {
+  return enqueueNotifyWrite(async () => {
+    const before = readSettings();
+    const patch = changes(before);
+    try {
+      await api.setNotifySubs({ ...notifySubsPayload(before), ...patch });
+    } catch (error) {
+      // 桥接异常不代表写入失败。回读只核对这次提交，不覆盖排队中的其他设置。
+      let disk: notifysubs.Data;
+      try {
+        disk = await api.getNotifySubs();
+      } catch (readError) {
+        throw new Error(`${formatErr(error)}。回读出错：${formatErr(readError)}`);
       }
+      if (!disk.fromDisk || !isSaved(disk)) throw error;
     }
-    await api.setNotifySubs({ ...notifySubsPayload(), javaSubscriptions, hostAppNotifySubs });
-    if (current !== before) {
-      await api.setNotifySubs(notifySubsPayload());
-      throw new Error("通知设置已改变，请重新保存");
+    const latest = readSettings();
+    storeSettings({ ...latest, ...changes(latest) });
+  });
+}
+
+/** 只填 key 时补成完整地址，测试、复制和保存都用同一个值。 */
+export function expandWecomWebhook(raw = ""): string {
+  const value = raw.trim();
+  if (!value || /^https?:\/\//i.test(value)) return value;
+  return "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=" + value;
+}
+
+export async function testAndSaveWebhook(webhook: string, previous: string) {
+  const isChanged = webhook !== expandWecomWebhook(previous);
+  if (webhook) {
+    try {
+      await api.testWecomWebhook(webhook);
+    } catch (error) {
+      const message = isChanged ? "测试失败，地址没有保存" : "测试失败";
+      throw new Error(`${message}：${formatErr(error)}`);
     }
-    current = { ...current, javaSubscriptions, hostAppNotifySubs };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-    listeners.forEach((listener) => listener());
-  } finally {
-    savingJava = false;
+  }
+  if (!isChanged) return webhook ? "测试消息已发到群里" : "";
+  try {
+    await saveNotifyChanges(current => {
+      if (!current.notifyEnabled || current.wecomWebhook !== previous) {
+        throw new Error("通知设置已改变，请重新保存");
+      }
+      return { wecomWebhook: webhook };
+    }, disk => disk.wecomWebhook === webhook);
+    return webhook ? "测试消息已发到群里，地址已保存" : "已清除通知回调";
+  } catch (error) {
+    const message = webhook ? "测试消息已发出，地址保存失败" : "清除地址失败";
+    throw new Error(`${message}：${formatErr(error)}`);
   }
 }
 
-function emit() {
-  applySettings(current);
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
-  listeners.forEach((listener) => listener());
-  syncNativeAppearance();
-  void api.setNotifySubs(notifySubsPayload()).catch(() => {});
+// 订阅和旧服务的通知来源在一次本机保存中切换。写盘失败时保留原订阅。
+let isSavingJava = false;
+export async function saveJavaSubscription(rule: notifysubs.JavaSubscription, remove = false) {
+  if (isSavingJava) throw new Error("订阅正在保存，请稍后再试");
+  isSavingJava = true;
+  try {
+    const isTarget = (item: notifysubs.JavaSubscription) => item.host === rule.host && item.key === rule.key;
+    const previous = readSettings();
+    const isLegacyEnabled = (settings: AppSettings) => !remove && !!rule.legacy &&
+      !!settings.hostAppNotifySubs[rule.host]?.includes(rule.legacy);
+    await saveNotifyChanges(current => {
+      if (!shallow(current.javaSubscriptions.find(isTarget), previous.javaSubscriptions.find(isTarget)) ||
+          isLegacyEnabled(current) !== isLegacyEnabled(previous)) {
+        throw new Error("通知设置已改变，请重新保存");
+      }
+      const javaSubscriptions = current.javaSubscriptions.filter(item => !isTarget(item));
+      const hostAppNotifySubs = { ...current.hostAppNotifySubs };
+      if (!remove) {
+        javaSubscriptions.push(rule);
+        if (rule.legacy) {
+          hostAppNotifySubs[rule.host] = (hostAppNotifySubs[rule.host] || []).filter(name => name !== rule.legacy);
+        }
+      }
+      return { javaSubscriptions, hostAppNotifySubs };
+    }, disk => {
+      const saved = disk.javaSubscriptions?.find(isTarget);
+      if (remove) return !saved;
+      return shallow(saved, rule) && !disk.hostAppNotifySubs?.[rule.host]?.includes(rule.legacy);
+    });
+  } finally {
+    isSavingJava = false;
+  }
+}
+
+function commitSettings(next: AppSettings, patch: Partial<AppSettings> = next) {
+  const isNotifyChanged = !shallow(notifySubsPayload(), notifySubsPayload(next));
+  if (patch.appearance !== undefined || patch.colorTheme !== undefined || patch.fontFamily !== undefined ||
+      patch.fontSize !== undefined || patch.monoFontFamily !== undefined) {
+    applySettings(next);
+  }
+  storeSettings(next);
+  if (patch.appearance !== undefined) syncNativeAppearance();
+  if (isNotifyChanged) {
+    void enqueueNotifyWrite(() => api.setNotifySubs(notifySubsPayload())).catch(() => {
+      useNotifySave.setState({ writeError: "通知设置未能写入本机文件，请检查后重试" });
+    });
+  }
 }
 
 export function updateSettings(patch: Partial<AppSettings>) {
-  current = { ...current, ...patch };
+  const current = { ...readSettings(), ...patch };
   if (patch.hostHomeRacks !== undefined) current.hostHomeRows = hostRackRows(patch.hostHomeRacks);
   if (patch.appearance !== undefined) {
     current.appearance = parseAppearance(patch.appearance);
@@ -587,40 +676,15 @@ export function updateSettings(patch: Partial<AppSettings>) {
       patch.hostResourceAlertBands,
     );
   }
-  emit();
+  commitSettings(current, patch);
 }
 
 export function resetSettings() {
   // 首页分组排布属于用户整理的布局，不随「恢复默认」清空
-  const hostHomeRows = current.hostHomeRows;
-  const hostHomeRacks = current.hostHomeRacks;
-  current = { ...SETTINGS_DEFAULTS };
-  current.hostHomeRows = hostHomeRows;
-  current.hostHomeRacks = hostHomeRacks;
-  emit();
+  const { hostHomeRows, hostHomeRacks } = readSettings();
+  commitSettings({ ...SETTINGS_DEFAULTS, hostHomeRows, hostHomeRacks });
 }
 
-export function readSettings(): AppSettings {
-  return current;
-}
-
-export function useSettings() {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
-}
-
-bindAlertBandsSettings(() => ({
-  alertWarnPercent: current.alertWarnPercent,
-  alertDangerPercent: current.alertDangerPercent,
-  alertDiskAvailWarnGb: current.alertDiskAvailWarnGb,
-  alertDiskAvailDangerGb: current.alertDiskAvailDangerGb,
-  hostResourceAlertBands: current.hostResourceAlertBands,
-}));
-
-applySettings(current);
+bindAlertBandsSettings(readSettings);
+applySettings(readSettings());
 syncNativeAppearance();

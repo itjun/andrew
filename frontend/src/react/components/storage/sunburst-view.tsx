@@ -355,7 +355,7 @@ export function SunburstView(p: Props) {
     onNavigate,
     path,
   } = p;
-  const { diskChart } = useSettings();
+  const diskChart = useSettings(state => state.diskChart);
   const themeKey = useThemeKey();
   const isDark = themeKey.startsWith("dark");
   const colorTheme = themeKey.endsWith("malt") ? "malt" : "classic";

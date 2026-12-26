@@ -300,7 +300,7 @@ export function AppStorePage({ host }: { host: string }) {
 
 function HostComponents({ host }: { host: string }) {
   const flash = useFlashMessage();
-  const javaRules = useSettings().javaSubscriptions.filter((r) => r.host === host);
+  const javaRules = useSettings(state => state.javaSubscriptions).filter((r) => r.host === host);
   const [category, setCategory] = useState("all");
   const isReducedMotion = useReducedMotionPreference();
   const [filter, setFilter] = useState("");

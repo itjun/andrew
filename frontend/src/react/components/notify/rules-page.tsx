@@ -57,7 +57,7 @@ function threshold(kind: ResourceAlertKind, level: AlertStartLevel, bands: Alert
 }
 
 export function NotifyRulesPage({ source }: { source: NotifySource }) {
-  const settings = useSettings();
+  const settings = useSettings(state => state);
   const session = useSession();
   const [view, setView] = useNotifyView(`rules-${source}`, { scrollTop: 0 });
   const bands = globalAlertBands(settings);

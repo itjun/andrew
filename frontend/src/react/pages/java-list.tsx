@@ -26,7 +26,7 @@ type Props = {
 };
 
 export function JavaList({ host, rows, history, isUnknown, filter, onInspect, onLogs }: Props) {
-  const rules = useSettings().javaSubscriptions.filter((r) => r.host === host);
+  const rules = useSettings(state => state.javaSubscriptions).filter((r) => r.host === host);
   const groups = groupJava(rows, rules);
   const colors = serviceNameColors(groups.map((g) => ({ service: g.name })));
   const [scope, setScope] = useState("全部");

@@ -42,7 +42,13 @@ import type { SettingsSection } from "@/react/state/session";
 
 export function SettingsPage() {
   const session = useSession();
-  const settings = useSettings();
+  const settings = useSettings(state => ({
+    appearance: state.appearance,
+    colorTheme: state.colorTheme,
+    fontFamily: state.fontFamily,
+    monoFontFamily: state.monoFontFamily,
+    fontSize: state.fontSize,
+  }));
   const os = detectAppOs();
   const flash = useFlashMessage();
   const [restorePath, setRestorePath] = useState<string | null>(null);
@@ -384,7 +390,7 @@ function statusLabel(status?: {
 }
 
 function TerminalOpenSettings() {
-  const settings = useSettings();
+  const settings = useSettings(({ terminalOpenMode, terminalApp }) => ({ terminalOpenMode, terminalApp }));
   const terminals = useQuery({
     queryKey: ["terminal-apps"],
     queryFn: () => api.listTerminalApps(),

@@ -132,7 +132,7 @@ function sampleReadings(
 export function SetupPage() {
   const [previewState, setPreviewState] = useState<PreviewState>("down");
   const [previewCategory, setPreviewCategory] = useState<PreviewCategory>("cpu");
-  const settings = useSettings();
+  const settings = useSettings(state => state);
   const session = useSession();
   const flash = useFlashMessage();
   const [webhookDraft, setWebhookDraft] = useState(settings.wecomWebhook);

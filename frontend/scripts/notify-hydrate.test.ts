@@ -63,16 +63,16 @@ let disk: {
   certKindMigrated: true,
 };
 const writes: unknown[] = [];
+let pending: Promise<void> | undefined;
 
-mock.module("react", () => ({
-  useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read(),
-}));
 mock.module("@/api", () => ({
   api: {
     setThemeAppearance: async () => {},
     getNotifySubs: async () => ({ ...disk }),
+    testWecomWebhook: async () => {},
     setNotifySubs: async (payload: unknown) => {
       writes.push(payload);
+      if (pending) await pending;
     },
   },
 }));
@@ -81,6 +81,8 @@ const settings = await import("../src/react/state/settings");
 
 beforeEach(() => {
   values.clear();
+  pending = undefined;
+  settings.useNotifySave.setState({ writeError: "", webhookError: "" });
   writes.length = 0;
   disk = {
     fromDisk: false,
@@ -136,4 +138,77 @@ test("尚未落盘时把 localStorage 通知字段迁到磁盘", async () => {
   const payload = writes[0] as { wecomWebhook: string; notifyEnabled: boolean };
   expect(payload.notifyEnabled).toBe(true);
   expect(payload.wecomWebhook).toContain("key=local");
+});
+
+test("通知地址写盘途中修改其他订阅，地址确认后后续写入合并最新值", async () => {
+  const previous = "https://fixture.invalid/current";
+  disk = { ...disk, fromDisk: true, notifyEnabled: true, wecomWebhook: previous };
+  await settings.hydrateNotifySettings();
+  const gate = Promise.withResolvers<void>();
+  pending = gate.promise;
+  const save = settings.testAndSaveWebhook("https://fixture.invalid/new", previous);
+  await Promise.resolve();
+  expect(writes).toHaveLength(1);
+  settings.updateSettings({ alertRepeatMinutes: 7 });
+  expect(writes).toHaveLength(1);
+  expect(settings.readSettings().wecomWebhook).toBe(previous);
+  pending = undefined;
+  gate.resolve();
+  await expect(save).resolves.toContain("地址已保存");
+  expect(writes).toHaveLength(2);
+  const latest = { wecomWebhook: "https://fixture.invalid/new", alertRepeatMinutes: 7 };
+  expect(writes.at(-1)).toMatchObject(latest);
+  expect(settings.readSettings()).toMatchObject(latest);
+  expect(JSON.parse(values.get("ipannel.settings.v1")!)).toMatchObject(latest);
+});
+
+test("回调地址被另一个操作修改时保留新编辑，旧请求不能覆盖", async () => {
+  const previous = "https://fixture.invalid/previous";
+  disk = { ...disk, fromDisk: true, notifyEnabled: true, wecomWebhook: previous };
+  await settings.hydrateNotifySettings();
+  const gate = Promise.withResolvers<void>();
+  pending = gate.promise;
+  const save = settings.testAndSaveWebhook("https://fixture.invalid/first", previous);
+  await Promise.resolve();
+  expect(writes).toHaveLength(1);
+  const latest = "https://fixture.invalid/latest";
+  settings.updateSettings({ wecomWebhook: latest });
+  pending = undefined;
+  gate.resolve();
+  await expect(save).rejects.toThrow("通知设置已改变");
+  expect(writes.at(-1)).toMatchObject({ wecomWebhook: latest });
+  expect(settings.readSettings().wecomWebhook).toBe(latest);
+});
+
+test("写入结果不明时先回读，确认地址已保存就不重复发送", async () => {
+  const latest = "https://fixture.invalid/new";
+  disk = { ...disk, fromDisk: true, notifyEnabled: true, wecomWebhook: "" };
+  await settings.hydrateNotifySettings();
+  const gate = Promise.withResolvers<void>();
+  pending = gate.promise;
+  const save = settings.testAndSaveWebhook(latest, "");
+  await Promise.resolve();
+  disk.wecomWebhook = latest;
+  gate.reject(new Error("模拟桥接超时"));
+  await expect(save).resolves.toContain("地址已保存");
+  expect(writes).toHaveLength(1);
+  expect(settings.readSettings().wecomWebhook).toBe(latest);
+});
+
+test("通知文件写入失败后只有后续通知写入成功才消除警告", async () => {
+  const gate = Promise.withResolvers<void>();
+  pending = gate.promise;
+  settings.updateSettings({ alertSustain: 2 });
+  pending = undefined;
+  gate.reject(new Error("模拟写入失败"));
+  await Bun.sleep(0);
+  expect(settings.useNotifySave.getState().writeError).toContain("通知设置未能写入");
+  settings.updateSettings({ terminalOpenMode: "window" });
+  expect(settings.useNotifySave.getState().writeError).toContain("通知设置未能写入");
+  settings.useNotifySave.setState({ webhookError: "模拟测试发送失败" });
+  settings.updateSettings({ alertSustain: 3 });
+  await Bun.sleep(0);
+  expect(settings.useNotifySave.getState().writeError).toBe("");
+  expect(settings.useNotifySave.getState().webhookError).toBe("模拟测试发送失败");
+  expect(writes.at(-1)).toMatchObject({ alertSustain: 3 });
 });

@@ -10,6 +10,7 @@ Object.assign(globalThis, {
 });
 const saved: unknown[] = [];
 let isFailing = false;
+let writing: Promise<void> | undefined;
 let frame: Frame;
 const notices: { state: string; incidentId?: string; stage?: string }[] = [];
 const service: JavaRule = {
@@ -21,6 +22,7 @@ mock.module("@/api", () => ({ api: {
   setNotifySubs: async (data: unknown) => {
     if (isFailing) throw new Error("disk");
     saved.push(data);
+    if (writing) await writing;
   },
   javaFrames: async () => [frame],
 } }));
@@ -53,6 +55,58 @@ test("迁移一次写入，失败保留旧服务，重复提交和取消订阅�
   await settings.saveJavaSubscription(service, true);
   expect(settings.readSettings().javaSubscriptions).toEqual([]);
   expect(settings.readSettings().hostAppNotifySubs.demo).toEqual(["another"]);
+});
+
+test("Java 订阅和其他通知修改合并写入，保留其他主机和服务", async () => {
+  settings.updateSettings({ hostAppNotifySubs: { demo: ["old"] }, javaSubscriptions: [] });
+  const saving = settings.saveJavaSubscription(service);
+  settings.updateSettings({ alertRepeatMinutes: 11, hostAppNotifySubs: { demo: ["old", "new"], extra: ["another"] } });
+  await saving;
+  await Bun.sleep(0);
+  const merged = {
+    hostAppNotifySubs: { demo: ["new"], extra: ["another"] }, javaSubscriptions: [service], alertRepeatMinutes: 11,
+  };
+  expect(settings.readSettings()).toMatchObject(merged);
+  expect(saved.at(-1)).toMatchObject(merged);
+});
+
+test("并发修改同一 Java 订阅，不覆盖最新规则", async () => {
+  settings.updateSettings({ hostAppNotifySubs: { demo: ["old"] }, javaSubscriptions: [] });
+  const saving = settings.saveJavaSubscription(service);
+  const latest = { ...service, minimum: 3 };
+  settings.updateSettings({ alertRepeatMinutes: 21, javaSubscriptions: [latest] });
+  await expect(saving).rejects.toThrow("通知设置已改变");
+  expect(settings.readSettings().javaSubscriptions).toEqual([latest]);
+  expect(saved.at(-1)).toMatchObject({
+    hostAppNotifySubs: { demo: ["old"] }, javaSubscriptions: [latest], alertRepeatMinutes: 21,
+  });
+});
+
+test("写入 Java 订阅时旧服务开关被重新启用，保留新选择", async () => {
+  settings.updateSettings({ javaSubscriptions: [], hostAppNotifySubs: { demo: [] } });
+  await Bun.sleep(0);
+  const gate = Promise.withResolvers<void>();
+  writing = gate.promise;
+  const save = settings.saveJavaSubscription(service);
+  expect(saved.at(-1)).toMatchObject({ javaSubscriptions: [service] });
+  settings.updateSettings({ hostAppNotifySubs: { demo: ["old"] } });
+  writing = undefined;
+  gate.resolve();
+  await expect(save).rejects.toThrow("通知设置已改变");
+  expect(saved.at(-1)).toMatchObject({ javaSubscriptions: [], hostAppNotifySubs: { demo: ["old"] } });
+  expect(settings.readSettings().hostAppNotifySubs.demo).toEqual(["old"]);
+});
+
+test("调整机柜和外观不会写通知文件，也不会打断正在保存的订阅", async () => {
+  const count = saved.length;
+  const saving = settings.saveJavaSubscription(service);
+  settings.updateSettings({ hostHomeRacks: [{ id: "rack", name: "机柜", groups: ["dev"] }] });
+  settings.updateSettings({ appearance: "dark" });
+  await saving;
+  expect(saved).toHaveLength(count + 1);
+  expect(settings.readSettings()).toMatchObject({
+    hostHomeRows: [["dev"]], appearance: "dark", javaSubscriptions: [service],
+  });
 });
 
 test("告警轮询不依赖旧服务，采集失败不误报，实例不足升级为全离线并配对恢复", async () => {

@@ -675,7 +675,7 @@ function ProcessDetailRow({ label, value, copyText }: { label: string; value: Re
 }
 
 export function AppsPage({ host }: { host: string }) {
-  const settings = useSettings();
+  const settings = useSettings(({ hostAppNotifySubs, javaSubscriptions }) => ({ hostAppNotifySubs, javaSubscriptions }));
   const flash = useFlashMessage();
   const [cfgOpen, setCfgOpen] = useState(false);
   const [yamlText, setYamlText] = useState("");

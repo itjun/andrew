@@ -14,7 +14,7 @@ import { WATCH_SERVICE_META } from "@/utils/watchServices";
 import { formatErr } from "@/utils/format";
 
 export function JavaSubscription({ host, group, onClose }: { host: string; group: JavaGroup; onClose: () => void }) {
-  const settings = useSettings();
+  const settings = useSettings(({ hostAppNotifySubs, alertContentKinds }) => ({ hostAppNotifySubs, alertContentKinds }));
   const legacy = (settings.hostAppNotifySubs[host] || []).filter((name) => !WATCH_SERVICE_META.some((m) => m.name === name && m.runtime !== "java"));
   const [rule, setRule] = useState<JavaRule>(group.rule ?? {
     host, key: group.key, name: group.name, minimum: Math.max(group.rows.length, 1), grace: 120,

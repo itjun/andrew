@@ -96,8 +96,7 @@ export function globalAlertBands(settings?: AlertBandsSettingsSnap): AlertBands 
 }
 
 /** 解析某主机生效的分档：有覆盖用覆盖，否则全局，再缺则内置 */
-export function resolveAlertBands(host?: string | null): AlertBands {
-  const settings = settingsSnap();
+export function resolveAlertBands(host?: string | null, settings = settingsSnap()): AlertBands {
   const global = globalAlertBands(settings);
   if (!host) return global;
   const override = settings.hostResourceAlertBands?.[host];

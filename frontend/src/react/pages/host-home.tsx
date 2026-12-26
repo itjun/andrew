@@ -178,7 +178,8 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       setIsRefreshing(false);
     }
   }, isRefreshing);
-  const settings = useSettings();
+  const settings = useSettings(({ hostHomeRacks, terminalOpenMode, terminalApp }) =>
+    ({ hostHomeRacks, terminalOpenMode, terminalApp }));
   const [visibleHosts, setVisibleHosts] = useState<string[]>([]);
   const hostCards = useHostCards(session.hosts.map(host => host.name), visibleHosts);
   const latestAgentVersion = useQuery({

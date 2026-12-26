@@ -35,7 +35,6 @@ Object.assign(globalThis, {
   localStorage: { getItem: () => null, setItem: () => {} },
   requestAnimationFrame: (callback: () => void) => { queueMicrotask(callback); return 1; },
 });
-mock.module("react", () => ({ useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read() }));
 mock.module("@/api", () => ({ api: {
   setThemeAppearance: async (mode: string) => {
     nativeCalls.push(mode);

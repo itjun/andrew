@@ -17,7 +17,6 @@ Object.assign(globalThis, {
   localStorage: { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) },
   getComputedStyle: () => ({ getPropertyValue: (key: string) => variables.get(key) ?? "" }),
 });
-mock.module("react", () => ({ useSyncExternalStore: (_subscribe: unknown, read: () => unknown) => read() }));
 mock.module("@/api", () => ({ api: { setThemeAppearance: async () => {}, setNotifySubs: async () => {} } }));
 const settings = await import("../src/react/state/settings");
 const { readThemeSignature } = await import("../src/react/lib/use-theme-mode");

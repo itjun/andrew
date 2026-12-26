@@ -88,7 +88,7 @@ export function MessagesPage({
   const appPage = source === "app";
   const certPage = source === "cert";
   const session = useSession();
-  const settings = useSettings();
+  const settings = useSettings(({ hostAppNotifySubs, hostResourceNotifySubs }) => ({ hostAppNotifySubs, hostResourceNotifySubs }));
   const flash = useFlashMessage();
   const query = useNotificationHistory();
   const { refetch } = query;

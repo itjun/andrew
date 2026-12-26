@@ -164,7 +164,7 @@ function serviceLabel(name: WatchServiceName): string {
 
 function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
   const session = useSession();
-  const settings = useSettings();
+  const settings = useSettings(state => state);
   const source: NotifySource = kind === "metricSubs" ? "metric" : "app";
   const [view, setView] = useNotifyView(kind, {
     groupFilter: "all",
