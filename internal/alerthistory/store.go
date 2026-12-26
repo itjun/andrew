@@ -132,11 +132,11 @@ func (s *Store) Append(e Event) (Event, error) {
 		e.At = time.Now().UnixMilli()
 	}
 
-	s.events = append([]Event{e}, s.events...)
-	if len(s.events) > maxEvents {
-		s.events = s.events[:maxEvents]
+	events := append([]Event{e}, s.events...)
+	if len(events) > maxEvents {
+		events = events[:maxEvents]
 	}
-	if err := s.saveLocked(); err != nil {
+	if err := s.saveLocked(events); err != nil {
 		return Event{}, err
 	}
 	return e, nil
@@ -144,51 +144,88 @@ func (s *Store) Append(e Event) (Event, error) {
 
 // MarkRead 将指定 id 标为已读。
 func (s *Store) MarkRead(id string) error {
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return fmt.Errorf("事件 ID 不能为空")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i := range s.events {
-		if s.events[i].ID == id {
-			if s.events[i].Read {
-				return nil
-			}
-			s.events[i].Read = true
-			return s.saveLocked()
-		}
-	}
-	return fmt.Errorf("事件不存在: %s", id)
+	return s.MarkReadBatch([]string{id})
 }
 
-// MarkAllRead 将已读；host 非空则只标该主机，空则全部。
+// MarkReadBatch 只标记调用方看过的事件。期间新增的同主机、同类型事件仍保持未读。
+func (s *Store) MarkReadBatch(ids []string) error {
+	pending := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return fmt.Errorf("事件 ID 不能为空")
+		}
+		pending[id] = struct{}{}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var changed []int
+	for i := range s.events {
+		event := &s.events[i]
+		if _, ok := pending[event.ID]; !ok {
+			continue
+		}
+		delete(pending, event.ID)
+		if !event.Read {
+			changed = append(changed, i)
+		}
+		if len(pending) == 0 {
+			break
+		}
+	}
+	if err := s.saveReadLocked(changed); err != nil {
+		return err
+	}
+	if len(pending) != 0 {
+		if len(ids) == 1 {
+			return fmt.Errorf("事件不存在: %s", strings.TrimSpace(ids[0]))
+		}
+		return fmt.Errorf("%d 条记录已不存在，其余记录已标为已读", len(pending))
+	}
+	return nil
+}
+
+// MarkAllRead 将全部事件标为已读，host 非空时只处理该主机。
 func (s *Store) MarkAllRead(host string) error {
 	host = strings.TrimSpace(host)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changed := false
+	var changed []int
 	for i := range s.events {
-		if isRetiredCheck(s.events[i].Kind) || (host != "" && s.events[i].Host != host) {
-			continue
-		}
-		if !s.events[i].Read {
-			s.events[i].Read = true
-			changed = true
+		event := &s.events[i]
+		if !event.Read && !isRetiredCheck(event.Kind) && (host == "" || event.Host == host) {
+			changed = append(changed, i)
 		}
 	}
-	if !changed {
+	return s.saveReadLocked(changed)
+}
+
+// 调用者持有写锁，changed 只包含原本未读的记录。
+func (s *Store) saveReadLocked(changed []int) error {
+	if len(changed) == 0 {
 		return nil
 	}
-	return s.saveLocked()
+	for _, i := range changed {
+		s.events[i].Read = true
+	}
+	if err := s.saveLocked(s.events); err != nil {
+		for _, i := range changed {
+			s.events[i].Read = false
+		}
+		return err
+	}
+	return nil
 }
 
 // Clear 清空全部告警历史。
 func (s *Store) Clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.events = nil
-	return s.saveLocked()
+	return s.saveLocked(nil)
 }
 
 // Delete 删除指定 id 的事件，返回实际删除条数；不存在的 id 忽略。
@@ -214,8 +251,10 @@ func (s *Store) Delete(ids []string) (int, error) {
 	if removed == 0 {
 		return 0, nil
 	}
-	s.events = kept
-	return removed, s.saveLocked()
+	if err := s.saveLocked(kept); err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 // UnreadCount 未读条数。
@@ -255,10 +294,27 @@ func (s *Store) load() error {
 	return nil
 }
 
-func (s *Store) saveLocked() error {
-	b, err := json.MarshalIndent(s.events, "", "  ")
+func (s *Store) saveLocked(events []Event) error {
+	b, err := json.MarshalIndent(events, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, b, 0644)
+	// 整份历史需要一起生效。写入失败时保留原文件，避免回读到截断的 JSON。
+	file, err := os.CreateTemp(filepath.Dir(s.path), ".alert-history-*")
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(b)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = os.Rename(file.Name(), s.path)
+	}
+	if err != nil {
+		_ = os.Remove(file.Name())
+		return err
+	}
+	s.events = events
+	return nil
 }

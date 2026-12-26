@@ -10,7 +10,7 @@ const checkboxVariants = cva("group relative", {
     variant: {
       default: "",
       matrix: [
-        "flex min-h-12 w-full justify-center transition-[background-color] duration-(--duration-base) ease-standard motion-reduce:transition-none",
+        "flex min-h-[calc(var(--spacing-matrix-row)-1px)] w-full justify-center transition-[background-color] duration-(--duration-base) ease-standard motion-reduce:transition-none",
         "not-has-[:disabled]:data-[state=unchecked]:hover:bg-item-hover data-[state=checked]:bg-info-track",
         "has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring",
       ],

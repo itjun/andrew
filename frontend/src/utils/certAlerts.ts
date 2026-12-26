@@ -16,7 +16,7 @@ import { appendAndNotifyDesktop } from "@/utils/alertNotify";
 const POLL_MS = 60_000;
 const UNSUPPORTED_BACKOFF_MS = 60 * 60 * 1000;
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: number | null = null;
 let ticking = false;
 let lastTickAt = 0;
 /** 旧 agent 没有 /collect/cert-check 时，这台主机先停一小时再试 */
@@ -198,8 +198,4 @@ export function stopCertAlertPoll(): void {
     clearInterval(timer);
     timer = null;
   }
-}
-
-export function tickCertAlertPoll(): void {
-  void tick();
 }

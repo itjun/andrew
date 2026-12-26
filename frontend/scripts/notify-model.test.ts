@@ -5,6 +5,7 @@ import {
 } from "../src/react/lib/alert-incidents";
 import {
   messageSectionOf,
+  messageListRows,
   notifySourceOf,
   selectedIncident,
   unreadEventIds,
@@ -111,4 +112,17 @@ describe("通知来源与操作范围", () => {
     );
     expect(selectedIncident([], "old", "target")).toBeUndefined();
   });
+});
+
+test("消息列表跨天分组，按事件定位时跳过日期标题", () => {
+  const now = new Date(2026, 5, 10, 14).getTime();
+  const incidents = buildIncidents([
+    event("a", "cpu", { at: now }), event("b", "cpu", { at: now - 1000 }),
+    event("c", "cpu", { at: now - 86_400_000 }),
+  ]);
+  const { rows, indexById } = messageListRows(incidents);
+  expect(rows.map(row => "incident" in row ? row.incident.id : row.count)).toEqual([2, "a", "b", 1, "c"]);
+  expect(rows.map(row => row.headerIndex)).toEqual([0, 0, 0, 3, 3]);
+  expect(indexById.get("c")).toBe(4);
+  expect(messageListRows([]).rows).toEqual([]);
 });

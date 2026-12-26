@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   isCpuAlert,
+  isResourceAlertKind,
   normalizeAlertLevels,
   summarizeDisks,
 } from "../src/utils/alerts";
@@ -21,7 +22,7 @@ import { paletteTokens, type ColorTheme, type PaletteMode } from "../src/react/l
 import { panelConfigNeedsAttention } from "../src/react/lib/panel-config-overview";
 import { agentRepairFor } from "../src/utils/agentFleetCheck";
 import { appAlertKind, parseAppAlertKind } from "../src/utils/watchServices";
-import { hostWecomKindFromKey } from "../src/utils/wecomHostAlerts";
+import { buildIncidents } from "../src/react/lib/alert-incidents";
 import { reconcileHostRows } from "../src/utils/hostRows";
 
 // Deterministic PRNG (Mulberry32) so property tests are 100% reproducible.
@@ -324,15 +325,22 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
   });
 
   // T10: commit a3bc1db
-  test("T10 [a3bc1db]: hostWecomKindFromKey extracts exact kind even when host contains dashes/dots", () => {
+  test("T10 [a3bc1db]: incident keeps exact kind even when host contains dashes/dots", () => {
     const rng = makeRng(3101);
     const kinds = ["cpu", "mem", "disk", "load", "net", "diskio", "conn"] as const;
     for (let i = 0; i < 120; i++) {
       const host = `prod-cn-${randInt(rng, 1, 99)}.example.com`;
       const kind = kinds[randInt(rng, 0, kinds.length - 1)];
-      expect(hostWecomKindFromKey(`${host}|${kind}`)).toBe(kind);
+      const id = `${host}|${kind}`;
+      const [incident] = buildIncidents([{
+        id, incidentId: id, host, kind, state: "down", at: Date.now(), title: "", detail: "",
+        metric: "", value: "", threshold: "", peak: "", level: "", stage: "", service: "", channels: [], read: false,
+      }]);
+      expect(incident.host).toBe(host);
+      expect(incident.kind).toBe(kind);
+      expect(isResourceAlertKind(incident.kind)).toBe(kind !== "conn");
     }
-    expect(hostWecomKindFromKey("host|unknown-kind")).toBe("");
+    expect(isResourceAlertKind("unknown-kind")).toBe(false);
   });
 
   // T11 (bonus): commit 36b2ae4

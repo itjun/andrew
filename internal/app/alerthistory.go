@@ -42,6 +42,14 @@ func (s *AlertHistory) MarkRead(id string) error {
 	return s.alertHistory.MarkRead(id)
 }
 
+// MarkReadBatch 按当前筛选结果的事件 ID 批量标记已读。
+func (s *AlertHistory) MarkReadBatch(ids []string) error {
+	if s.alertHistory == nil {
+		return fmt.Errorf("告警历史未初始化")
+	}
+	return s.alertHistory.MarkReadBatch(ids)
+}
+
 // MarkAllRead 全部已读；host 非空则只标该主机。
 func (s *AlertHistory) MarkAllRead(host string) error {
 	if s.alertHistory == nil {

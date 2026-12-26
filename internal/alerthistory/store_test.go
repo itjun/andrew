@@ -153,3 +153,89 @@ func TestStoreDelete(t *testing.T) {
 		t.Fatalf("空列表应删除 0 条，实际 %d", n)
 	}
 }
+
+func TestMarkReadBatchPersistsOnlySelectedEvents(t *testing.T) {
+	path := filepath.Join(t.TempDir(), historyFile)
+	s := &Store{path: path, events: []Event{
+		{ID: "new", Host: "h1", Kind: "cpu"},
+		{ID: "down", Host: "h1", Kind: "cpu"},
+		{ID: "up", Host: "h1", Kind: "cpu", IncidentID: "down"},
+		{ID: "other", Host: "h1", Kind: "mem"},
+		{ID: "read", Host: "h2", Kind: "cpu", Read: true},
+	}}
+	if err := s.MarkReadBatch([]string{" down ", "down", "up", "read"}); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := &Store{path: path}
+	if err := reloaded.load(); err != nil {
+		t.Fatal(err)
+	}
+	for _, store := range []*Store{s, reloaded} {
+		if store.UnreadCount() != 2 || len(store.events) != 5 || store.events[0].Read ||
+			!store.events[1].Read || !store.events[2].Read || store.events[3].Read {
+			t.Fatalf("unexpected read state: %+v", store.events)
+		}
+	}
+	// 列表可能在提交前被其他窗口清理。其余有效 ID 仍需落盘，并向调用方报告缺失。
+	if err := s.MarkReadBatch([]string{"missing", "other", "missing"}); err == nil {
+		t.Fatal("expected missing ID error")
+	}
+	if err := reloaded.load(); err != nil || reloaded.UnreadCount() != 1 || reloaded.events[0].Read {
+		t.Fatalf("valid targets not saved independently: %v %+v", err, reloaded.events)
+	}
+}
+
+func TestMarkReadBatchDoesNotPublishFailedWrites(t *testing.T) {
+	s := &Store{path: t.TempDir(), events: []Event{{ID: "a"}, {ID: "b"}, {ID: "seen", Read: true}}}
+	if err := s.MarkReadBatch(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkReadBatch([]string{"seen", "seen"}); err != nil {
+		t.Fatal("already read IDs must not trigger a write", err)
+	}
+	if err := s.MarkReadBatch([]string{"a", " "}); err == nil || s.UnreadCount() != 2 {
+		t.Fatal("invalid ID accepted")
+	}
+	if err := s.MarkReadBatch([]string{"a", "b"}); err == nil || s.UnreadCount() != 2 {
+		t.Fatal("failed write must leave unread state intact")
+	}
+	s.path = filepath.Join(s.path, historyFile)
+	if err := s.MarkReadBatch([]string{"a", "b"}); err != nil || s.UnreadCount() != 0 {
+		t.Fatalf("retry: %v, %d unread", err, s.UnreadCount())
+	}
+}
+
+func TestHistoryWriteFailurePreservesVisibleList(t *testing.T) {
+	for _, action := range []string{"append", "delete", "clear", "mark-all"} {
+		t.Run(action, func(t *testing.T) {
+			dir := t.TempDir()
+			// 把目标设为已有目录。模拟写临时文件成功、替换正式文件失败。
+			path := filepath.Join(dir, "unwritable")
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			s := &Store{path: path, events: []Event{{ID: "existing"}}}
+			var err error
+			switch action {
+			case "append":
+				_, err = s.Append(Event{ID: "new", Kind: "cpu"})
+			case "delete":
+				var count int
+				count, err = s.Delete([]string{"existing"})
+				if count != 0 {
+					t.Errorf("写入失败不应报告删除 %d 条", count)
+				}
+			case "clear":
+				err = s.Clear()
+			case "mark-all":
+				err = s.MarkAllRead("")
+			}
+			if rows := s.List(0); err == nil || len(rows) != 1 || rows[0].ID != "existing" || rows[0].Read {
+				t.Fatalf("保存失败后列表发生变化，err=%v，rows=%+v", err, rows)
+			}
+			if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+				t.Fatalf("临时文件没有清理完，%v %v", err, files)
+			}
+		})
+	}
+}

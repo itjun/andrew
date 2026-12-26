@@ -1,6 +1,8 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 import { Copy } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api } from "@/api";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   PreviewMatrix,
   type PreviewRow,
@@ -23,7 +25,11 @@ import {
 } from "@/react/state/notify-channels-navigation";
 import { useSession } from "@/react/state/session";
 import {
+  expandWecomWebhook,
+  readSettings,
+  testAndSaveWebhook,
   updateSettings,
+  useNotifySave,
   useSettings,
   type AlertContentKind,
   type NotifyContentField,
@@ -37,23 +43,21 @@ import {
   type LoadWindow,
   type ResourceAlertKind,
 } from "@/utils/alerts";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr } from "@/utils/format";
 import {
   buildNotifyMessage,
   type NotifyTextParts,
 } from "@/utils/notifyMessage";
 
-const WECOM_WEBHOOK_PREFIX =
-  "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=";
-
-/** 只填 key 时补成完整 URL，便于复制和测试 */
-function expandWecomWebhook(raw: string): string {
-  const v = (raw || "").trim();
-  if (!v) return "";
-  if (/^https?:\/\//i.test(v)) return v;
-  return WECOM_WEBHOOK_PREFIX + v;
-}
+const webhookSchema = z.object({
+  webhook: z.string().trim().refine((value) =>
+    !value || (/^https?:\/\//i.test(value)
+      ? z.url({ protocol: /^https?$/ }).safeParse(value).success
+      : !/[\s/?#]/.test(value)),
+    "请填写完整的 HTTP 或 HTTPS 地址，或只填 key",
+  ).transform(expandWecomWebhook),
+});
 
 const CHANNELS = [
   {
@@ -132,50 +136,48 @@ function sampleReadings(
 export function SetupPage() {
   const [previewState, setPreviewState] = useState<PreviewState>("down");
   const [previewCategory, setPreviewCategory] = useState<PreviewCategory>("cpu");
-  const settings = useSettings(state => state);
+  const settings = useSettings(state => ({
+    notifyEnabled: state.notifyEnabled,
+    wecomWebhook: state.wecomWebhook,
+    systemNotifyEnabled: state.systemNotifyEnabled,
+    inAppNotifyEnabled: state.inAppNotifyEnabled,
+    notifyRecoverEnabled: state.notifyRecoverEnabled,
+    notifyContentFields: state.notifyContentFields,
+    alertContentKinds: state.alertContentKinds,
+    alertLevels: state.alertLevels,
+    alertLoadWindow: state.alertLoadWindow,
+    alertRepeatMinutes: state.alertRepeatMinutes,
+    hostResourceNotifySubs: state.hostResourceNotifySubs,
+  }));
   const session = useSession();
   const flash = useFlashMessage();
-  const [webhookDraft, setWebhookDraft] = useState(settings.wecomWebhook);
-  const [isSaving, setIsSaving] = useState(false);
-  const isSavingRef = useRef(false);
-
-  // 设置里地址被别处改过时，同步草稿
-  useEffect(() => {
-    setWebhookDraft(settings.wecomWebhook);
-  }, [settings.wecomWebhook]);
-
-  const draftExpanded = expandWecomWebhook(webhookDraft);
+  const { register, watch, handleSubmit } = useForm({
+    values: { webhook: settings.wecomWebhook },
+    resolver: zodResolver(webhookSchema),
+  });
+  const isSaving = useNotifySave((state) => state.isSavingWebhook);
+  const draftExpanded = expandWecomWebhook(watch("webhook"));
   const savedExpanded = expandWecomWebhook(settings.wecomWebhook);
   const webhookDirty = draftExpanded !== savedExpanded;
 
-  async function testAndSave() {
-    if (isSavingRef.current || !settings.notifyEnabled) return;
-    if (!draftExpanded) {
-      if (!webhookDirty) return;
-      updateSettings({ wecomWebhook: "" });
-      flash.showToast("已清除通知回调");
-      return;
-    }
-    isSavingRef.current = true;
-    setIsSaving(true);
+  const save = handleSubmit(async ({ webhook }) => {
     try {
-      await api.testWecomWebhook(draftExpanded);
-      if (webhookDirty) {
-        updateSettings({ wecomWebhook: draftExpanded });
-        setWebhookDraft(draftExpanded);
-        flash.showToast("测试消息已发到群里，地址已保存");
-      } else {
-        flash.showToast("测试消息已发到群里");
-      }
+      const message = await testAndSaveWebhook(webhook, settings.wecomWebhook);
+      if (message) flash.showToast(message);
     } catch (error) {
-      flash.showError(
-        webhookDirty
-          ? `测试失败，地址没有保存：${formatErr(error)}`
-          : `测试失败：${formatErr(error)}`,
-      );
+      useNotifySave.setState({ webhookError: formatErr(error) });
+    }
+  }, (errors) => flash.showError(errors.webhook?.message || "请检查通知回调地址"));
+
+  async function testAndSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (useNotifySave.getState().isSavingWebhook || !readSettings().notifyEnabled) return;
+    useNotifySave.setState({ isSavingWebhook: true, webhookError: "" });
+    flash.clear();
+    try {
+      await save();
     } finally {
-      isSavingRef.current = false;
-      setIsSaving(false);
+      useNotifySave.setState({ isSavingWebhook: false });
     }
   }
 
@@ -348,26 +350,18 @@ export function SetupPage() {
             <ChannelSwitch
               label="企业微信"
               isChecked={settings.notifyEnabled}
+              isDisabled={isSaving}
               onChange={(notifyEnabled) => updateSettings({ notifyEnabled })}
             />
-            <div className="flex min-w-0 flex-wrap gap-2">
+            <form className="flex min-w-0 flex-wrap gap-2" onSubmit={testAndSave}>
               <div className="relative min-w-0 flex-1">
                 <Input
                   id="notify-callback-url"
                   className="h-8 w-full rounded-control pr-9 pl-3 disabled:opacity-50"
-                  value={webhookDraft}
+                  {...register("webhook")}
                   disabled={!settings.notifyEnabled || isSaving}
                   placeholder="粘贴完整 Webhook 地址，或只填 key"
                   aria-label="通知回调"
-                  onChange={(event) => setWebhookDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === "Enter" &&
-                      !isSaving &&
-                      (draftExpanded || webhookDirty)
-                    )
-                      void testAndSave();
-                  }}
                 />
                 <Button
                   variant="plain"
@@ -376,11 +370,7 @@ export function SetupPage() {
                   disabled={!settings.notifyEnabled || !draftExpanded}
                   size="icon-sm"
                   className="absolute top-1 right-1 text-muted disabled:opacity-50"
-                  onClick={() => {
-                    void copyText(draftExpanded)
-                      .then(() => flash.showToast("已复制完整地址"))
-                      .catch(() => flash.showError("复制失败"));
-                  }}
+                  onClick={() => void copyWithFeedback(draftExpanded, flash, "已复制完整地址", () => "复制失败")}
                 >
                   <Copy size={16} strokeWidth={1.5} aria-hidden />
                 </Button>
@@ -392,7 +382,7 @@ export function SetupPage() {
                   isSaving ||
                   (!draftExpanded && !webhookDirty)
                 }
-                onClick={() => void testAndSave()}
+                type="submit"
               >
                 {isSaving
                   ? "测试中…"
@@ -402,7 +392,7 @@ export function SetupPage() {
                       ? "测试并保存"
                       : "测试消息"}
               </Button>
-            </div>
+            </form>
           </div>
         </ChannelSectionBlock>
         <ChannelSectionBlock id="recovery">
@@ -444,7 +434,8 @@ export function SetupPage() {
   );
 }
 
-function ChannelSwitch({ label, isChecked, onChange }: {
+function ChannelSwitch({ label, isChecked, isDisabled, onChange }: {
+  isDisabled?: boolean;
   label: string;
   isChecked: boolean;
   onChange: (isChecked: boolean) => void;
@@ -455,6 +446,7 @@ function ChannelSwitch({ label, isChecked, onChange }: {
       <Switch
         aria-label={label}
         checked={isChecked}
+        disabled={isDisabled}
         onChange={onChange}
         className="[&>span:last-child]:absolute [&>span:last-child]:size-px [&>span:last-child]:overflow-hidden [&>span:last-child]:[clip-path:inset(50%)]"
       >

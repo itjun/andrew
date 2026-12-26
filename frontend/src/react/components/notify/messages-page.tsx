@@ -1,7 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { ArrowLeft } from "lucide-react";
 import {
+  useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,6 +12,8 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
+import { useStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api";
 import { Notice, Page } from "@/react/components/page";
 import {
@@ -19,7 +24,10 @@ import {
 import { NotifyWorkspace } from "@/react/components/notify/page-header";
 import {
   setSubscriptionFocus,
-  useNotifyView,
+  INITIAL_MESSAGE_VIEW,
+  messageViews,
+  type MessageView,
+  type StatusFilter,
 } from "@/react/components/notify/view-state";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
@@ -27,7 +35,6 @@ import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { MessageActionsMenu, type MessageAction, type MessageMenuTarget } from "@/react/components/notify/message-actions-menu";
 import { Select } from "@/react/components/ui/select";
 import {
-  dayKey,
   dayLabel,
   formatClock,
   formatDuration,
@@ -42,12 +49,11 @@ import {
   sourceForSection,
   unreadEventIds,
   selectedIncident,
+  messageListRows,
   type MessageSection,
 } from "@/react/lib/notify-model";
-import {
-  useNotificationHistory,
-  notificationHistoryChanged,
-} from "@/react/lib/use-notification-history";
+import { useNotificationHistory } from "@/react/lib/use-notification-history";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { cn } from "@/react/lib/utils";
 import { useSession } from "@/react/state/session";
@@ -56,23 +62,7 @@ import { ALERT_RULES } from "@/utils/alerts";
 import { formatErr } from "@/utils/format";
 import { WATCH_SERVICE_ORDER } from "@/utils/watchServices";
 
-type StatusFilter = "all" | "open" | "closed" | "unclosed";
-type MessageView = {
-  kindFilter: string;
-  statusFilter: StatusFilter;
-  unreadOnly: boolean;
-  selectedId: string;
-  scrollTop: number;
-  detailOpen: boolean;
-};
-const INITIAL_VIEW: MessageView = {
-  kindFilter: "all",
-  statusFilter: "all",
-  unreadOnly: false,
-  selectedId: "",
-  scrollTop: 0,
-  detailOpen: false,
-};
+const DAY_HEIGHT = 32;
 
 export function MessagesPage({
   kind,
@@ -92,21 +82,22 @@ export function MessagesPage({
   const flash = useFlashMessage();
   const query = useNotificationHistory();
   const { refetch } = query;
-  const [view, setView] = useNotifyView<MessageView>(kind, INITIAL_VIEW);
+  const store = messageViews[kind];
+  // 滚动位置只在返回列表时读取，滚动过程中无需刷新整个详情页。
+  const view = useStore(store, useShallow(({ scrollTop: _offset, ...filters }) => filters));
+  const setView = store.setState;
   const [now, setNow] = useState(Date.now);
   const [narrow, setNarrow] = useState(true);
   const [focusOverride, setFocusOverride] = useState("");
   const [menu, setMenu] = useState<MessageMenuTarget | null>(null);
-  const [isBusy, setIsBusy] = useState(false);
+  const actionKeys = ["alert-history-write"];
+  const isBusy = useIsSubmitting(actionKeys);
   const isOperating = useRef(false);
   const layoutRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const autoMarked = useRef(new Set<string>());
-  const restoredScroll = useRef(false);
-  const refetchTried = useRef("");
-  const onFocusConsumedRef = useRef(onFocusConsumed);
-  onFocusConsumedRef.current = onFocusConsumed;
+  const consumeFocus = useEffectEvent(onFocusConsumed);
   useLayoutEffect(() => {
     const node = layoutRef.current;
     if (!node) return;
@@ -153,7 +144,27 @@ export function MessagesPage({
       certPage,
     ],
   );
+  const { rows, indexById } = useMemo(() => messageListRows(visible), [visible]);
   const selected = selectedIncident(visible, view.selectedId, focusOverride);
+  const isListHidden = narrow && view.detailOpen && !!selected;
+  const virtual = useVirtualizer<HTMLDivElement, HTMLElement>({
+    count: rows.length,
+    // 窄屏看详情时停止监听滚动，否则延迟到达的滚动结束事件会读到隐藏列表的 0。
+    getScrollElement: () => isListHidden || !rows.length ? null : listRef.current,
+    initialOffset: () => store.getState().scrollTop,
+    useCachedMeasurements: isListHidden,
+    getItemKey: useCallback((index: number) => rows[index].key, [rows]),
+    estimateSize: index => "incident" in rows[index] ? 73 : DAY_HEIGHT,
+    scrollPaddingStart: DAY_HEIGHT,
+    overscan: 6,
+    rangeExtractor: useCallback((range: Range) => {
+      const indices = defaultRangeExtractor(range);
+      const header = rows[range.startIndex].headerIndex;
+      if (header < indices[0]) indices.unshift(header);
+      return indices;
+    }, [rows]),
+  });
+  const items = virtual.getVirtualItems();
   const unreadCount = visible.filter((inc) => inc.unread).length;
   const clearable = visible.filter((inc) => inc.status !== "active");
   const hasActive = pageIncidents.some((inc) => inc.status === "active");
@@ -198,41 +209,30 @@ export function MessagesPage({
       ...options.filter((option) => option.value === view.kindFilter || kinds.has(option.value)),
     ];
   }, [pageIncidents, certPage, appPage, view.kindFilter]);
-  async function refresh() {
-    await refetch();
-    notificationHistoryChanged();
-  }
+  // 一级栏和列表共用 alerts 查询。写入后回读一次即可，失败时也要同步部分已保存的结果。
   const mark = useMutation({
-    mutationFn: async (incidents: Incident[]) => {
-      const results = await Promise.allSettled(
-        unreadEventIds(incidents, query.data || []).map((id) =>
-          api.markAlertRead(id),
-        ),
-      );
-      const failed = results.filter(
-        (result) => result.status === "rejected",
-      ).length;
-      if (failed) throw new Error(`${failed} 条记录未能标为已读，请重试`);
-    },
-    onSettled: refresh,
+    networkMode: "always",
+    mutationFn: (ids: string[]) => api.markAlertsRead(ids),
+    onSettled: () => refetch(),
   });
   const remove = useMutation({
+    networkMode: "always",
     mutationFn: (ids: string[]) => api.deleteAlertHistory(ids),
-    onSettled: refresh,
+    onSettled: () => refetch(),
   });
-  // 单条、批量和自动已读共用同步锁，确认框打开前就占用。
-  async function runAction(action: () => Promise<unknown>) {
-    if (isOperating.current) return;
-    isOperating.current = true;
-    setIsBusy(true);
-    try {
-      await action();
-    } catch (error) {
-      flash.showError(formatErr(error));
-    } finally {
-      isOperating.current = false;
-      setIsBusy(false);
-    }
+  function runAction(action: () => Promise<unknown>) {
+    return submitOnce(isOperating, async () => {
+      flash.clearError();
+      try {
+        await action();
+      } catch (error) {
+        flash.showError(formatErr(error));
+      }
+    }, actionKeys)();
+  }
+  function markRead(incidents: Incident[]) {
+    const ids = unreadEventIds(incidents, query.data || []);
+    if (ids.length) void runAction(() => mark.mutateAsync(ids));
   }
   const menuIncident = menu?.incidentId
     ? visible.find((inc) => inc.id === menu.incidentId)
@@ -240,13 +240,13 @@ export function MessagesPage({
   useEffect(() => {
     if (menu && (!menu.anchor.isConnected || (menu.incidentId && !menuIncident)))
       setMenu(null);
-  }, [menu, menuIncident]);
+  }, [menu, menuIncident, items]);
   function openMenu(incidentId: string, anchor: HTMLElement, point?: { x: number; y: number }) {
     setMenu({ incidentId, anchor, point });
   }
   function openContextMenu(incident: Incident, event: MouseEvent<HTMLElement>) {
     event.preventDefault();
-    const anchor = itemRefs.current[incident.id];
+    const anchor = itemRefs.current.get(incident.id);
     if (anchor) openMenu(incident.id, anchor, { x: event.clientX, y: event.clientY });
   }
   useEffect(() => {
@@ -255,59 +255,51 @@ export function MessagesPage({
     return () => window.clearInterval(timer);
   }, [hasActive]);
   useEffect(() => {
-    if (!selected?.unread || (narrow && !view.detailOpen) || menu || isOperating.current) return;
-    const key = unreadEventIds([selected], query.data || []).join("|");
+    if (!selected?.unread || (narrow && !view.detailOpen) || menu || isBusy || isOperating.current) return;
+    const ids = unreadEventIds([selected], query.data || []);
+    const key = ids.join("|");
     if (!key || autoMarked.current.has(key)) return;
     autoMarked.current.add(key);
     if (!view.selectedId && !focusOverride)
-      setView((previous) => ({ ...previous, selectedId: selected.id }));
-    void runAction(() => mark.mutateAsync([selected]));
+      setView({ selectedId: selected.id });
+    void runAction(() => mark.mutateAsync(ids));
   }, [selected, narrow, view.detailOpen, query.data, isBusy, menu]);
   useLayoutEffect(() => {
-    if (!query.isSuccess || restoredScroll.current || !listRef.current) return;
-    listRef.current.scrollTop = view.scrollTop;
-    restoredScroll.current = true;
-  }, [query.isSuccess, narrow, view.detailOpen]);
+    if (!query.isSuccess || isListHidden || !focusOverride) return;
+    const index = indexById.get(focusOverride);
+    if (index !== undefined) virtual.scrollToIndex(index, { align: "center" });
+  }, [query.isSuccess, isListHidden, focusOverride, virtual]);
   useEffect(() => {
     const id = focusAlertId.trim();
     if (!id || !query.data) return;
     const target = pageIncidents.find((inc) => inc.eventIds.includes(id));
-    if (!target) {
-      if (refetchTried.current !== id) {
-        refetchTried.current = id;
-        void refetch();
-      }
-      return;
-    }
+    if (!target) return;
     setFocusOverride(target.id);
-    setView((previous) => ({ ...previous, detailOpen: true }));
-    window.requestAnimationFrame(() => {
-      itemRefs.current[target.id]?.scrollIntoView({ block: "center" });
-      onFocusConsumedRef.current();
-    });
-  }, [focusAlertId, pageIncidents, query.data, refetch]);
+    setView({ detailOpen: true });
+    consumeFocus();
+  }, [focusAlertId, pageIncidents, query.data]);
   function changeFilter(patch: Partial<MessageView>) {
     setMenu(null);
     setFocusOverride("");
-    setView((previous) => ({
-      ...previous,
+    setView({
       ...patch,
       selectedId: "",
       scrollTop: 0,
       detailOpen: false,
-    }));
+    });
     if (listRef.current) listRef.current.scrollTop = 0;
   }
   function select(id: string, focus = false) {
     setMenu(null);
     setFocusOverride("");
-    setView((previous) => ({ ...previous, selectedId: id, detailOpen: true }));
-    if (focus)
-      window.requestAnimationFrame(() => {
-        const node = itemRefs.current[id];
-        node?.focus();
-        node?.scrollIntoView({ block: "nearest" });
-      });
+    setView({ selectedId: id, detailOpen: true });
+    const index = indexById.get(id);
+    if (!focus || narrow || index === undefined) return;
+    virtual.scrollToIndex(index, {
+      onSettled: isReached => {
+        if (isReached) itemRefs.current.get(id)?.focus({ preventScroll: true });
+      },
+    });
   }
   function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (
@@ -348,7 +340,7 @@ export function MessagesPage({
     const next = visible[index + 1] || visible[index - 1];
     setView((previous) => {
       if (previous.selectedId !== incident.id && (previous.selectedId || selected?.id !== incident.id)) return previous;
-      return { ...previous, selectedId: next && next.id !== incident.id ? next.id : "", detailOpen: !!next };
+      return { selectedId: next && next.id !== incident.id ? next.id : "", detailOpen: !!next };
     });
     setFocusOverride((id) => id === incident.id ? "" : id);
   }
@@ -365,25 +357,10 @@ export function MessagesPage({
     await remove.mutateAsync(clearable.flatMap((inc) => inc.eventIds));
     const removedIds = new Set(clearable.map((inc) => inc.id));
     setView((previous) => removedIds.has(previous.selectedId)
-      ? { ...previous, selectedId: "", detailOpen: false }
+      ? { selectedId: "", detailOpen: false }
       : previous);
     setFocusOverride((id) => removedIds.has(id) ? "" : id);
   }
-  const groups = useMemo(() => {
-    const result: { key: number; label: string; items: Incident[] }[] = [];
-    for (const inc of visible) {
-      const key = dayKey(inc.startAt || inc.lastAt);
-      const last = result[result.length - 1];
-      if (last?.key === key) last.items.push(inc);
-      else
-        result.push({
-          key,
-          label: dayLabel(inc.startAt || inc.lastAt),
-          items: [inc],
-        });
-    }
-    return result;
-  }, [visible]);
   const subscribed = appPage
     ? Object.values(settings.hostAppNotifySubs).some(
         (items) => items.length > 0,
@@ -394,7 +371,7 @@ export function MessagesPage({
   function incidentActions(incident: Incident): MessageAction[] {
     const isHostAvailable = !!incident.host && incident.host !== "本机";
     return [
-      ...(incident.unread ? [{ label: "标记已读", isDisabled: isBusy, run: () => void runAction(() => mark.mutateAsync([incident])) }] : []),
+      ...(incident.unread ? [{ label: "标记已读", isDisabled: isBusy, run: () => markRead([incident]) }] : []),
       ...(isHostAvailable ? [{ label: "打开主机", run: () => session.openHost(incident.host, "monitor") }] : []),
       ...(certPage || isHostAvailable ? [{ label: "调整订阅", run: () => openSubscriptions(incident) }] : []),
       { label: "删除消息", isDanger: true, isSeparated: true, isDisabled: isBusy, run: () => void runAction(() => deleteIncident(incident)) },
@@ -438,9 +415,9 @@ export function MessagesPage({
           <div className="ml-auto flex shrink-0 items-center gap-2 @max-[761px]/notify-content:ml-0" role="group" aria-label="当前筛选结果操作">
             <Button
               aria-label={`当前结果全部已读（${unreadCount} 条）`}
-              title="将当前筛选结果中的未读消息标记为已读"
+              data-tip="将当前筛选结果中的未读消息标记为已读"
               disabled={isBusy || !unreadCount}
-              onClick={() => void runAction(() => mark.mutateAsync(visible))}
+              onClick={() => markRead(visible)}
             >
               全部已读
               <span className="font-mono text-xs text-muted tabular-nums">{unreadCount}</span>
@@ -449,7 +426,7 @@ export function MessagesPage({
               variant="ghost"
               className="text-danger"
               aria-label={`清理当前结果历史（${clearable.length} 条）`}
-              title="清理当前筛选结果中的历史消息，保留进行中消息"
+              data-tip="清理当前筛选结果中的历史消息，保留进行中消息"
               disabled={isBusy || !clearable.length}
               onClick={() => void runAction(clearVisible)}
             >
@@ -487,21 +464,21 @@ export function MessagesPage({
             className={cn(
               "flex min-h-0 flex-col overflow-y-auto",
               !selected || narrow ? "flex-1" : "w-[clamp(280px,34%,400px)] shrink-0 border-r border-line",
-              narrow && view.detailOpen && "hidden",
+              isListHidden && "hidden",
             )}
             aria-label={`${info.label}消息列表`}
             onKeyDown={onListKeyDown}
             onScroll={(event) => {
               const scrollTop = event.currentTarget.scrollTop;
-              if (!focusOverride)
-                setView((previous) => ({ ...previous, scrollTop }));
+              if (!isListHidden && !focusOverride)
+                setView({ scrollTop });
             }}
           >
             {query.isPending ? (
               <p role="status" className="p-4 text-sm text-muted">
                 正在读取消息…
               </p>
-            ) : !groups.length && !query.error ? (
+            ) : !rows.length && !query.error ? (
               <div className="flex flex-col items-start gap-3 p-4 text-sm leading-6 text-muted">
                 <p>
                   {pageIncidents.length
@@ -520,7 +497,7 @@ export function MessagesPage({
                   size="sm"
                   onClick={() =>
                     pageIncidents.length
-                      ? changeFilter(INITIAL_VIEW)
+                      ? changeFilter(INITIAL_MESSAGE_VIEW)
                       : openSubscriptions()
                   }
                 >
@@ -534,35 +511,46 @@ export function MessagesPage({
                 </Button>
               </div>
             ) : (
-              groups.map((group) => (
-                <section key={group.key}>
-                  <h3 className="sticky top-0 z-[1] flex h-8 items-center justify-between bg-surface px-4 text-xs text-muted">
-                    <span>{group.label}</span>
-                    <span className="font-mono tabular-nums">
-                      {group.items.length}
-                    </span>
-                  </h3>
-                  <ul>
-                    {group.items.map((inc) => (
-                      <li key={inc.id}>
-                        <IncidentRow
-                          inc={inc}
-                          now={now}
-                          selected={selected?.id === inc.id}
-                          appPage={appPage}
-                          onClick={() => select(inc.id)}
-                          isMenuOpen={menu?.incidentId === inc.id}
-                          onContextMenu={(event) => openContextMenu(inc, event)}
-                          onOpenMenu={(anchor) => openMenu(inc.id, anchor)}
-                          buttonRef={(node) => {
-                            itemRefs.current[inc.id] = node;
-                          }}
-                        />
+              <ul className="relative shrink-0" style={{ height: virtual.getTotalSize() }}>
+                {items.map(({ key, index, start }) => {
+                  const row = rows[index];
+                  if (!("incident" in row)) {
+                    // 用当天最后一条消息的底边限制吸顶范围，让下一个日期自然顶走上一个。
+                    const end = virtual.measurementsCache[index + row.count].end;
+                    return (
+                      <li key={key} role="presentation" className="pointer-events-none absolute inset-x-0"
+                        style={{ top: start, height: end - start }}>
+                        <h3 ref={virtual.measureElement} data-index={index}
+                          className="pointer-events-auto sticky top-0 z-[1] flex h-8 items-center justify-between bg-surface px-4 text-xs text-muted">
+                          <span>{dayLabel(row.day)}</span>
+                          <span className="font-mono tabular-nums">{row.count}</span>
+                        </h3>
                       </li>
-                    ))}
-                  </ul>
-                </section>
-              ))
+                    );
+                  }
+                  const inc = row.incident;
+                  return (
+                    <li key={key} ref={virtual.measureElement} data-index={index}
+                      aria-posinset={row.position} aria-setsize={visible.length}
+                      className="absolute inset-x-0" style={{ top: start }}>
+                      <IncidentRow
+                        inc={inc}
+                        now={now}
+                        selected={selected?.id === inc.id}
+                        appPage={appPage}
+                        onClick={() => select(inc.id)}
+                        isMenuOpen={menu?.incidentId === inc.id}
+                        onContextMenu={(event) => openContextMenu(inc, event)}
+                        onOpenMenu={(anchor) => openMenu(inc.id, anchor)}
+                        buttonRef={node => {
+                          if (node) itemRefs.current.set(inc.id, node);
+                          else itemRefs.current.delete(inc.id);
+                        }}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
           {selected ? (
@@ -574,13 +562,7 @@ export function MessagesPage({
                 <div className="border-b border-line px-6 py-3">
                   <Button
                     variant="ghost"
-                    onClick={() => {
-                      setView((previous) => ({
-                        ...previous,
-                        detailOpen: false,
-                      }));
-                      restoredScroll.current = false;
-                    }}
+                    onClick={() => setView({ detailOpen: false })}
                   >
                     <ArrowLeft size={16} strokeWidth={1.5} aria-hidden />
                     返回列表
@@ -647,10 +629,10 @@ function IncidentRow({
               `持续 ${formatDuration(inc.endAt - inc.startAt)}`,
             ]
               .filter(Boolean)
-              .join(" · ")
+              .join("，")
         : inc.status === "unclosed"
-          ? `未记录恢复${trigger ? ` · 触发 ${trigger}` : ""}`
-          : `${trigger ? `触发 ${trigger} · ` : ""}${statusLabel(inc)} ${formatDuration(now - inc.startAt)}`;
+          ? `未记录恢复${trigger ? `，触发 ${trigger}` : ""}`
+          : `${trigger ? `触发 ${trigger}，` : ""}${statusLabel(inc)} ${formatDuration(now - inc.startAt)}`;
   return (
     <div
       className={cn("relative min-w-0", isMenuOpen && "outline-1 -outline-offset-1 outline-accent")}

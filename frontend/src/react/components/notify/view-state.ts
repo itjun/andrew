@@ -1,43 +1,71 @@
-import { useEffect, useState } from "react";
+import { create, createStore } from "zustand";
 import type { Incident } from "@/react/lib/alert-incidents";
 import type { NotifySource } from "@/react/lib/notify-model";
 
-const views = new Map<string, unknown>();
-export function useNotifyView<T>(key: string, initial: T) {
-  const [value, setValue] = useState<T>(() => {
-    if (views.has(key)) return views.get(key) as T;
+export type StatusFilter = "all" | "open" | "closed" | "unclosed";
+export type MessageView = {
+  kindFilter: string;
+  statusFilter: StatusFilter;
+  unreadOnly: boolean;
+  selectedId: string;
+  scrollTop: number;
+  detailOpen: boolean;
+};
+export const INITIAL_MESSAGE_VIEW: MessageView = {
+  kindFilter: "all",
+  statusFilter: "all",
+  unreadOnly: false,
+  selectedId: "",
+  scrollTop: 0,
+  detailOpen: false,
+};
+
+// 保持现有 sessionStorage 的键名和扁平数据格式，每个窗口按消息来源单独记忆。
+function createView<T extends object>(key: string, initial: T) {
+  const name = `1pannel.notify.${key}`;
+  const store = createStore<T>(() => {
     try {
-      const saved = sessionStorage.getItem(`1pannel.notify.${key}`);
+      const saved = sessionStorage.getItem(name);
       if (saved) return { ...initial, ...JSON.parse(saved) };
     } catch {
-      /* 本轮仍可使用内存状态 */
+      // 损坏的旧记录按默认值打开。
     }
     return initial;
   });
-  useEffect(() => {
-    views.set(key, value);
+  store.subscribe(value => {
     try {
-      sessionStorage.setItem(`1pannel.notify.${key}`, JSON.stringify(value));
+      sessionStorage.setItem(name, JSON.stringify(value));
     } catch {
-      /* 保留内存状态 */
+      // 存储不可用时仍保留窗口内状态。
     }
-  }, [key, value]);
-  return [value, setValue] as const;
+  });
+  return store;
 }
 
-export type SubscriptionFocus = { host: string; field: string };
-const focuses: Partial<Record<NotifySource, SubscriptionFocus>> = {};
-export function setSubscriptionFocus(
-  source: NotifySource,
-  incident?: Incident,
-) {
-  focuses[source] = incident
-    ? {
-        host: incident.host,
-        field: source === "app" ? incident.service : incident.kind,
-      }
-    : undefined;
-}
-export function subscriptionFocus(source: NotifySource) {
-  return focuses[source];
+export const messageViews = {
+  metricMessages: createView("metricMessages", INITIAL_MESSAGE_VIEW),
+  appMessages: createView("appMessages", INITIAL_MESSAGE_VIEW),
+  certMessages: createView("certMessages", INITIAL_MESSAGE_VIEW),
+};
+
+export const subscriptionViews = {
+  metricSubs: createView("metricSubs", { groupFilter: "all", scrollTop: 0, scrollLeft: 0 }),
+  appSubs: createView("appSubs", { groupFilter: "all", scrollTop: 0, scrollLeft: 0 }),
+};
+
+export const ruleViews = {
+  metric: createView("rules-metric", { scrollTop: 0 }),
+  app: createView("rules-app", { scrollTop: 0 }),
+  cert: createView("rules-cert", { scrollTop: 0 }),
+};
+
+type SubscriptionFocus = { host: string; field: string };
+export const useSubscriptionFocus = create<Partial<Record<NotifySource, SubscriptionFocus>>>(() => ({}));
+
+export function setSubscriptionFocus(source: NotifySource, incident?: Incident) {
+  useSubscriptionFocus.setState({
+    [source]: incident
+      ? { host: incident.host, field: source === "app" ? incident.service : incident.kind }
+      : undefined,
+  });
 }

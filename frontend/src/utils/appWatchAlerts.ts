@@ -23,7 +23,7 @@ const firedWecom = new Set<string>();
 
 const POLL_MS = 5000;
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: number | null = null;
 let ticking = false;
 let lastTickAt = 0;
 
@@ -37,7 +37,7 @@ function detailOf(st: agentcli.WatchStatus, ok: boolean): string {
   const parts: string[] = [];
   if (!st.processUp) parts.push("进程异常");
   if (!st.healthUp) parts.push("健康检查失败");
-  return parts.length ? parts.join(" · ") : "探活异常";
+  return parts.length ? parts.join("、") : "探活异常";
 }
 
 async function fireAppDown(opts: {
@@ -201,8 +201,4 @@ export function stopAppWatchAlertPoll(): void {
     clearInterval(timer);
     timer = null;
   }
-}
-
-export function tickAppWatchAlertPoll(): void {
-  void tick();
 }

@@ -436,12 +436,7 @@ const apiImpl = {
     arr(AlertHistory.ListByHost(host, limit)),
   appendAlertHistory: (event: alerthistory.Event): Promise<alerthistory.Event> =>
     must(AlertHistory.Append(event)),
-  markAlertRead: async (id: string): Promise<void> => {
-    await AlertHistory.MarkRead(id);
-  },
-  markAllAlertsRead: async (host = ""): Promise<void> => {
-    await AlertHistory.MarkAllRead(host);
-  },
+  markAlertsRead: (ids: string[]): Promise<void> => AlertHistory.MarkReadBatch(ids),
   deleteAlertHistory: (ids: string[]): Promise<number> => AlertHistory.Delete(ids),
   clearAlertHistory: async (): Promise<void> => {
     await AlertHistory.Clear();

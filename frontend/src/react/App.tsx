@@ -15,10 +15,12 @@ import { HostCreateForm, HostEditForm } from "@/react/pages/host-form";
 import { HostHomePage } from "@/react/pages/host-home";
 import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh";
 import { SessionProvider, useSession } from "@/react/state/session";
+import { useAlertFocus, type AlertFocus } from "@/react/lib/use-notification-history";
+import { useNotifySave } from "@/react/state/settings";
 import { SidebarProvider } from "@/react/state/sidebar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { initializeWindowTheme } from "@/react/state/window-theme";
 import { startAppWatchAlertPoll, stopAppWatchAlertPoll } from "@/utils/appWatchAlerts";
@@ -58,9 +60,6 @@ function PageFallback() {
 
 const queryClient = new QueryClient();
 
-const FOCUS_ALERT_STORAGE_KEY = "1pannel-focus-alert-id";
-const FOCUS_ALERT_WINDOW_EVENT = "1pannel-focus-alert";
-
 type CreatingState = { kind: "host" | "group"; groupId?: string };
 
 export function App() {
@@ -77,12 +76,23 @@ export function App() {
   );
 }
 
+function useNotifyError(key: "webhookError" | "writeError") {
+  const message = useNotifySave(state => state[key]);
+  const flash = useFlashMessage();
+  useEffect(() => {
+    if (message) flash.showError(message, () => useNotifySave.setState({ [key]: "" }));
+    else flash.clearError();
+  }, [flash, key, message]);
+}
+
 function Shell() {
   useEffect(() => initializeWindowTheme(), []);
   const session = useSession();
   const [creating, setCreating] = useState<CreatingState | null>(null);
   const refresh = usePageRefresh();
   const refreshFlash = useFlashMessage();
+  useNotifyError("webhookError");
+  useNotifyError("writeError");
   const isReloading = useRef(false);
   const editing = session.hosts.find((host) => host.name === session.editingHost) || null;
   const createOpen = !session.settingsOpen && !!creating;
@@ -122,33 +132,23 @@ function Shell() {
     }
   }, [session.editingHost, creating]);
 
+  // 通知页尚未挂载时也保留最后一次点击，包括只有主机名的旧通知。
+  const openAlert = useEffectEvent((target: AlertFocus) => {
+    useAlertFocus.setState({ target });
+    session.setWorkspace("notify");
+  });
   useEffect(() => {
-    const offs = [
-      // 系统通知点进来：切到通知工作区，并把定位 id 交给 NotifyPage
-      Events.On(
-        "alert-open-host",
-        (ev: { data?: { host?: string; eventId?: string } }) => {
-          const data = ev?.data || {};
-          const eventId = (data.eventId || "").trim();
-          session.setWorkspace("notify");
-          if (eventId) {
-            try {
-              sessionStorage.setItem(FOCUS_ALERT_STORAGE_KEY, eventId);
-            } catch {
-              /* ignore */
-            }
-          }
-          window.dispatchEvent(
-            new CustomEvent(FOCUS_ALERT_WINDOW_EVENT, {
-              detail: { host: data.host, eventId: data.eventId },
-            }),
-          );
-          void api.focusMainWindow();
-        },
-      ),
-    ];
-    return () => offs.forEach((off) => off());
-  }, [session]);
+    const off = Events.On("alert-open-host", (event: { data?: AlertFocus }) => {
+      openAlert(event.data || {});
+      void api.focusMainWindow();
+    });
+    const onFocus = (event: Event) => openAlert((event as CustomEvent<AlertFocus>).detail || {});
+    window.addEventListener("1pannel-focus-alert", onFocus);
+    return () => {
+      off();
+      window.removeEventListener("1pannel-focus-alert", onFocus);
+    };
+  }, []);
 
   useEffect(() => {
     startHostResourceAlertPoll();

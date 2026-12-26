@@ -27,12 +27,9 @@ export function NotifyNavigation() {
         variant="row"
         key={section}
         type="button"
-        className={cn(
-          "notify-nav-entry motion-colors min-h-11 justify-between gap-2 rounded-panel py-2 pr-3 pl-10 text-sm leading-6 text-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-          active && "rail-item-active",
-        )}
+        className="notify-nav-entry min-h-11 justify-between gap-2 rounded-panel py-2 pr-3 pl-10 text-sm leading-6 text-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         aria-current={active ? "page" : undefined}
-        aria-label={`${NOTIFY_SOURCE[section.startsWith("app") ? "app" : section.startsWith("cert") ? "cert" : "metric"].label} · ${label}`}
+        aria-label={`${NOTIFY_SOURCE[section.startsWith("app") ? "app" : section.startsWith("cert") ? "cert" : "metric"].label} / ${label}`}
         onClick={() => session.setNotifySection(section)}
       >
         <span className="min-w-0 truncate">{label}</span>
@@ -65,10 +62,7 @@ export function NotifyNavigation() {
       <Button
         variant="row"
         type="button"
-        className={cn(
-          "notify-channel-entry motion-colors min-h-11 flex-col items-stretch gap-2 rounded-control px-3 py-2 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-          session.notifySection === "setup" && "rail-item-active",
-        )}
+        className="notify-channel-entry min-h-11 flex-col items-stretch gap-2 rounded-control px-3 py-2 text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         aria-current={session.notifySection === "setup" ? "page" : undefined}
         onClick={() => {
           session.setNotifySection("setup");

@@ -1,5 +1,5 @@
 import type { NotifySection } from "@/react/state/session";
-import { isAppKind, type Incident } from "@/react/lib/alert-incidents";
+import { dayKey, isAppKind, type Incident } from "@/react/lib/alert-incidents";
 
 export type NotifySource = "metric" | "app" | "cert";
 export type MessageSection = "metricMessages" | "appMessages" | "certMessages";
@@ -74,4 +74,25 @@ export function selectedIncident(
     visible.find((incident) => incident.id === selectedId) ||
     visible[0]
   );
+}
+
+type DayRow = { headerIndex: number; key: string; day: number; count: number };
+type MessageRow = { headerIndex: number; key: string; incident: Incident; position: number };
+
+/** 日期标题和事件使用同一条滚动轴，定位与吸顶使用同一份索引。 */
+export function messageListRows(incidents: Incident[]) {
+  const rows: (DayRow | MessageRow)[] = [];
+  const indexById = new Map<string, number>();
+  let header: DayRow | undefined;
+  for (const incident of incidents) {
+    const day = dayKey(incident.startAt || incident.lastAt);
+    if (!header || header.day !== day) {
+      header = { day, key: `day:${incident.id}`, count: 0, headerIndex: rows.length };
+      rows.push(header);
+    }
+    header.count++;
+    indexById.set(incident.id, rows.length);
+    rows.push({ incident, key: `message:${incident.id}`, headerIndex: header.headerIndex, position: indexById.size });
+  }
+  return { rows, indexById };
 }

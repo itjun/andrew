@@ -29,11 +29,6 @@ const GB = 1024 * 1024 * 1024;
 const DISK_MIN_TOTAL = 10 * GB;
 /** 可用空间条件只看大分区：小分区按使用率就够了，否则小分区会常年报可用过低 */
 const DISK_AVAIL_MIN_TOTAL = 100 * GB;
-/** 可用空间内置分界：≤ 10 GB 警告，≤ 5 GB 危险（实际判定走 AlertBands） */
-export const DISK_AVAIL_GB: Record<AlertStartLevel, number> = {
-  warn: BUILTIN_ALERT_BANDS.warnGb,
-  danger: BUILTIN_ALERT_BANDS.dangerGb,
-};
 /** 网络按 1 Gbps 折算占比 */
 export const NET_CAPACITY_BPS = 125_000_000;
 /** 磁盘读写按 200 MB/s 折算占比 */
@@ -119,23 +114,6 @@ export function alertThresholdText(
   return `${LEVEL_LABEL[level]} ${boundaryText(kind, level, condition, bands)}`;
 }
 
-function metricSubject(kind: ResourceAlertKind, loadWindow: LoadWindow): string {
-  switch (kind) {
-    case "cpu":
-      return "CPU 使用率";
-    case "mem":
-      return "内存使用率";
-    case "disk":
-      return "磁盘";
-    case "load":
-      return `${LOAD_WINDOW_LABEL[loadWindow]}平均负载`;
-    case "net":
-      return "网卡接收或发送速率";
-    case "diskio":
-      return "磁盘读或写速率";
-  }
-}
-
 const LEVEL_ORDER: AlertStartLevel[] = ["warn", "danger"];
 
 /** 订阅档位的规范形：按警告、危险排序去重，至少一档；兼容旧版单个字符串（"warn" 表示两档都推） */
@@ -144,31 +122,6 @@ export function normalizeAlertLevels(value: unknown): AlertStartLevel[] {
   const list = Array.isArray(value) ? value : [];
   const out = LEVEL_ORDER.filter((level) => list.includes(level));
   return out.length ? out : ["danger"];
-}
-
-function levelText(kind: ResourceAlertKind, level: AlertStartLevel, bands?: AlertBands): string {
-  const boundary =
-    kind === "disk"
-      ? `使用率 ≥ ${levelPercent(level, bands)}% 或${boundaryText(kind, level, "avail", bands)}`
-      : boundaryText(kind, level, undefined, bands);
-  return `${LEVEL_LABEL[level]}档（${boundary}）`;
-}
-
-/** 设置页「通知什么」里每类指标的判定规则，随订阅的档位与分档变化 */
-export function alertRuleText(
-  kind: ResourceAlertKind,
-  levels: readonly AlertStartLevel[],
-  loadWindow: LoadWindow = "load1",
-  bands?: AlertBands,
-): string {
-  const subject = metricSubject(kind, loadWindow);
-  const warn = levels.includes("warn");
-  const danger = levels.includes("danger");
-  if (warn && danger) {
-    return `${subject}进入${levelText(kind, "warn", bands)}时推送，升到${levelText(kind, "danger", bands)}再推一次`;
-  }
-  if (warn) return `${subject}进入${levelText(kind, "warn", bands)}时推送，升到危险档不再单独推送`;
-  return `${subject}进入${levelText(kind, "danger", bands)}时推送`;
 }
 
 /** 全部资源告警类型 */
@@ -249,18 +202,6 @@ export function summarizeDisks(
     if (sum) return { ...sum, scope: "disk" };
   }
   return sumUniqueByFilesystem(mountDisks(disks));
-}
-
-/** 取根分区（主机概览分区列表等仍可能用到） */
-export function pickRootDisk(
-  disks?: monitor.DiskInfo[] | null
-): monitor.DiskInfo | null {
-  const mounts = mountDisks(disks);
-  if (!mounts.length) return null;
-  return (
-    mounts.find((d) => d.mount === "/") ||
-    [...mounts].sort((a, b) => b.total - a.total)[0]
-  );
 }
 
 /** 一次读数：档位、占比（0–100+）、写进消息的文字 */
@@ -349,17 +290,6 @@ export function isMemAlert(ov?: monitor.Overview | null, bands?: AlertBands): bo
 
 export function isLoadAlert(ov?: monitor.Overview | null, bands?: AlertBands): boolean {
   return isDanger("load", ov, undefined, bands);
-}
-
-export function diskFullMessage(
-  host: string,
-  disks?: monitor.DiskInfo[] | null,
-  bands?: AlertBands,
-): string {
-  const b = bandsOrBuiltin(bands);
-  const reading = resourceReading("disk", null, disks, b);
-  if (!reading) return `「${host}」磁盘使用率达到危险档（≥ ${b.danger}%）`;
-  return `「${host}」${reading.text}，达到危险档（≥ ${b.danger}%）`;
 }
 
 /** 告警由哪个条件触发：缺省为占比，avail 为磁盘可用空间 */

@@ -1,7 +1,6 @@
 import {
   ALERT_KIND_LABEL,
   ALL_ALERT_KINDS,
-  isResourceAlertKind,
   type AlertStartLevel,
 } from "@/utils/alerts";
 import {
@@ -21,23 +20,6 @@ const firedLocal = new Map<string, string>();
 
 /** 告警类型：资源四类 + 连接（conn 仅本地通知，不发企微） */
 export type HostWecomKind = (typeof ALL_ALERT_KINDS)[number] | "conn";
-
-export function hostWecomKindFromKey(key: string): HostWecomKind | "" {
-  const i = key.lastIndexOf("|");
-  const k = i >= 0 ? key.slice(i + 1) : key;
-  if (k === "conn") return "conn";
-  return isResourceAlertKind(k) ? k : "";
-}
-
-/** 页内 toast：连接失败仍提示；资源类须该主机已订阅该类型 */
-export function shouldToastHostAlert(
-  host: string,
-  kind: HostWecomKind | ""
-): boolean {
-  if (!kind) return false;
-  if (kind === "conn") return true;
-  return settingsAccess().isResourceNotifySubscribed(host, kind);
-}
 
 function kindLabel(kind: HostWecomKind): string {
   if (kind === "conn") return "连接";

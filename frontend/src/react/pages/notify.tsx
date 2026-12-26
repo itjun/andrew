@@ -1,13 +1,14 @@
-import { Events } from "@wailsio/runtime";
-import { Pencil } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "@/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { Pencil, X } from "lucide-react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
+import { resolveAlertFocus, useAlertFocus } from "@/react/lib/use-notification-history";
 import { DistroBadge } from "@/react/components/distro-badge";
 import { TH_STICKY_LINE } from "@/react/components/data-table";
 import { MessagesPage } from "@/react/components/notify/messages-page";
 import { SetupPage } from "@/react/components/notify/setup-page";
 import { Page } from "@/react/components/page";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
+import { Table, VirtualTableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { messageSectionOf, type NotifySource } from "@/react/lib/notify-model";
@@ -15,20 +16,21 @@ import { NotifyRulesPage } from "@/react/components/notify/rules-page";
 import { ThresholdField } from "@/react/components/notify/threshold-field";
 import { NotifyWorkspace } from "@/react/components/notify/page-header";
 import {
-  subscriptionFocus,
+  useSubscriptionFocus,
   setSubscriptionFocus,
-  useNotifyView,
+  subscriptionViews,
 } from "@/react/components/notify/view-state";
 import { InputNumber } from "@/react/components/ui/input-number";
 import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
+import { AnimatePresence } from "motion/react";
 import { cn } from "@/react/lib/utils";
 import {
   ALERT_DISK_AVAIL_GB_RANGE,
   ALERT_PERCENT_RANGE,
   updateSettings,
+  selectAlertBands,
   useSettings,
   type HostResourceAlertBands,
 } from "@/react/state/settings";
@@ -41,88 +43,37 @@ import {
   type WatchServiceName,
 } from "@/utils/watchServices";
 
-/*
- * INTEGRATION（系统通知点进来 → 定位消息）：
- * 本页会消费 Wails 事件 `alert-open-host`（payload: { host?, eventId? }）以及
- * window 自定义事件 `1pannel-focus-alert`（detail 同结构），并读取
- * sessionStorage 键 `1pannel-focus-alert-id`（仅 eventId 字符串）。
- *
- * 入口路由必须在 App.tsx 监听 `alert-open-host`：切到 workspace=notify、
- * 按告警类型 setNotifySection(metricMessages|appMessages)、focusMainWindow，
- * 再写入上述 sessionStorage 或 dispatch `1pannel-focus-alert`（本页挂载后才能滚到行）。
- */
-
-const FOCUS_ALERT_STORAGE_KEY = "1pannel-focus-alert-id";
-const FOCUS_ALERT_WINDOW_EVENT = "1pannel-focus-alert";
-
-type FocusAlertPayload = { host?: string; eventId?: string };
-
 export function NotifyPage() {
   const session = useSession();
   const [focusAlertId, setFocusAlertId] = useState("");
-  const setNotifySection = session.setNotifySection;
+  const client = useQueryClient();
+  const target = useAlertFocus(state => state.target);
+  const focusMessage = useEffectEvent((id: string, kind: string) => {
+    session.setNotifySection(messageSectionOf(kind));
+    setFocusAlertId(id);
+  });
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function applyFocus(payload: FocusAlertPayload) {
-      const payloadEventId = (payload.eventId || "").trim();
-      const host = (payload.host || "").trim();
-      let events: Awaited<ReturnType<typeof api.listAlertHistory>> = [];
-      try {
-        events = await api.listAlertHistory(0);
-      } catch {
-        /* 列表失败仍尽量用 payload 里的 id */
-      }
-      if (cancelled) return;
-
-      let focusId = payloadEventId;
-      if (!focusId && host) {
-        const list = events.filter((e) => (e.host || "").trim() === host);
-        const unread = list.find((e) => !e.read);
-        focusId = unread?.id || list[0]?.id || "";
-      }
-      if (!focusId) return;
-
-      const ev = events.find((e) => e.id === focusId);
-      setNotifySection(ev ? messageSectionOf(ev.kind || "") : "metricMessages");
-      setFocusAlertId(focusId);
-      try {
-        sessionStorage.removeItem(FOCUS_ALERT_STORAGE_KEY);
-      } catch {
-        /* ignore */
-      }
-    }
-
-    // 挂载时消费 App 预先写入的 id（从其它工作区点进来）
+    // 兼容旧窗口曾暂存在 sessionStorage 的消息 ID。
     try {
-      const pending = (
-        sessionStorage.getItem(FOCUS_ALERT_STORAGE_KEY) || ""
-      ).trim();
-      if (pending) void applyFocus({ eventId: pending });
+      const eventId = sessionStorage.getItem("1pannel-focus-alert-id");
+      if (eventId && !useAlertFocus.getState().target) useAlertFocus.setState({ target: { eventId } });
+      sessionStorage.removeItem("1pannel-focus-alert-id");
     } catch {
-      /* ignore */
+      // 存储不可用时仍能消费窗口内的新请求。
     }
+  }, []);
 
-    const offWails = Events.On(
-      "alert-open-host",
-      (ev: { data?: FocusAlertPayload }) => {
-        void applyFocus(ev?.data || {});
-      },
-    );
-
-    const onWindowFocus = (ev: Event) => {
-      const detail = (ev as CustomEvent<FocusAlertPayload>).detail || {};
-      void applyFocus(detail);
-    };
-    window.addEventListener(FOCUS_ALERT_WINDOW_EVENT, onWindowFocus);
-
-    return () => {
-      cancelled = true;
-      offWails();
-      window.removeEventListener(FOCUS_ALERT_WINDOW_EVENT, onWindowFocus);
-    };
-  }, [setNotifySection]);
+  useEffect(() => {
+    if (!target) return;
+    let isCancelled = false;
+    void resolveAlertFocus(client, target).then(event => {
+      if (isCancelled || useAlertFocus.getState().target !== target) return;
+      useAlertFocus.setState({ target: undefined });
+      if (event?.id) focusMessage(event.id, event.kind);
+    });
+    return () => { isCancelled = true; };
+  }, [client, target]);
 
   if (session.notifySection === "setup") return <SetupPage />;
   if (
@@ -164,51 +115,29 @@ function serviceLabel(name: WatchServiceName): string {
 
 function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
   const session = useSession();
-  const settings = useSettings(state => state);
+  const settings = useSettings(state => ({
+    ...selectAlertBands(state),
+    hostAppNotifySubs: state.hostAppNotifySubs,
+    hostResourceNotifySubs: state.hostResourceNotifySubs,
+    javaSubscriptions: state.javaSubscriptions,
+  }));
   const source: NotifySource = kind === "metricSubs" ? "metric" : "app";
-  const [view, setView] = useNotifyView(kind, {
-    groupFilter: "all",
-    scrollTop: 0,
-  });
-  const [focus, setFocus] = useState(() => subscriptionFocus(source));
+  const store = subscriptionViews[kind];
+  const filter = useStore(store, state => state.groupFilter);
+  const focus = useSubscriptionFocus(state => state[source]);
   const [bandsHost, setBandsHost] = useState<string | undefined>();
   const tableRef = useRef<HTMLDivElement>(null);
-  const lastBandsHostRef = useRef<string | undefined>(undefined);
-  const groupFilter = focus ? "all" : view.groupFilter;
+  const groupFilter = focus ? "all" : filter;
   function setGroupFilter(groupFilter: string) {
-    setFocus(undefined);
     setSubscriptionFocus(source);
-    setView({ ...view, groupFilter, scrollTop: 0 });
+    store.setState({ groupFilter, scrollTop: 0 });
   }
-  useEffect(() => {
-    const node = tableRef.current;
-    if (!node) return;
-    if (focus) {
-      const row = [
-        ...node.querySelectorAll<HTMLElement>("[data-notify-host]"),
-      ].find((item) => item.dataset.notifyHost === focus.host);
-      // 只滚动矩阵，避免 scrollIntoView 同时移动外层内容并藏起页头。
-      if (row) {
-        const bounds = node.getBoundingClientRect();
-        const target = row.getBoundingClientRect();
-        node.scrollTop += target.top - bounds.top - (node.clientHeight - target.height) / 2;
-      }
-      const checkbox = [
-        ...(row?.querySelectorAll<HTMLElement>('[role="checkbox"]') || []),
-      ].find(
-        (item) =>
-          item.getAttribute("aria-label") === `${focus.host} ${focus.field}`,
-      );
-      if (checkbox) {
-        const bounds = node.getBoundingClientRect();
-        const target = checkbox.getBoundingClientRect();
-        const frozenEnd = node.querySelector("th.notify-sub-host")?.getBoundingClientRect().right || bounds.left;
-        if (target.right > bounds.right - 16) node.scrollLeft += target.right - bounds.right + 16;
-        else if (target.left < frozenEnd + 16) node.scrollLeft += target.left - frozenEnd - 16;
-        checkbox.focus({ preventScroll: true });
-      }
-    } else node.scrollTop = view.scrollTop;
-  }, [focus, session.orderedHosts, groupFilter]);
+  useLayoutEffect(() => {
+    if (focus || !tableRef.current) return;
+    const { scrollTop, scrollLeft } = store.getState();
+    tableRef.current.scrollTop = scrollTop;
+    tableRef.current.scrollLeft = scrollLeft;
+  }, [focus, session.orderedHosts, groupFilter, store]);
 
   // orderedHosts 已按分组顺序、组内主机顺序排列，未分组放在最后。
   const subscriptionGroups = useMemo(() => {
@@ -242,30 +171,57 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
       groupLabel: group.label,
     }))), [groupFilter, subscriptionGroups]);
 
+  const target = useMemo(() => {
+    if (!focus) return;
+    const index = rows.findIndex(row => row.host === focus.host);
+    return { index, onMount(row: HTMLTableRowElement) {
+      const node = tableRef.current;
+      if (!node) return;
+      // 只滚动矩阵，避免 scrollIntoView 同时移动外层内容并藏起页头。
+      const bounds = node.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      node.scrollTop += rect.top - bounds.top - (node.clientHeight - rect.height) / 2;
+      const checkbox = [...row.querySelectorAll<HTMLElement>('[role="checkbox"]')]
+        .find(item => item.getAttribute("aria-label") === `${focus.host} ${focus.field}`);
+      if (!checkbox) return;
+      const cell = checkbox.getBoundingClientRect();
+      const frozenEnd = node.querySelector("th.notify-sub-host")?.getBoundingClientRect().right || bounds.left;
+      if (cell.right > bounds.right - 16) node.scrollLeft += cell.right - bounds.right + 16;
+      else if (cell.left < frozenEnd + 16) node.scrollLeft += cell.left - frozenEnd - 16;
+      checkbox.focus({ preventScroll: true });
+    } };
+  }, [focus, rows]);
+
+  const javaByHost = useMemo(() => {
+    const rules = new Map<string, typeof settings.javaSubscriptions>();
+    for (const rule of settings.javaSubscriptions) {
+      const list = rules.get(rule.host);
+      if (list) list.push(rule);
+      else rules.set(rule.host, [rule]);
+    }
+    return rules;
+  }, [settings.javaSubscriptions]);
+  const colSpan = (kind === "metricSubs" ? ALERT_RULES.length : WATCH_SERVICE_ORDER.length) + 4;
+
   const activeBandsHost =
     kind === "metricSubs" &&
     bandsHost &&
     rows.some((row) => row.host === bandsHost)
       ? bandsHost
       : undefined;
-  if (activeBandsHost) lastBandsHostRef.current = activeBandsHost;
-  const bandsPresence = usePresence(!!activeBandsHost, MOTION_MS.slow);
-  const dockBandsHost = activeBandsHost ?? lastBandsHostRef.current;
   const hostHasCustomBands = !!(
-    dockBandsHost && settings.hostResourceAlertBands[dockBandsHost]
+    activeBandsHost && settings.hostResourceAlertBands[activeBandsHost]
   );
-  const hostBands = dockBandsHost
-    ? resolveAlertBands(dockBandsHost)
+  const hostBands = activeBandsHost
+    ? resolveAlertBands(activeBandsHost)
     : globalAlertBands(settings);
   const rowSelected = (host: string) =>
     focus?.host === host ||
-    (kind === "metricSubs" &&
-      bandsPresence.mounted &&
-      dockBandsHost === host);
+    activeBandsHost === host;
 
   return (
     <Page heading={false} flush>
-      <NotifyWorkspace title={source === "metric" ? "主机系统 · 主机订阅" : "应用服务 · 应用订阅"}>
+      <NotifyWorkspace title={source === "metric" ? "主机系统 / 主机订阅" : "应用服务 / 应用订阅"}>
         <div className="flex shrink-0 flex-wrap items-center gap-4 px-6 pt-4 pb-2 @max-[641px]/notify-content:px-4">
           <Select
             aria-label="按主机分组筛选"
@@ -288,7 +244,6 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
               size="sm"
               variant="ghost"
               onClick={() => {
-                setFocus(undefined);
                 setSubscriptionFocus(source);
               }}
             >
@@ -298,11 +253,11 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
         ) : null}
         <div className="flex min-h-0 min-w-0 flex-1">
           <div
-            ref={tableRef}
+            data-table-viewport="" ref={tableRef}
             className="mt-2 ml-6 min-h-0 min-w-0 flex-1 overflow-auto [--notify-group-width:128px] @max-[641px]/notify-content:ml-4"
             onScroll={(event) => {
               if (!focus)
-                setView({ ...view, scrollTop: event.currentTarget.scrollTop });
+                store.setState({ scrollTop: event.currentTarget.scrollTop, scrollLeft: event.currentTarget.scrollLeft });
             }}
           >
             <Table className="min-w-[680px]">
@@ -375,29 +330,20 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                   ) : null}
                 </TableRow>
               </TableHeader>
-              <TableBody>
-                {rows.length === 0 ? (
-                  <TableRow className="h-table-row border-b border-line">
-                    <TableCell
-                      className="px-3 text-muted"
-                      colSpan={
-                        kind === "metricSubs"
-                          ? ALERT_RULES.length + 4
-                          : WATCH_SERVICE_ORDER.length + 4
-                      }
-                    >
-                      没有匹配的主机
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  rows.map(({ host, groupLabel }, index) => {
+              <VirtualTableBody rows={rows} colSpan={colSpan} rowHeightToken="--spacing-matrix-row" target={target} empty={
+                <TableRow className="h-table-row border-b border-line">
+                  <TableCell className="px-3 text-muted" colSpan={colSpan}>没有匹配的主机</TableCell>
+                </TableRow>
+              }>
+                  {({ host, groupLabel }, index, measure) => {
+                    const javaRules = javaByHost.get(host);
                     const selected = rowSelected(host);
                     return (
                       <TableRow
                         key={host}
-                        data-notify-host={host}
+                        data-notify-host={host} {...measure}
                         className={cn(
-                          "h-table-row border-b border-line",
+                          "h-matrix-row border-b border-line",
                           selected && "bg-item-selected",
                         )}
                       >
@@ -406,7 +352,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         </TableCell>
                         <TableCell
                           className={cn(
-                            "sticky left-0 z-10 w-(--notify-group-width) max-w-(--notify-group-width) min-w-(--notify-group-width) border-r border-line px-3 text-center font-medium",
+                            "sticky left-0 z-10 w-(--notify-group-width) max-w-(--notify-group-width) min-w-(--notify-group-width) border-r border-line px-3 text-center font-semibold",
                             selected
                               ? "bg-item-selected text-item-selected-text"
                               : "bg-surface",
@@ -414,7 +360,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         >
                           <span
                             className="block max-w-[calc(var(--notify-group-width)-24px)] truncate"
-                            title={groupLabel}
+                            data-tip-overflow data-tip={groupLabel}
                           >
                             {groupLabel}
                           </span>
@@ -467,10 +413,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                 type="button"
                                 aria-label={`编辑 ${host} 预警阈值`}
                                 data-tip="编辑预警阈值"
-                                aria-pressed={
-                                  bandsPresence.mounted &&
-                                  dockBandsHost === host
-                                }
+                                aria-pressed={activeBandsHost === host}
                                 className="aria-pressed:bg-item-selected aria-pressed:text-item-selected-text"
                                 onClick={() => setBandsHost(host)}
                               >
@@ -480,15 +423,15 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                           </>
                         ) : (
                           <>
-                          <TableCell className="max-w-72 px-3 text-xs" title="在组件监测的 Java 应用详情中管理">
-                            {settings.javaSubscriptions.filter((r) => r.host === host).map((r) => r.name + " ≥ " + r.minimum).join("、") || "—"}
+                          <TableCell className="max-w-72 px-3 text-xs" data-tip="在组件监测的 Java 应用详情中管理">
+                            {javaRules?.map((r) => r.name + " ≥ " + r.minimum).join("、") || "—"}
                           </TableCell>
                           {WATCH_SERVICE_ORDER.map((svc) => (
                             <TableCell key={svc} className="p-0">
                               <Checkbox
                                 variant="matrix"
                                 aria-label={`${host} ${svc}`}
-                                disabled={settings.javaSubscriptions.some((r) => r.host === host && r.legacy === svc)}
+                                disabled={javaRules?.some((r) => r.legacy === svc)}
                                 checked={(
                                   settings.hostAppNotifySubs[host] || []
                                 ).includes(svc)}
@@ -507,160 +450,144 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         )}
                       </TableRow>
                     );
-                  })
-                )}
-              </TableBody>
+                  }}
+              </VirtualTableBody>
             </Table>
           </div>
         </div>
-        {kind === "metricSubs" &&
-        bandsPresence.mounted &&
-        dockBandsHost ? (
-          <SheetLayer className="absolute inset-0 z-20 flex justify-end">
-            <SheetOverlay
-              data-open={bandsPresence.visible ? "true" : "false"}
-              aria-label="关闭预警阈值"
-              onClick={() => setBandsHost(undefined)}
-            />
-            <SheetPanel
-              variant="dock"
-              className="@max-[641px]/notify-content:w-[min(320px,46vw)]"
-              data-open={bandsPresence.visible ? "true" : "false"}
-              aria-label={`${dockBandsHost} 预警阈值`}
-            >
-              <div className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-5">
-                <div className="host-form-heading mb-6 flex items-start gap-4">
-                  <DistroBadge
-                    osRelease={session.osRelease[dockBandsHost]}
-                  />
-                  <div className="min-w-0 flex-1 truncate text-lg font-semibold leading-tight text-ink">
-                    {dockBandsHost}
-                  </div>
-                  <Button
-                    variant="icon"
-                    size="icon-lg"
-                    type="button"
-                    aria-label="关闭"
-                    className="hover:text-muted"
-                    onClick={() => setBandsHost(undefined)}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
+        <AnimatePresence>
+          {activeBandsHost && (
+            <SheetLayer className="absolute inset-0 z-20 flex justify-end">
+              <SheetOverlay
+                aria-label="关闭预警阈值"
+                onClick={() => setBandsHost(undefined)}
+              />
+              <SheetPanel
+                variant="dock"
+                className="@max-[641px]/notify-content:w-[min(320px,46vw)]"
+                aria-label={`${activeBandsHost} 预警阈值`}
+              >
+                <div className="min-h-0 flex-1 overflow-auto px-5 pb-4 pt-5">
+                  <div className="host-form-heading mb-6 flex items-start gap-4">
+                    <DistroBadge
+                      osRelease={session.osRelease[activeBandsHost]}
+                    />
+                    <div className="min-w-0 flex-1 truncate text-lg font-semibold leading-tight text-ink">
+                      {activeBandsHost}
+                    </div>
+                    <Button
+                      variant="icon"
+                      size="icon-lg"
+                      type="button"
+                      aria-label="关闭"
+                      className="hover:text-muted"
+                      onClick={() => setBandsHost(undefined)}
                     >
-                      <path d="M18 6L6 18" />
-                      <path d="M6 6l12 12" />
-                    </svg>
-                  </Button>
-                </div>
-                <section className="mb-4 flex min-h-8 items-center justify-between gap-3 text-[14px] text-ink">
-                  <span>使用全局默认</span>
-                  <Switch
-                    checked={!hostHasCustomBands}
-                    aria-label={`${dockBandsHost} 使用全局默认`}
-                    onChange={(useGlobal) => {
-                      if (useGlobal) {
-                        const next = { ...settings.hostResourceAlertBands };
-                        delete next[dockBandsHost];
-                        updateSettings({ hostResourceAlertBands: next });
-                        return;
-                      }
-                      const g = globalAlertBands(settings);
-                      updateSettings({
-                        hostResourceAlertBands: {
-                          ...settings.hostResourceAlertBands,
-                          [dockBandsHost]: {
-                            warn: g.warn,
-                            danger: g.danger,
-                            diskAvailWarnGb: g.warnGb,
-                            diskAvailDangerGb: g.dangerGb,
+                      <X size={16} aria-hidden />
+                    </Button>
+                  </div>
+                  <section className="mb-4 flex min-h-8 items-center justify-between gap-3 text-[14px] text-ink">
+                    <span>使用全局默认</span>
+                    <Switch
+                      checked={!hostHasCustomBands}
+                      aria-label={`${activeBandsHost} 使用全局默认`}
+                      onChange={(useGlobal) => {
+                        if (useGlobal) {
+                          const next = { ...settings.hostResourceAlertBands };
+                          delete next[activeBandsHost];
+                          updateSettings({ hostResourceAlertBands: next });
+                          return;
+                        }
+                        const g = globalAlertBands(settings);
+                        updateSettings({
+                          hostResourceAlertBands: {
+                            ...settings.hostResourceAlertBands,
+                            [activeBandsHost]: {
+                              warn: g.warn,
+                              danger: g.danger,
+                              diskAvailWarnGb: g.warnGb,
+                              diskAvailDangerGb: g.dangerGb,
+                            },
                           },
-                        },
-                      });
-                    }}
-                  />
-                </section>
-                <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 text-[14px] text-ink">
-                  <ThresholdField label="警告占比" layout="dock" unit="%">
-                    <InputNumber
-                      value={hostBands.warn}
-                      min={ALERT_PERCENT_RANGE.min}
-                      max={ALERT_PERCENT_RANGE.max}
-                      disabled={!hostHasCustomBands}
-                      onCommit={(warn) =>
-                        patchHostBands(
-                          dockBandsHost,
-                          settings.hostResourceAlertBands,
-                          { warn },
-                        )
-                      }
-                      aria-label={`${dockBandsHost} 警告档占比`}
-                      className="w-full"
+                        });
+                      }}
                     />
-                  </ThresholdField>
-                  <ThresholdField label="危险占比" layout="dock" unit="%">
-                    <InputNumber
-                      value={hostBands.danger}
-                      min={ALERT_PERCENT_RANGE.min}
-                      max={ALERT_PERCENT_RANGE.max}
-                      disabled={!hostHasCustomBands}
-                      onCommit={(danger) =>
-                        patchHostBands(
-                          dockBandsHost,
-                          settings.hostResourceAlertBands,
-                          { danger },
-                        )
-                      }
-                      aria-label={`${dockBandsHost} 危险档占比`}
-                      className="w-full"
-                    />
-                  </ThresholdField>
-                  <ThresholdField label="磁盘可用警告" layout="dock" unit="GB">
-                    <InputNumber
-                      value={hostBands.warnGb}
-                      min={ALERT_DISK_AVAIL_GB_RANGE.min}
-                      max={ALERT_DISK_AVAIL_GB_RANGE.max}
-                      disabled={!hostHasCustomBands}
-                      onCommit={(diskAvailWarnGb) =>
-                        patchHostBands(
-                          dockBandsHost,
-                          settings.hostResourceAlertBands,
-                          { diskAvailWarnGb },
-                        )
-                      }
-                      aria-label={`${dockBandsHost} 磁盘可用警告 GB`}
-                      className="w-full"
-                    />
-                  </ThresholdField>
-                  <ThresholdField label="磁盘可用危险" layout="dock" unit="GB">
-                    <InputNumber
-                      value={hostBands.dangerGb}
-                      min={ALERT_DISK_AVAIL_GB_RANGE.min}
-                      max={ALERT_DISK_AVAIL_GB_RANGE.max}
-                      disabled={!hostHasCustomBands}
-                      onCommit={(diskAvailDangerGb) =>
-                        patchHostBands(
-                          dockBandsHost,
-                          settings.hostResourceAlertBands,
-                          { diskAvailDangerGb },
-                        )
-                      }
-                      aria-label={`${dockBandsHost} 磁盘可用危险 GB`}
-                      className="w-full"
-                    />
-                  </ThresholdField>
-                </section>
-              </div>
-            </SheetPanel>
-          </SheetLayer>
-        ) : null}
+                  </section>
+                  <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 text-[14px] text-ink">
+                    <ThresholdField label="警告占比" layout="dock" unit="%">
+                      <InputNumber
+                        value={hostBands.warn}
+                        min={ALERT_PERCENT_RANGE.min}
+                        max={ALERT_PERCENT_RANGE.max}
+                        disabled={!hostHasCustomBands}
+                        onCommit={(warn) =>
+                          patchHostBands(
+                            activeBandsHost,
+                            settings.hostResourceAlertBands,
+                            { warn },
+                          )
+                        }
+                        aria-label={`${activeBandsHost} 警告档占比`}
+                        className="w-full"
+                      />
+                    </ThresholdField>
+                    <ThresholdField label="危险占比" layout="dock" unit="%">
+                      <InputNumber
+                        value={hostBands.danger}
+                        min={ALERT_PERCENT_RANGE.min}
+                        max={ALERT_PERCENT_RANGE.max}
+                        disabled={!hostHasCustomBands}
+                        onCommit={(danger) =>
+                          patchHostBands(
+                            activeBandsHost,
+                            settings.hostResourceAlertBands,
+                            { danger },
+                          )
+                        }
+                        aria-label={`${activeBandsHost} 危险档占比`}
+                        className="w-full"
+                      />
+                    </ThresholdField>
+                    <ThresholdField label="磁盘可用警告" layout="dock" unit="GB">
+                      <InputNumber
+                        value={hostBands.warnGb}
+                        min={ALERT_DISK_AVAIL_GB_RANGE.min}
+                        max={ALERT_DISK_AVAIL_GB_RANGE.max}
+                        disabled={!hostHasCustomBands}
+                        onCommit={(diskAvailWarnGb) =>
+                          patchHostBands(
+                            activeBandsHost,
+                            settings.hostResourceAlertBands,
+                            { diskAvailWarnGb },
+                          )
+                        }
+                        aria-label={`${activeBandsHost} 磁盘可用警告 GB`}
+                        className="w-full"
+                      />
+                    </ThresholdField>
+                    <ThresholdField label="磁盘可用危险" layout="dock" unit="GB">
+                      <InputNumber
+                        value={hostBands.dangerGb}
+                        min={ALERT_DISK_AVAIL_GB_RANGE.min}
+                        max={ALERT_DISK_AVAIL_GB_RANGE.max}
+                        disabled={!hostHasCustomBands}
+                        onCommit={(diskAvailDangerGb) =>
+                          patchHostBands(
+                            activeBandsHost,
+                            settings.hostResourceAlertBands,
+                            { diskAvailDangerGb },
+                          )
+                        }
+                        aria-label={`${activeBandsHost} 磁盘可用危险 GB`}
+                        className="w-full"
+                      />
+                    </ThresholdField>
+                  </section>
+                </div>
+              </SheetPanel>
+            </SheetLayer>
+          )}
+        </AnimatePresence>
       </NotifyWorkspace>
     </Page>
   );

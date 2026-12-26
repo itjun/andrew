@@ -47,7 +47,7 @@ export function PreviewMatrix({
   return (
     <div className="flex flex-col gap-6">
       {rows.map((row) => (
-        <article key={row.key} aria-label={`${row.name} · ${row.stage || (row.state === "up" ? "恢复" : "告警")}`}>
+        <article key={row.key} aria-label={`${row.name} / ${row.stage || (row.state === "up" ? "恢复" : "告警")}`}>
           {row.stage || row.muted ? (
             <div className="mb-3 flex items-center gap-3 text-sm leading-6">
               {row.stage ? <h5 className="font-semibold">{row.stage}</h5> : null}

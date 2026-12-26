@@ -135,6 +135,8 @@
      业务里的虚拟表常量须与此同源 */
   --spacing-table-row: 40px;
   --spacing-table-head: 36px;
+  /* 订阅矩阵的复选框点击区 48px，行间分隔线 1px。 */
+  --spacing-matrix-row: 49px;
   /* 系统字体栈（docs/design/specification.md §3.1）：Mac 排最前，英文 / 数字走 SF、中文落到苹方；
      Windows 走 Segoe UI + 微软雅黑，Linux 走 Noto Sans CJK / 文泉驿。三端字形不同是有意为之。 */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",

@@ -64,6 +64,13 @@ export function MarkRead(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * MarkReadBatch 按当前筛选结果的事件 ID 批量标记已读。
+ */
+export function MarkReadBatch(ids: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1315337, ids);
+}
+
+/**
  * UnreadCount 未读告警条数。
  */
 export function UnreadCount(): $CancellablePromise<number> {

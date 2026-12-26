@@ -47,7 +47,7 @@ const counters = new Map<string, Counters>();
 
 const POLL_MS = RESOURCE_POLL_MS;
 
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: number | null = null;
 let ticking = false;
 let lastTickAt = 0;
 
@@ -286,8 +286,4 @@ export function stopHostResourceAlertPoll(): void {
     clearInterval(timer);
     timer = null;
   }
-}
-
-export function tickHostResourceAlertPoll(): void {
-  void tick();
 }

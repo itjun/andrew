@@ -2,7 +2,7 @@ import { BellRing } from "lucide-react";
 import { Page } from "@/react/components/page";
 import { ThresholdField } from "@/react/components/notify/threshold-field";
 import { NotifyWorkspace } from "@/react/components/notify/page-header";
-import { useNotifyView } from "@/react/components/notify/view-state";
+import { ruleViews } from "@/react/components/notify/view-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
@@ -18,6 +18,7 @@ import {
   ALERT_REPEAT_RANGE,
   ALERT_SUSTAIN_RANGE,
   updateSettings,
+  selectAlertBands,
   useSettings,
   type AlertContentKind,
 } from "@/react/state/settings";
@@ -57,16 +58,24 @@ function threshold(kind: ResourceAlertKind, level: AlertStartLevel, bands: Alert
 }
 
 export function NotifyRulesPage({ source }: { source: NotifySource }) {
-  const settings = useSettings(state => state);
+  const settings = useSettings(state => ({
+    ...selectAlertBands(state),
+    alertContentKinds: state.alertContentKinds,
+    alertLevels: state.alertLevels,
+    alertLoadWindow: state.alertLoadWindow,
+    alertRepeatMinutes: state.alertRepeatMinutes,
+    alertSustain: state.alertSustain,
+    notifyRecoverEnabled: state.notifyRecoverEnabled,
+  }));
   const session = useSession();
-  const [view, setView] = useNotifyView(`rules-${source}`, { scrollTop: 0 });
+  const store = ruleViews[source];
   const bands = globalAlertBands(settings);
   const label =
     source === "metric"
-      ? "主机系统 · 告警规则"
+      ? "主机系统 / 告警规则"
       : source === "app"
-        ? "应用服务 · 告警规则"
-        : "证书提醒 · 提醒规则";
+        ? "应用服务 / 告警规则"
+        : "证书提醒 / 提醒规则";
   return (
     <Page heading={false} flush>
       <NotifyWorkspace title={label}>
@@ -74,12 +83,12 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
           className="min-h-0 min-w-0 flex-1 overflow-auto p-6 @max-[641px]/notify-content:p-4"
           ref={(node) => {
             if (node && !node.dataset.restored) {
-              node.scrollTop = view.scrollTop;
+              node.scrollTop = store.getState().scrollTop;
               node.dataset.restored = "true";
             }
           }}
           onScroll={(event) =>
-            setView({ scrollTop: event.currentTarget.scrollTop })
+            store.setState({ scrollTop: event.currentTarget.scrollTop })
           }
         >
           {source === "metric" ? (

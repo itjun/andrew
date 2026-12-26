@@ -85,7 +85,7 @@ export function buildNotifyMessage(opts: {
   }
 
   const body = lines.length
-    ? lines.map((line) => `${line.label} ${line.value}`).join(" · ")
+    ? lines.map((line) => `${line.label} ${line.value}`).join("，")
     : title;
   return { title, lines, body, level: opts.kind === "resource" ? opts.level : undefined };
 }
