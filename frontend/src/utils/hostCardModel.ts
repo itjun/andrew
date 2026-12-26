@@ -1,5 +1,5 @@
 import { fullestDisk, isDiskFull, summarizeDisks } from "@/utils/alerts";
-import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
+import { percentBands, resolveAlertBands, type AlertBandsSettingsSnap } from "@/utils/alert-bands";
 import { usageTone, type UsageTone } from "@/react/lib/usage-tone";
 import { HOST_CARD_DETAILS_STALE_MS, HOST_CARD_STALE_MS, type HostCardEntry } from "./hostCardPoller";
 
@@ -40,9 +40,10 @@ export function hostCardView(
   now: number,
   latestAgentVersion = "",
   hostName?: string,
+  settings?: AlertBandsSettingsSnap,
 ) {
-  const bands = percentBands(resolveAlertBands(hostName));
-  const alertBands = resolveAlertBands(hostName);
+  const alertBands = resolveAlertBands(hostName, settings);
+  const bands = percentBands(alertBands);
   const snapshot = entry?.snapshot;
   const isStale = !!entry && now - entry.updatedAt > HOST_CARD_STALE_MS;
   const isUnavailable = !!entry?.error || isStale;
@@ -111,10 +112,10 @@ export function hostCardView(
   };
 }
 
-export function summarizeHostCards(names: string[], entries: Record<string, HostCardEntry>, now: number) {
+export function summarizeHostCards(names: string[], entries: Record<string, HostCardEntry>, now: number, settings?: AlertBandsSettingsSnap) {
   const summary = { normal: 0, attention: 0, danger: 0, unknown: 0, unmonitored: 0 };
   for (const name of new Set(names)) {
-    const view = hostCardView(entries[name], now, "", name);
+    const view = hostCardView(entries[name], now, "", name, settings);
     if (view.isUnmonitored) {
       summary.unmonitored += 1;
     } else if (view.isAttention) {

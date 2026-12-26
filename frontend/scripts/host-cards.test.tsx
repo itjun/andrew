@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { main, monitor } from "../src/api";
 import { HostCardContent } from "../src/react/components/host-card";
 import { hostSidebarLamp } from "../src/react/components/workbench/host-summary";
-import { hostCardHighlightTone, hostCardSurfaceState, hostCardView, summarizeHostAgents, summarizeHostCards, type HostCardHighlight } from "../src/utils/hostCardModel";
+import { hostCardHighlightTone, hostCardSurfaceState, hostCardView, summarizeHostAgents, summarizeHostCards, type HostCardHighlight, type HostCardSurfaceTone } from "../src/utils/hostCardModel";
 import { HOST_CARD_MAX_IN_FLIGHT, HOST_CARD_POLL_MS, HostCardPoller, type HostCardEntry } from "../src/utils/hostCardPoller";
 
 const now = 100000;
@@ -186,7 +186,7 @@ describe("紧凑主机卡状态", () => {
     const fleet = summarizeHostCards(names, entries, now);
     const agents = summarizeHostAgents(names, entries, now, "1.2.3");
     expect(fleet.danger).toBe(2);
-    const cases: [HostCardHighlight, string[], number, Record<string, string>][] = [
+    const cases: [HostCardHighlight, string[], number, Record<string, HostCardSurfaceTone>][] = [
       ["host-attention", ["resource", "stopped", "failed"], fleet.attention, {
         resource: "danger", stopped: "warn", failed: "danger",
       }],
@@ -292,6 +292,26 @@ describe("首页共享调度", () => {
       expect(poller.getSnapshot().entries.b.snapshot?.name).toBe("b");
       poller.setVisible(null); await flush();
       expect(calls).toEqual(["b", "c", "c", "a", "b"]);
+    } finally { poller.setActive(false); }
+  });
+
+  test("同时切换主机和可见范围时，不按旧视口采集新列表，保留已有缓存", async () => {
+    const calls: string[] = [];
+    const poller = new HostCardPoller(async name => {
+      calls.push(name);
+      return snapshot({ name });
+    }, () => now);
+    poller.setHosts(["a"]);
+    poller.setActive(true);
+    try {
+      await flush();
+      poller.setHosts(["a", "b", "c"], ["c"]);
+      await flush();
+      expect(calls).toEqual(["a", "c"]);
+      expect(poller.getSnapshot().entries.a.snapshot?.name).toBe("a");
+      poller.setHosts(["a", "b", "c"], ["a"]);
+      await flush();
+      expect(calls).toEqual(["a", "c"]);
     } finally { poller.setActive(false); }
   });
 

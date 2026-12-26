@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { shallow } from "zustand/vanilla/shallow";
 import { api } from "@/api";
 import { HostCardPoller } from "@/utils/hostCardPoller";
 
@@ -6,7 +7,6 @@ const poller = new HostCardPoller((host, isDetailsIncluded) => api.getHostCardSn
 
 type HostCardWatch = { names: string[]; visible: string[] | null };
 const watches = new Map<symbol, HostCardWatch>();
-let activeHolders = 0;
 
 function applyWatches() {
   const names = new Set<string>();
@@ -17,38 +17,36 @@ function applyWatches() {
     if (watch.visible == null) isAllVisible = true;
     else for (const name of watch.visible) visible.add(name);
   }
-  poller.setHosts([...names]);
-  poller.setVisible(isAllVisible ? null : [...visible]);
+  poller.setHosts([...names], isAllVisible ? null : [...visible]);
 }
 
 function syncActive() {
-  poller.setActive(activeHolders > 0 && document.visibilityState !== "hidden");
+  poller.setActive(watches.size > 0 && document.visibilityState !== "hidden");
 }
 
-export function useHostCards(names: string[], visibleNames?: string[]) {
+export function useHostCards(names: string[], visible: string[] | null = null) {
   const watchId = useRef(Symbol());
-  const key = JSON.stringify([...new Set(names)].sort());
-  const visibleKey = visibleNames ? JSON.stringify([...new Set(visibleNames)].sort()) : null;
   const store = useSyncExternalStore(poller.subscribe, poller.getSnapshot, poller.getSnapshot);
   useEffect(() => {
-    watches.set(watchId.current, {
-      names: JSON.parse(key) as string[],
-      visible: visibleKey ? JSON.parse(visibleKey) as string[] : null,
-    });
+    const previous = watches.get(watchId.current);
+    if (previous && shallow(previous.names, names) && shallow(previous.visible, visible)) return;
+    // 直接替换当前视口。先撤销再注册会误删仍在列表内的主机缓存和采集时间。
+    watches.set(watchId.current, { names, visible });
     applyWatches();
-    return () => {
-      watches.delete(watchId.current);
-      applyWatches();
-    };
-  }, [key, visibleKey]);
+  }, [names, visible]);
   useEffect(() => {
-    activeHolders += 1;
-    document.addEventListener("visibilitychange", syncActive);
-    syncActive();
-    return () => {
-      activeHolders -= 1;
-      document.removeEventListener("visibilitychange", syncActive);
+    const id = watchId.current;
+    if (watches.size === 1) {
+      document.addEventListener("visibilitychange", syncActive);
       syncActive();
+    }
+    return () => {
+      watches.delete(id);
+      if (!watches.size) {
+        document.removeEventListener("visibilitychange", syncActive);
+        syncActive();
+      }
+      applyWatches();
     };
   }, []);
   return store;

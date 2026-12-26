@@ -40,17 +40,21 @@ export class HostCardPoller {
     return () => { this.listeners.delete(listener); };
   };
 
-  setHosts(names: string[]) {
-    this.names = [...new Set(names)];
-    const current = new Set(this.names);
-    this.attemptedAt.forEach((_, name) => {
-      if (!current.has(name)) {
-        this.attemptedAt.delete(name);
-        this.detailAttemptedAt.delete(name);
-      }
-    });
-    this.publish(Object.fromEntries(Object.entries(this.store.entries).filter(([name]) => current.has(name))));
-    this.tick();
+  setHosts(names: string[], visible?: string[] | null) {
+    if (this.names.length !== names.length || this.names.some((name, index) => name !== names[index])) {
+      const current = new Set(names);
+      this.names = [...current];
+      this.attemptedAt.forEach((_, name) => {
+        if (!current.has(name)) {
+          this.attemptedAt.delete(name);
+          this.detailAttemptedAt.delete(name);
+        }
+      });
+      this.publish(Object.fromEntries(Object.entries(this.store.entries).filter(([name]) => current.has(name))));
+    }
+    // 视口与主机同时变化时，只用新的可见范围启动采集。
+    if (visible !== undefined) this.setVisible(visible);
+    else this.tick();
   }
 
   // null 表示全员都读；给定名单后屏外主机不再起 SSH，保留旧数据直到滚回可见，舰队汇总里它们会随时间转为待确认。
