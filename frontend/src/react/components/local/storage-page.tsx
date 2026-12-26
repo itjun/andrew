@@ -8,7 +8,7 @@ import { OverviewTable } from "@/react/components/overview/overview-parts";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
 import { RadioGroup } from "@/react/components/ui/radio-group";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { formatBytes, formatBytesSI, formatErr } from "@/utils/format";
 import { diskMountPercent } from "./disk-utils";
@@ -441,7 +441,7 @@ export function LocalStoragePage() {
                             <TableCell className="px-3">
                               {row.name}
                               {row.isDir ? (
-                                <Tag className="ml-1">文件夹</Tag>
+                                <Badge className="ml-1">文件夹</Badge>
                               ) : null}
                             </TableCell>
                             <TableCell className="px-3 text-right font-mono">

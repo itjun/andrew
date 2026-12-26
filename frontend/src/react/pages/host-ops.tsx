@@ -54,7 +54,7 @@ import { Notice, Page } from "@/react/components/page";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
@@ -1244,9 +1244,9 @@ function ProcessesPage({ host }: { host: string }) {
                 <div key={item.id} className="bg-raised p-4 text-ink">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 truncate font-semibold">{item.name}</div>
-                    <Tag tone={running ? "ok" : "neutral"} className={running ? "" : "bg-surface"}>
+                    <Badge variant={running ? "ok" : "neutral"} className={running ? "" : "bg-surface"}>
                       {item.state || "—"}
-                    </Tag>
+                    </Badge>
                   </div>
                   <div className="mt-1 truncate text-xs text-muted">{item.image}</div>
                   {st ? (
@@ -1543,9 +1543,9 @@ function CertsPage({ host }: { host: string }) {
               cert.issuer || "—",
               formatUnix(cert.notAfter),
               String(cert.daysLeft),
-              <Tag key="s" tone={st.tone}>
+              <Badge key="s" variant={st.tone}>
                 {st.text}
-              </Tag>,
+              </Badge>,
             ],
           };
         })}
@@ -1689,9 +1689,9 @@ function ServicesPage({ host }: { host: string }) {
           id: item.name,
           cells: [
             item.name,
-            <Tag key="active" tone={serviceActiveTone(item.active)}>
+            <Badge key="active" variant={serviceActiveTone(item.active)}>
               {item.active || "—"}
-            </Tag>,
+            </Badge>,
             item.sub || "—",
             item.description || "—",
           ],

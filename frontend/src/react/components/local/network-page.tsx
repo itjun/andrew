@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api, type localsys } from "@/api";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import {
   OverviewFact,
@@ -121,20 +121,20 @@ export function LocalNetworkPage() {
                         </span>
                       ) : null}
                       {ifc.name === primaryName ? (
-                        <Tag tone="accent" className="ml-2">
+                        <Badge variant="accent" className="ml-2">
                           出口
-                        </Tag>
+                        </Badge>
                       ) : null}
                     </span>,
                     KIND_LABEL[ifc.kind || "other"] || ifc.kind || "—",
                     isUp(ifc) ? (
-                      <Tag key="state" tone="ok">
+                      <Badge key="state" variant="ok">
                         已连接
-                      </Tag>
+                      </Badge>
                     ) : (
-                      <Tag key="state" tone="neutral">
+                      <Badge key="state" variant="neutral">
                         未连接
-                      </Tag>
+                      </Badge>
                     ),
                     <span key="ipv4" className="font-mono">
                       {ifc.ipv4 || "—"}

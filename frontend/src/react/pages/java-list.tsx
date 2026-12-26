@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useSettings } from "@/react/state/settings";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { filterInstances, instanceKey, instancePath, listenPorts, type Instance, type ProcessSample } from "@/utils/componentMonitor";
@@ -114,7 +114,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
               <TableCell className="px-3 text-right">{hasMetrics ? formatBytes(items.reduce((n, r) => n + r.rss, 0)) : "—"}</TableCell>
               <TableCell className="truncate px-3">{row?.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "—"}</TableCell>
               <TableCell className="truncate px-3" title={path}>{path || "—"}</TableCell>
-              <TableCell className="px-3"><Tag tone={state === "运行中" ? "ok" : state === "未知" ? "neutral" : "warn"}>{state}</Tag></TableCell>
+              <TableCell className="px-3"><Badge variant={state === "运行中" ? "ok" : state === "未知" ? "neutral" : "warn"}>{state}</Badge></TableCell>
               <TableCell className="text-center">{!child && <Checkbox checked={!!group.rule} disabled={!group.key}
                 aria-label={"订阅 " + group.name} data-tip={group.key || "缺少稳定的应用标识"}
                 onChange={() => setEditing(group)} />}</TableCell>

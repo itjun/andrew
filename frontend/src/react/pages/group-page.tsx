@@ -25,7 +25,7 @@ import {
 } from "@/react/components/data-table";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import {
   Dialog,
   DialogContent,
@@ -87,7 +87,7 @@ const GROUP_COL_LABELS: Record<GroupColumnKey, string> = {
 const METER_EXTRA = 70;
 /* IP 列：2px 间距 + 20px 复制按钮 */
 const IP_COPY_EXTRA = 22;
-/* Agent 列：Tag 左右内边距 */
+/* Agent 列：Badge 左右内边距 */
 const TAG_EXTRA = 16;
 
 type GroupColumnFit = Pick<
@@ -438,16 +438,16 @@ export function GroupPage({
             }
             // 异常：Agent 探测出错且未在线（row.agent 已按此算好）
             if (row.agent === "采集异常") {
-              return <Tag tone="danger">采集异常</Tag>;
+              return <Badge variant="danger">采集异常</Badge>;
             }
             const tag = agentTagOf(agentStatuses[row.name], latestAgentVersion);
             if (tag.tone === "ok") {
-              return <Tag tone="ok">{tag.text}</Tag>;
+              return <Badge variant="ok">{tag.text}</Badge>;
             }
             if (tag.tone === "warn") {
-              return <Tag tone="warn">{tag.text}</Tag>;
+              return <Badge variant="warn">{tag.text}</Badge>;
             }
-            return <Tag tone="neutral">{tag.text}</Tag>;
+            return <Badge variant="neutral">{tag.text}</Badge>;
           }
           if (key === "user") return row.user || "—";
           if (key === "version") {

@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect } from "react";
 import appMenuLogoUrl from "@/assets/andrew-mark.svg";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { RailSelection } from "./rail-selection";
 import { detectAppOs } from "@/react/lib/platform";
 import { panelConfigNeedsAttention, panelConfigOverviewQuery } from "@/react/lib/panel-config-overview";
@@ -160,9 +160,9 @@ function RailModule({
       )}
       <span className="max-w-full truncate px-1">{label}</span>
       {badge ? (
-        <Tag tone="accent" className="module-rail-badge absolute top-0.5 left-8 h-4 px-1 font-mono tabular-nums">
+        <Badge variant="accent" className="module-rail-badge absolute top-0.5 left-8 h-4 px-1 font-mono tabular-nums">
           {badge}
-        </Tag>
+        </Badge>
       ) : null}
       {statusDot ? (
         <span className="module-rail-dot absolute top-1.5 left-9 h-1.5 w-1.5 rounded-full bg-danger" />

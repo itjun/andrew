@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/api";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { SortableHeader, type SortDirection } from "@/react/components/ui/sortable-header";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { TextCopy } from "@/react/components/text-reader";
 import type { localsys } from "@/api";
@@ -261,7 +261,7 @@ export function LocalPackagesPage() {
                       </>
                     ) : null}
                     <TableCell className="px-3">
-                      <Tag>{sourceLabel(item.source)}</Tag>
+                      <Badge>{sourceLabel(item.source)}</Badge>
                     </TableCell>
                     <TableCell className="max-w-[360px] px-3 font-mono text-muted">
                       <div className="flex min-w-0 items-center gap-1">

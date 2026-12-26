@@ -12,7 +12,7 @@ import { AppLogDialog } from "@/react/components/app-log-dialog";
 import { TextCopy } from "@/react/components/text-reader";
 import { AppStoreIcon } from "@/react/components/appstore-icon";
 import { Button } from "@/react/components/ui/button";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog";
 import { AppChartsDialog, AppMenu, serviceNameColors } from "@/react/pages/host-apps";
@@ -66,7 +66,7 @@ function Status({ text }: { text: string }) {
   const tone = text === "运行中" || text === "已安装" ? "ok"
     : text === "健康异常" || text === "订阅离线" ? "danger"
     : text === "检测失败" || text === "已停止" || text === "部分离线" || text === "实例不足" ? "warn" : "neutral";
-  return <Tag tone={tone} className="shrink-0">{text}</Tag>;
+  return <Badge variant={tone} className="shrink-0">{text}</Badge>;
 }
 
 function copyable(label: string, value?: string) {
@@ -463,9 +463,9 @@ function HostComponents({ host }: { host: string }) {
                   {item.count || item.summary}
                 </div>
                 <div className="flex gap-1.5 overflow-hidden">
-                  {item.version && <Tag title={item.version} className="bg-surface">{shortVersion(item.version)}</Tag>}
-                  {item.methods.map((label) => <Tag key={label} tone="info">{label}</Tag>)}
-                  {!item.methods.length && <Tag className="bg-surface">{item.isInstalled ? "已安装" : item.hasActivity ? "未检测到本机安装" : categoryLabel(categories, item.category)}</Tag>}
+                  {item.version && <Badge title={item.version} className="bg-surface">{shortVersion(item.version)}</Badge>}
+                  {item.methods.map((label) => <Badge key={label} variant="info">{label}</Badge>)}
+                  {!item.methods.length && <Badge className="bg-surface">{item.isInstalled ? "已安装" : item.hasActivity ? "未检测到本机安装" : categoryLabel(categories, item.category)}</Badge>}
                 </div>
               </div>
             </Button>

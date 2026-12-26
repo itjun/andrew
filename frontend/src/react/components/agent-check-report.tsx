@@ -1,5 +1,5 @@
 import type { agentcli } from "@/api";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 
 export function AgentCheckReport({ report }: { report: agentcli.CheckReport }) {
   return (
@@ -13,7 +13,7 @@ export function AgentCheckReport({ report }: { report: agentcli.CheckReport }) {
             <li key={item.key} className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-medium">{item.name}</span>
-                <Tag tone={item.ok ? "ok" : "danger"}>{item.ok ? "正常" : "异常"}</Tag>
+                <Badge variant={item.ok ? "ok" : "danger"}>{item.ok ? "正常" : "异常"}</Badge>
               </div>
               {item.detail ? (
                 <p className={`whitespace-pre-wrap break-words text-xs leading-relaxed ${item.ok ? "text-muted" : "text-danger"}`}>

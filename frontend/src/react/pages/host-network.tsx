@@ -7,7 +7,7 @@ import type { monitor } from "@/api";
 import { Button } from "@/react/components/ui/button";
 import { Card } from "@/react/components/ui/card";
 import { Checkbox } from "@/react/components/ui/checkbox";
-import { Tag, type TagTone } from "@/react/components/ui/tag";
+import { Badge, type BadgeTone } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage, type FlashMessage } from "@/react/lib/use-flash-message";
 import { readThemeColor } from "@/react/lib/utils";
@@ -43,7 +43,7 @@ function uniqIps(list: string[] | undefined | null): string[] {
 
 function ConnState({ state }: { state: string }) {
   const s = (state || "").toUpperCase();
-  let tone: TagTone = "neutral";
+  let tone: BadgeTone = "neutral";
   if (s === "ESTABLISHED" || s === "ESTAB") {
     tone = "ok";
   } else if (s === "LISTEN" || s === "LISTENING") {
@@ -52,15 +52,15 @@ function ConnState({ state }: { state: string }) {
     tone = "warn";
   }
   return (
-    <Tag tone={tone} className="font-mono">
+    <Badge variant={tone} className="font-mono">
       {state || "—"}
-    </Tag>
+    </Badge>
   );
 }
 
 function IfaceState({ state }: { state: string }) {
   const up = (state || "").toUpperCase() === "UP";
-  return <Tag tone={up ? "ok" : "neutral"}>{state || "—"}</Tag>;
+  return <Badge variant={up ? "ok" : "neutral"}>{state || "—"}</Badge>;
 }
 
 function kindLabel(k: string) {
@@ -94,9 +94,9 @@ function listenScope(host: string): ListenScope {
 }
 
 function ListenScopeTag({ scope }: { scope: ListenScope }) {
-  if (scope === "all") return <Tag tone="info">所有网卡</Tag>;
-  if (scope === "local") return <Tag>仅本机</Tag>;
-  return <Tag>指定地址</Tag>;
+  if (scope === "all") return <Badge variant="info">所有网卡</Badge>;
+  if (scope === "local") return <Badge>仅本机</Badge>;
+  return <Badge>指定地址</Badge>;
 }
 
 const TRAFFIC_VERDICT_TIP =
@@ -131,7 +131,7 @@ function IpCopyButton({
           .catch((e) => flash.showError(`复制失败: ${formatErr(e)}`));
       }}
     >
-      {tag ? <Tag tone="accent">{tag}</Tag> : null}
+      {tag ? <Badge variant="accent">{tag}</Badge> : null}
       <span className="min-w-0 truncate font-mono text-sm">{ip}</span>
     </Button>
   );
@@ -210,9 +210,9 @@ const RATIO_DANGER_FACTOR = 2.5;
 /** 近 7 天总量低于此值视为几乎无流量 */
 const TRAFFIC_QUIET_BYTES = 100 * 1024 * 1024;
 
-type TrafficVerdict = { tone: TagTone; label: string; detail: string };
+type TrafficVerdict = { tone: BadgeTone; label: string; detail: string };
 type TrafficRole = { label: string; detail: string };
-type DayMark = { tone: TagTone; label: string } | null;
+type DayMark = { tone: BadgeTone; label: string } | null;
 
 /** 流入 : 流出，统一写成大数在前的「x : 1」或「1 : x」 */
 function formatRatio(ratio: number): string {
@@ -572,10 +572,10 @@ function TrafficUsage({ host }: { host: string }) {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Tag tone={usage.verdict.tone} title={TRAFFIC_VERDICT_TIP}>
+        <Badge variant={usage.verdict.tone} title={TRAFFIC_VERDICT_TIP}>
           {usage.verdict.label}
-        </Tag>
-        {usage.role ? <Tag title={usage.role.detail}>{usage.role.label}</Tag> : null}
+        </Badge>
+        {usage.role ? <Badge title={usage.role.detail}>{usage.role.label}</Badge> : null}
         <span className="text-sm text-muted">{usage.verdict.detail}</span>
       </div>
       <div className="gap-card grid grid-cols-2 xl:grid-cols-4">
@@ -847,7 +847,7 @@ export function NetworkPage({ host }: { host: string }) {
     <Page
       title="网络"
       actions={
-        slowList.length ? <Tag tone="danger">卡顿连接 {slowList.length}</Tag> : null
+        slowList.length ? <Badge variant="danger">卡顿连接 {slowList.length}</Badge> : null
       }
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
       refreshing={query.isFetching}
@@ -1004,8 +1004,8 @@ export function NetworkPage({ host }: { host: string }) {
               <h3 className="text-sm font-semibold text-ink">监听端口</h3>
               <span className="text-sm text-muted">{listenRows.length}</span>
               <span className="ml-auto flex items-center gap-2">
-                <Tag tone="info">所有网卡 {listenAllCount}</Tag>
-                <Tag>仅本机 {listenLocalCount}</Tag>
+                <Badge variant="info">所有网卡 {listenAllCount}</Badge>
+                <Badge>仅本机 {listenLocalCount}</Badge>
               </span>
             </div>
             <SimpleRows
@@ -1078,9 +1078,9 @@ export function NetworkPage({ host }: { host: string }) {
                     <span key="state" className="inline-flex items-center gap-1">
                       <ConnState state={conn.state || ""} />
                       {conn.slow ? (
-                        <Tag tone="danger" title={conn.slowReason || undefined}>
+                        <Badge variant="danger" title={conn.slowReason || undefined}>
                           卡顿
-                        </Tag>
+                        </Badge>
                       ) : null}
                     </span>,
                     conn.process || "—",

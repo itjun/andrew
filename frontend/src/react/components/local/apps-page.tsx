@@ -21,7 +21,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { Tag, type TagTone } from "@/react/components/ui/tag";
+import { Badge, type BadgeTone } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import {
   formatBytes,
@@ -481,14 +481,14 @@ export function LocalAppsPage() {
 
   const detailIsService = shownDetail?.kind === "service";
   const detailKindLabel = detailIsService ? "服务候选" : "开发运行时";
-  const detailKindTone: TagTone = detailIsService ? "warn" : "accent";
+  const detailKindTone: BadgeTone = detailIsService ? "warn" : "accent";
   const detailConfidenceLabel =
     shownDetail?.confidence === "high"
       ? "高置信"
       : shownDetail?.confidence === "medium"
         ? "中置信"
         : "置信度未知";
-  let detailConfidenceTone: TagTone = "neutral";
+  let detailConfidenceTone: BadgeTone = "neutral";
   if (shownDetail?.confidence === "high") {
     detailConfidenceTone = "info";
   } else if (shownDetail?.confidence === "medium") {
@@ -763,8 +763,8 @@ export function LocalAppsPage() {
                   className={`border-b border-line px-4 py-4 ${detailIsService ? "bg-warn-soft" : "bg-accent-soft"}`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <Tag tone={detailKindTone}>{detailKindLabel}</Tag>
-                    <Tag tone={detailConfidenceTone}>{detailConfidenceLabel}</Tag>
+                    <Badge variant={detailKindTone}>{detailKindLabel}</Badge>
+                    <Badge variant={detailConfidenceTone}>{detailConfidenceLabel}</Badge>
                   </div>
                   <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-4">
                     <div>

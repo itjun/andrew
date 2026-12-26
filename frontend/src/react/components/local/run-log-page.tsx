@@ -7,7 +7,7 @@ import { Notice, Page } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { RadioGroup } from "@/react/components/ui/radio-group";
-import { Tag, type TagTone } from "@/react/components/ui/tag";
+import { Badge, type BadgeTone } from "@/react/components/ui/badge";
 import { formatDateTime } from "@/react/lib/alert-incidents";
 import {
   dailyBreakdown,
@@ -30,7 +30,7 @@ const RANGE_OPTIONS: { value: RunLogRange; label: string }[] = [
   { value: "all", label: "全部" },
 ];
 
-const STATUS_META: Record<RunLogStatus, { label: string; tone: TagTone }> = {
+const STATUS_META: Record<RunLogStatus, { label: string; tone: BadgeTone }> = {
   running: { label: "运行中", tone: "accent" },
   normal: { label: "正常退出", tone: "neutral" },
   abnormal: { label: "异常退出", tone: "warn" },
@@ -173,7 +173,7 @@ export function RunLogPage() {
                     </TableCell>
                     <TableCell className="px-3 text-right font-mono tabular-nums">{formatSpan(e.durationMs)}</TableCell>
                     <TableCell className="px-3">
-                      <Tag tone={STATUS_META[e.status].tone}>{STATUS_META[e.status].label}</Tag>
+                      <Badge variant={STATUS_META[e.status].tone}>{STATUS_META[e.status].label}</Badge>
                     </TableCell>
                     <TableCell className="px-3 font-mono text-xs text-muted">{e.version || "—"}</TableCell>
                   </TableRow>

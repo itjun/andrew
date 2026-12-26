@@ -19,7 +19,7 @@ import {
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { Notice, Page } from "@/react/components/page";
-import { Tag } from "@/react/components/ui/tag";
+import { Badge } from "@/react/components/ui/badge";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { ChartHost } from "@/react/components/monitor/charts";
 import { chartPalette, TREND_DOT, trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
@@ -454,9 +454,9 @@ function AppsTable({
     <section className="surface-float overflow-hidden">
       <div className="flex h-10 items-center justify-between gap-3 px-4">
         <h2 className="truncate text-sm font-semibold text-ink">{title}</h2>
-        <Tag tone={countTone} className="tabular-nums">
+        <Badge variant={countTone} className="tabular-nums">
           {onlineCount}/{rows.length} 在线
-        </Tag>
+        </Badge>
       </div>
       <div className="overflow-auto">
         <div className="min-w-[1440px]">
@@ -520,7 +520,7 @@ function AppsTable({
                       <span className="truncate">
                         {row.service}
                       </span>
-                      {row.runtime === "bun" ? <Tag>Bun</Tag> : null}
+                      {row.runtime === "bun" ? <Badge>Bun</Badge> : null}
                     </span>
                   </TableCell>
                   {started ? (
@@ -546,7 +546,7 @@ function AppsTable({
                             >
                               {row.deployVer}
                             </span>
-                            {latestHit ? <Tag tone="ok">最新</Tag> : null}
+                            {latestHit ? <Badge variant="ok">最新</Badge> : null}
                           </span>
                         ) : null}
                       </TableCell>
@@ -577,7 +577,7 @@ function AppsTable({
                     </TableCell>
                   )}
                   <TableCell className="px-3 align-middle">
-                    {online ? <Tag tone="ok">在线</Tag> : <Tag tone="neutral">离线</Tag>}
+                    {online ? <Badge variant="ok">在线</Badge> : <Badge variant="neutral">离线</Badge>}
                   </TableCell>
                   <TableCell
                     className="px-3 text-center align-middle"

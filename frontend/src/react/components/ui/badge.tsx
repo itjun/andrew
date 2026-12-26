@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 import { cn } from "@/react/lib/utils";
 
-export const badgeVariants = cva(
+const badgeVariants = cva(
   "inline-flex h-5 max-w-full items-center whitespace-nowrap rounded-tag px-1.5 text-xs leading-none",
   {
     variants: {
@@ -21,18 +21,17 @@ export const badgeVariants = cva(
 );
 
 export type BadgeTone = NonNullable<VariantProps<typeof badgeVariants>["variant"]>;
-export type BadgeProps = ComponentProps<"span"> & VariantProps<typeof badgeVariants> & {
+type BadgeProps = ComponentProps<"span"> & VariantProps<typeof badgeVariants> & {
   asChild?: boolean;
-  tone?: BadgeTone;
 };
 
-export function Badge({ className, asChild, variant, tone, title, children, onClick, ...props }: BadgeProps) {
+export function Badge({ className, asChild, variant, title, children, onClick, ...props }: BadgeProps) {
   const Comp = asChild ? Slot : "span";
   return (
     <Comp
       data-slot="badge"
       data-tip={title}
-      className={cn(badgeVariants({ variant: variant ?? tone }), onClick && "cursor-pointer", className)}
+      className={cn(badgeVariants({ variant }), onClick && "cursor-pointer", className)}
       onClick={onClick}
       {...props}
     >
