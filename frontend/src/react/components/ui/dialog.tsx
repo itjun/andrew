@@ -5,37 +5,32 @@ import { cn } from "@/react/lib/utils";
 export const Dialog = DialogPrimitive.Root;
 export const DialogPortal = DialogPrimitive.Portal;
 
-export function DialogTrigger(props: ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
-}
-
-export function DialogClose(props: ComponentProps<typeof DialogPrimitive.Close>) {
-  return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
-}
+export const dialogClasses = {
+  layer: "pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4",
+  overlay: "motion-dialog-overlay pointer-events-auto absolute inset-0 bg-scrim",
+  content: "motion-dialog-content pointer-events-auto relative z-10 max-h-[calc(100vh-64px)] w-[min(480px,calc(100vw-32px))] overflow-auto rounded-panel border border-border bg-popover px-8 py-6 text-popover-foreground focus:outline-none",
+};
 
 export function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn("motion-dialog-overlay pointer-events-auto absolute inset-0 bg-scrim", className)}
+      className={cn(dialogClasses.overlay, className)}
       {...props}
     />
   );
 }
 
 export function DialogContent({
-  className, children, ...props
-}: ComponentProps<typeof DialogPrimitive.Content>) {
+  className, children, layerClassName, ...props
+}: ComponentProps<typeof DialogPrimitive.Content> & { layerClassName?: string }) {
   return (
     <DialogPortal>
-      <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className={cn(dialogClasses.layer, layerClassName)}>
         <DialogOverlay />
         <DialogPrimitive.Content
           data-slot="dialog-content"
-          className={cn(
-            "motion-dialog-content pointer-events-auto relative z-10 max-h-[calc(100vh-64px)] w-[min(480px,calc(100vw-32px))] overflow-auto rounded-panel border border-border bg-popover px-8 py-6 text-popover-foreground focus:outline-none",
-            className,
-          )}
+          className={cn(dialogClasses.content, className)}
           {...props}
         >
           {children}

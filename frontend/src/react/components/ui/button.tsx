@@ -32,7 +32,7 @@ const variants = cva("", {
       field: "motion-field rounded-control text-left text-sm text-ink disabled:cursor-not-allowed",
       cell: "flex items-center justify-center rounded-control text-sm tabular-nums motion-colors",
       stepper: "flex w-8 shrink-0 items-center justify-center text-muted motion-colors enabled:hover:bg-item-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted",
-      overlay: "motion-overlay absolute inset-0 bg-scrim",
+      overlay: "absolute inset-0 bg-scrim",
       link: "text-link",
       unstyled: null,
     },
@@ -50,6 +50,18 @@ const variants = cva("", {
 
 type ButtonVariantProps = VariantProps<typeof variants>;
 export type ButtonProps = ComponentProps<"button"> & ButtonVariantProps & { asChild?: boolean };
+
+// 同一按钮可能切到第二步或下一条确认。长按回车和双击都只能处理一次。
+export const confirmationGuard: Pick<ButtonProps, "onKeyDown" | "onClickCapture"> = {
+  onKeyDown(event) {
+    if (event.key === "Enter" && (event.repeat || event.nativeEvent.isComposing)) event.preventDefault();
+  },
+  onClickCapture(event) {
+    if (event.detail < 2) return;
+    event.preventDefault();
+    event.stopPropagation();
+  },
+};
 
 function isControl(variant: ButtonVariantProps["variant"]) {
   return variant === "primary" || variant === "secondary" || variant === "danger" || variant === "ghost";

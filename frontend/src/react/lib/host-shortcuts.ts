@@ -8,6 +8,10 @@ export type HostChoice = {
   isOpened: boolean;
 };
 
+export function isDialogBusy() {
+  return !!document.querySelector('[role="alertdialog"][aria-busy="true"], [role="dialog"][aria-busy="true"]');
+}
+
 export function hostShortcut(event: Pick<KeyboardEvent, "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing">, os: AppOs) {
   if (event.isComposing || event.altKey) return null;
   if (event.code === "Tab" && event.ctrlKey && !event.metaKey) {

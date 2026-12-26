@@ -1,8 +1,8 @@
 import { AlertCircle, Info } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "@/react/components/ui/button";
+import { Button, confirmationGuard } from "@/react/components/ui/button";
 import * as Alert from "@radix-ui/react-alert-dialog";
-import { DialogFooter, DialogHeader } from "./dialog";
+import { DialogFooter, DialogHeader, dialogClasses } from "./dialog";
 import { create } from "zustand";
 import { cn } from "@/react/lib/utils";
 
@@ -83,58 +83,62 @@ export function DialogHost() {
     current.resolve(ok);
   }
 
-  const open = !!current;
-  let Icon = AlertCircle;
-  if (current?.theme === "info") {
-    Icon = Info;
+  return <ConfirmDialog {...current} open={!!current} onConfirm={() => close(true)} onClose={() => close(false)} />;
+}
+
+// 操作确认由调用方在请求成功后关闭。等待和失败期间保持原操作目标，避免再次选中其他行。
+export function ConfirmDialog({
+  open, kind = "operation", theme = "danger", title, body, confirmText, cancelText = "取消",
+  isBusy = false, isConfirmDisabled = false, onConfirm, onClose, children,
+}: DialogOptions & {
+  open: boolean;
+  confirmText: string;
+  kind?: "operation" | "confirm" | "alert";
+  isBusy?: boolean;
+  isConfirmDisabled?: boolean;
+  children?: ReactNode;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const isOperation = kind === "operation";
+  const Icon = theme === "info" ? Info : AlertCircle;
+  const confirmVariant = theme === "danger" && kind !== "alert" ? "danger" : "primary";
+
+  function dismiss() {
+    if (!isBusy) onClose();
   }
 
-  let confirmVariant: "primary" | "danger" = "primary";
-  if (current?.theme === "danger" && current.kind === "confirm") {
-    confirmVariant = "danger";
-  }
-
-  // 受控 open：关闭时保留 Dialog 根节点，避免 Radix 卸载后留下 body pointer-events:none
   return (
-    <Alert.Root
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) close(false);
-      }}
-    >
-      {current ? (
-        <Alert.Portal>
-          <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4">
-            <Alert.Overlay className="motion-dialog-overlay pointer-events-auto absolute inset-0 bg-scrim" onClick={() => close(false)} />
-            <Alert.Content className="motion-dialog-content pointer-events-auto relative z-10 max-h-[calc(100vh-64px)] w-[min(420px,calc(100vw-32px))] overflow-auto rounded-panel border border-border bg-popover px-8 py-6 text-popover-foreground focus:outline-none"
-              onOpenAutoFocus={(event) => event.preventDefault()}>
-              <div className="flex gap-3">
-                <Icon
-                  aria-hidden
-                  className={cn("mt-0.5 size-5 shrink-0", THEME_ICON_CLASS[current.theme])}
-                  strokeWidth={1.5}
-                />
-                <DialogHeader>
-                  <Alert.Title className="text-base font-semibold text-foreground">{current.title}</Alert.Title>
-                  {current.body ? (
-                    <Alert.Description className="mt-2 text-sm break-words whitespace-pre-line text-muted">
-                      {current.body}
-                    </Alert.Description>
-                  ) : <Alert.Description className="sr-only">{current.title}</Alert.Description>}
-                </DialogHeader>
-              </div>
-              <DialogFooter>
-                {current.kind === "confirm" ? (
-                  <Alert.Cancel asChild><Button>{current.cancelText}</Button></Alert.Cancel>
-                ) : null}
-                <Alert.Action asChild><Button variant={confirmVariant} autoFocus onClick={() => close(true)}>
-                  {current.confirmText}
-                </Button></Alert.Action>
-              </DialogFooter>
-            </Alert.Content>
-          </div>
-        </Alert.Portal>
-      ) : null}
+    <Alert.Root open={open} onOpenChange={next => { if (!next) dismiss(); }}>
+      <Alert.Portal>
+        <div className={dialogClasses.layer}>
+          <Alert.Overlay className={dialogClasses.overlay} onClick={dismiss} />
+          <Alert.Content
+            aria-busy={isBusy || undefined}
+            className={cn(dialogClasses.content, !isOperation && "w-[min(420px,calc(100vw-32px))]")}
+            onOpenAutoFocus={event => { if (!isOperation) event.preventDefault(); }}
+          >
+            <div className="flex gap-3">
+              {!isOperation && <Icon aria-hidden className={cn("mt-0.5 size-5 shrink-0", THEME_ICON_CLASS[theme])} strokeWidth={1.5} />}
+              <DialogHeader>
+                <Alert.Title className="text-base font-semibold text-foreground">{title}</Alert.Title>
+                {body ? (
+                  <Alert.Description className={isOperation ? "whitespace-pre-wrap" : "mt-2 text-sm break-words whitespace-pre-line text-muted"}>
+                    {body}
+                  </Alert.Description>
+                ) : <Alert.Description className="sr-only">{title}</Alert.Description>}
+              </DialogHeader>
+            </div>
+            {children}
+            <DialogFooter>
+              {kind !== "alert" && <Alert.Cancel asChild><Button {...confirmationGuard} disabled={isBusy}>{cancelText}</Button></Alert.Cancel>}
+              <Button {...confirmationGuard} variant={confirmVariant} disabled={isBusy || isConfirmDisabled} autoFocus={!isOperation} onClick={onConfirm}>
+                {confirmText}
+              </Button>
+            </DialogFooter>
+          </Alert.Content>
+        </div>
+      </Alert.Portal>
     </Alert.Root>
   );
 }
