@@ -1,4 +1,6 @@
+import { createPaginatedRowModel, rowPaginationFeature, sortFn_basic, tableFeatures, useTable } from "@tanstack/react-table";
 import { SimpleRows } from "@/react/components/data-table";
+import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -15,11 +17,12 @@ import { ChartHost, RX_TIP, TX_TIP } from "@/react/components/monitor/charts";
 import { chartPalette, trendLineStyle, trendTooltip, type TrendDirection } from "@/react/lib/chart-style";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import type * as echarts from "echarts";
-import { copyText } from "@/utils/clipboard";
+import { copyIpWithFeedback } from "@/react/lib/use-copy-feedback";
 import { bytesToKBps, formatBytes, formatErr, formatRateKBps } from "@/utils/format";
 
 const IP_COLLAPSE_LIMIT = 3;
 const PAGE_SIZE = 100;
+const connectionFeatures = tableFeatures({ rowPaginationFeature, paginatedRowModel: createPaginatedRowModel() });
 
 type IpGroupKey = "private" | "public" | "docker";
 
@@ -125,11 +128,7 @@ function IpCopyButton({
     <Button variant="plain"
       data-tip={`点击复制 ${ip}`}
       className="-mx-2 inline-flex max-w-full items-center gap-2 rounded-control px-2 py-1 text-left hover:bg-item-hover"
-      onClick={() => {
-        void copyText(ip)
-          .then(() => flash.showToast(`已复制 ${ip}`))
-          .catch((e) => flash.showError(`复制失败: ${formatErr(e)}`));
-      }}
+      onClick={() => void copyIpWithFeedback(ip, flash)}
     >
       {tag ? <Badge variant="accent">{tag}</Badge> : null}
       <span className="min-w-0 truncate font-mono text-sm">{ip}</span>
@@ -726,7 +725,6 @@ export function NetworkPage({ host }: { host: string }) {
   const [filter, setFilter] = useState("");
   const [onlyEstab, setOnlyEstab] = useState(false);
   const [onlySlow, setOnlySlow] = useState(false);
-  const [page, setPage] = useState(1);
   const flash = useFlashMessage();
   const [ipExpanded, setIpExpanded] = useState<Record<IpGroupKey, boolean>>({
     private: false,
@@ -778,19 +776,21 @@ export function NetworkPage({ host }: { host: string }) {
   const dockerIPs = useMemo(() => uniqIps(snap?.dockerIPs), [snap?.dockerIPs]);
 
   const listenRows = useMemo(() => {
-    const rows = (snap?.connections || [])
+    return (snap?.connections || [])
       .filter((c) => String(c.state || "").toUpperCase().startsWith("LISTEN"))
       .map((c) => {
         const { host: bindHost, port } = splitHostPort(c.localAddr || "");
         return { conn: c, bindHost, port, scope: listenScope(bindHost) };
       });
-    rows.sort((a, b) => {
-      const diff = (Number(a.port) || 0) - (Number(b.port) || 0);
-      if (diff !== 0) return diff;
-      return a.bindHost.localeCompare(b.bindHost);
-    });
-    return rows;
   }, [snap?.connections]);
+  const listeners = useTable<typeof sortedTableFeatures, typeof listenRows[number]>({
+    features: sortedTableFeatures, data: listenRows,
+    initialState: { sorting: [{ id: "port", desc: false }, { id: "bind", desc: false }] },
+    columns: [
+      { id: "port", accessorFn: (row) => Number(row.port) || 0, sortFn: sortFn_basic },
+      { id: "bind", accessorFn: (row) => row.bindHost, sortFn: (a, b) => a.original.bindHost.localeCompare(b.original.bindHost) },
+    ],
+  });
 
   const listenAllCount = listenRows.filter((r) => r.scope === "all").length;
   const listenLocalCount = listenRows.filter((r) => r.scope === "local").length;
@@ -821,16 +821,18 @@ export function NetworkPage({ host }: { host: string }) {
     return list;
   }, [snap?.connections, onlySlow, onlyEstab, filter]);
 
-  const pageCount = Math.max(1, Math.ceil(filteredConns.length / PAGE_SIZE) || 1);
-  const safePage = Math.min(page, pageCount);
-  const pageRows = filteredConns.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
+  const connections = useTable({
+    features: connectionFeatures, data: filteredConns, columns: [],
+    initialState: { pagination: { pageIndex: 0, pageSize: PAGE_SIZE } },
+    autoResetPageIndex: false,
+  });
+  const pageCount = Math.max(1, connections.getPageCount());
+  const page = connections.state.pagination.pageIndex + 1;
   useEffect(() => {
-    if (page !== safePage) setPage(safePage);
-  }, [page, safePage]);
-
+    if (page > pageCount) connections.lastPage();
+  }, [page, pageCount]);
   useEffect(() => {
-    setPage(1);
+    connections.firstPage();
   }, [filter, onlyEstab, onlySlow, host]);
 
   function toggleIp(key: IpGroupKey) {
@@ -1017,7 +1019,7 @@ export function NetworkPage({ host }: { host: string }) {
                 { key: "pid", label: "PID", align: "right" },
                 { key: "backlog", label: "Backlog", align: "right" },
               ]}
-              rows={listenRows.map((row, index) => ({
+              rows={listeners.getRowModel().rows.map(({ original: row }, index) => ({
                 id: `listen-${index}-${row.conn.pid}-${row.conn.localAddr}`,
                 cells: [
                   <span key="port" className="font-mono font-semibold">
@@ -1039,7 +1041,7 @@ export function NetworkPage({ host }: { host: string }) {
                 <h3 className="text-sm font-semibold text-ink">连接</h3>
                 <span className="text-sm text-muted">{connNonListen}</span>
                 <span className="text-sm text-muted">
-                  已建立 {snap.connEstablished ?? 0} · TIME_WAIT {snap.connTimeWait ?? 0}
+                  已建立 {snap.connEstablished ?? 0}，TIME_WAIT {snap.connTimeWait ?? 0}
                 </span>
               </div>
               <Input
@@ -1067,8 +1069,8 @@ export function NetworkPage({ host }: { host: string }) {
                 { key: "sendQ", label: "Send-Q", align: "right" },
                 { key: "rtt", label: "RTT", align: "right" },
               ]}
-              rows={pageRows.map((conn, index) => {
-                const seq = (safePage - 1) * PAGE_SIZE + index + 1;
+              rows={connections.getRowModel().rows.map(({ original: conn, index }) => {
+                const seq = index + 1;
                 return {
                   id: `conn-${seq}-${conn.pid}-${conn.localAddr}-${conn.remoteAddr}`,
                   className: conn.slow
@@ -1096,14 +1098,14 @@ export function NetworkPage({ host }: { host: string }) {
             />
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted">
-                第 {safePage} / {pageCount} 页 · 每页 {PAGE_SIZE} 条
+                第 {page} / {pageCount} 页，每页 {PAGE_SIZE} 条
               </span>
-              <Button disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              <Button disabled={!connections.getCanPreviousPage()} onClick={() => connections.previousPage()}>
                 上一页
               </Button>
               <Button
-                disabled={safePage >= pageCount}
-                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                disabled={!connections.getCanNextPage()}
+                onClick={() => connections.nextPage()}
               >
                 下一页
               </Button>

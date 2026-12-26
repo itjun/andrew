@@ -1,4 +1,6 @@
+import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { SimpleRows } from "@/react/components/data-table";
+import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { Input } from "@/react/components/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -14,11 +16,10 @@ import {
 } from "@/react/components/ui/dialog";
 import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr } from "@/utils/format";
 
 type AptPackage = monitor.AptPackage;
-type SortKey = "name" | "version" | "depends" | "dependedBy";
 
 function buildReverseIndex(pkgs: AptPackage[]) {
   const counts = new Map<string, number>();
@@ -58,16 +59,10 @@ function pkgRDeps(
 export function PackagesPage({ host }: { host: string }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const copyFlash = useFlashMessage();
 
   const [depOpen, setDepOpen] = useState(false);
-  const [depLoading, setDepLoading] = useState(false);
-  const [depError, setDepError] = useState("");
   const [depPkg, setDepPkg] = useState<AptPackage | null>(null);
-  const [deps, setDeps] = useState<string[]>([]);
-  const [rdeps, setRdeps] = useState<string[]>([]);
 
   const query = useQuery({
     queryKey: ["pkgs", host],
@@ -87,20 +82,18 @@ export function PackagesPage({ host }: { host: string }) {
           (p.version || "").toLowerCase().includes(keyword),
       );
     }
-    const dir = sortDir === "asc" ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      if (sortKey === "depends") {
-        return dir * ((a.depends || 0) - (b.depends || 0));
-      }
-      if (sortKey === "dependedBy") {
-        return dir * (pkgDependedBy(a, reverse) - pkgDependedBy(b, reverse));
-      }
-      if (sortKey === "version") {
-        return dir * (a.version || "").localeCompare(b.version || "");
-      }
-      return dir * a.name.localeCompare(b.name);
-    });
-  }, [list, keyword, sortKey, sortDir, reverse]);
+    return filtered;
+  }, [list, keyword]);
+
+  const table = useTable({
+    features: sortedTableFeatures, data: rows, getRowId: (item) => item.name,
+    enableMultiSort: false, enableSortingRemoval: false,
+    initialState: { sorting: [{ id: "name", desc: false }] },
+    columns: [
+      { id: "name", accessorFn: (item) => item.name, sortDescFirst: false, sortFn: (a, b) => a.original.name.localeCompare(b.original.name) },
+      { id: "depends", accessorFn: (item) => item.depends || 0, sortDescFirst: true, sortFn: sortFn_basic },
+    ],
+  });
 
   const stats = useMemo(() => {
     if (!list.length) return null;
@@ -117,59 +110,40 @@ export function PackagesPage({ host }: { host: string }) {
     };
   }, [list]);
 
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortKey(key);
-    setSortDir(key === "name" || key === "version" ? "asc" : "desc");
-  }
+  // 旧版本有时只返回依赖数。补查按包名和版本隔离，合入最新列表，保留其他包已补齐的反向索引。
+  const dependency = useQuery({
+    queryKey: ["package-depends", host, depPkg?.name, depPkg?.version],
+    enabled: depOpen && !!depPkg && !depPkg.depList?.length && depPkg.depends > 0,
+    gcTime: 0, retry: false, refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const { name, version } = depPkg!;
+      const fetched = await api.collectPackageDepends(host, name);
+      queryClient.setQueryData<AptPackage[]>(["pkgs", host], current => {
+        if (!current) return;
+        const index = current.findIndex(pkg => pkg.name === name && pkg.version === version);
+        if (index < 0 || current[index]!.depList?.length) return;
+        const next = current.slice();
+        next[index] = { ...current[index]!, depList: fetched, depends: fetched.length };
+        return next;
+      });
+      return fetched;
+    },
+  });
+  const deps = depPkg?.depList?.length ? depPkg.depList : dependency.data ?? [];
+  const rdeps = depPkg ? pkgRDeps(depPkg, reverse) : [];
 
-  function cacheDepList(name: string, nextDeps: string[]) {
-    if (!list.length || !nextDeps.length) return;
-    const idx = list.findIndex((p) => p.name === name);
-    if (idx < 0) return;
-    const next = [...list];
-    next[idx] = { ...next[idx]!, depList: nextDeps, depends: nextDeps.length };
-    queryClient.setQueryData(["pkgs", host], next);
-  }
-
-  async function openDepDialog(pkg: AptPackage) {
-    setDepPkg(pkg);
-    setDepError("");
+  function openDepDialog(pkg: AptPackage) {
     copyFlash.clear();
-    setDeps(pkg.depList?.length ? [...pkg.depList] : []);
-    setRdeps(pkgRDeps(pkg, reverse));
+    setDepPkg(pkg);
     setDepOpen(true);
-
-    const needFetchDeps = !(pkg.depList?.length) && (pkg.depends || 0) > 0;
-    if (!needFetchDeps) return;
-
-    setDepLoading(true);
-    try {
-      const fetched = (await api.collectPackageDepends(host, pkg.name)) || [];
-      setDeps(fetched);
-      cacheDepList(pkg.name, fetched);
-      setRdeps(pkgRDeps({ ...pkg, depList: fetched, depends: fetched.length }, reverse));
-    } catch (e) {
-      setDepError(formatErr(e));
-    } finally {
-      setDepLoading(false);
-    }
   }
 
-  async function copyList(items: string[], label: string) {
+  function copyList(items: string[], label: string) {
     if (!items.length) return;
-    try {
-      await copyText(items.join("\n"));
-      copyFlash.showToast(`已复制${label}`);
-    } catch {
-      copyFlash.showError(`复制${label}失败`);
-    }
+    return copyWithFeedback(items.join("\n"), copyFlash, `已复制${label}`, () => `复制${label}失败`);
   }
 
-  const depCountShown = deps.length || depPkg?.depends || 0;
+  const depCountShown = dependency.data?.length ?? (deps.length || depPkg?.depends || 0);
   const rDepCountShown = rdeps.length || (depPkg ? pkgDependedBy(depPkg, reverse) : 0);
 
   return (
@@ -183,18 +157,14 @@ export function PackagesPage({ host }: { host: string }) {
             placeholder="搜索包名/版本..."
             onChange={(e) => setFilter(e.target.value)}
           />
-          <Button
-            aria-pressed={sortKey === "name"}
-            onClick={() => toggleSort("name")}
-          >
-            按名{sortKey === "name" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-          </Button>
-          <Button
-            aria-pressed={sortKey === "depends"}
-            onClick={() => toggleSort("depends")}
-          >
-            按依赖数{sortKey === "depends" ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
-          </Button>
+          {table.getAllLeafColumns().map((column) => {
+            const direction = column.getIsSorted();
+            return (
+              <Button key={column.id} aria-pressed={!!direction} onClick={column.getToggleSortingHandler()}>
+                {column.id === "name" ? "按名" : "按依赖数"}{direction && (direction === "asc" ? " ↑" : " ↓")}
+              </Button>
+            );
+          })}
         </>
       }
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
@@ -202,7 +172,7 @@ export function PackagesPage({ host }: { host: string }) {
     >
       {stats ? (
         <p className="m-0 text-xs text-muted">
-          共 {stats.total} 个 · 平均依赖 {stats.avgDeps} · 最多 {stats.maxDeps} 依赖
+          共 {stats.total} 个，平均依赖 {stats.avgDeps}，最多 {stats.maxDeps} 依赖
         </p>
       ) : null}
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
@@ -214,7 +184,7 @@ export function PackagesPage({ host }: { host: string }) {
             { key: "deps", label: "依赖数" },
             { key: "rdeps", label: "被依赖" },
           ]}
-          rows={rows.map((item) => {
+          rows={table.getRowModel().rows.map(({ original: item }) => {
             const depN = item.depends ?? item.depList?.length ?? 0;
             const rdepN = pkgDependedBy(item, reverse);
             return {
@@ -230,7 +200,7 @@ export function PackagesPage({ host }: { host: string }) {
                     type="button"
                     className="text-accent underline-offset-2 hover:underline"
                     data-tip="查看依赖的包"
-                    onClick={() => void openDepDialog(item)}
+                    onClick={() => openDepDialog(item)}
                   >
                     {depN}
                   </Button>
@@ -243,7 +213,7 @@ export function PackagesPage({ host }: { host: string }) {
                     type="button"
                     className="text-accent underline-offset-2 hover:underline"
                     data-tip="查看被哪些包依赖"
-                    onClick={() => void openDepDialog(item)}
+                    onClick={() => openDepDialog(item)}
                   >
                     {rdepN}
                   </Button>
@@ -262,11 +232,11 @@ export function PackagesPage({ host }: { host: string }) {
             {depPkg ? `${depPkg.name} 依赖关系` : "依赖关系"}
           </DialogTitle>
           <DialogDescription>
-            版本 {depPkg?.version || "—"} · 依赖数 {depCountShown} · 被依赖数{" "}
+            版本 {depPkg?.version || "—"}，依赖数 {depCountShown}，被依赖数{" "}
             {rDepCountShown}
           </DialogDescription>
-          {depError ? <Notice text={depError} /> : null}
-          {depLoading ? (
+          {dependency.error ? <Notice text={formatErr(dependency.error)} /> : null}
+          {dependency.isLoading ? (
             <p className="mt-3 text-sm text-muted">加载依赖中…</p>
           ) : (
             <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -309,7 +279,7 @@ export function PackagesPage({ host }: { host: string }) {
               </div>
             </div>
           )}
-          {!depLoading && !depError && !deps.length && !rdeps.length ? (
+          {!dependency.isLoading && !dependency.error && !deps.length && !rdeps.length ? (
             <p className="mt-2 text-sm text-muted">无直接依赖关系</p>
           ) : null}
           <DialogFooter>

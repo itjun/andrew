@@ -1,9 +1,14 @@
-import { TableRow, TableCell, Table, TableHeader, TableHead, TableBody } from "@/react/components/ui/table";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
+import { selectableTableFeatures } from "@/utils/tableFeatures";
+import {
+  createExpandedRowModel, rowExpandingFeature,
+  sortFn_basic, tableFeatures, useTable, type ColumnDef, type SortingState,
+} from "@tanstack/react-table";
+import { TableRow, TableCell, Table, TableHeader, TableHead, TableBody, VirtualTableBody, type VirtualRowProps } from "@/react/components/ui/table";
 import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type localapps } from "@/api";
 import {
   LocalAppContextMenu,
@@ -11,14 +16,14 @@ import {
 } from "@/react/components/local-app-context-menu";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
+import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
-import { SortableHeader, type SortDirection } from "@/react/components/ui/sortable-header";
+import { SortableHeader } from "@/react/components/ui/sortable-header";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { Badge, type BadgeTone } from "@/react/components/ui/badge";
@@ -32,31 +37,9 @@ import { LOCAL_LANG_OPTIONS, localLangLabel } from "@/utils/localLang";
 import { appBundlePath, LocalAppIcon } from "./app-icon";
 
 type KillTarget = { pid: number; name?: string; cmd?: string };
-type SortKey =
-  | "name"
-  | "type"
-  | "processes"
-  | "port"
-  | "cpu"
-  | "memory"
-  | "disk"
-  | "network";
-
-const DEFAULT_SORT_DIRECTIONS: Record<SortKey, SortDirection> = {
-  name: "asc",
-  type: "asc",
-  processes: "desc",
-  port: "asc",
-  cpu: "desc",
-  memory: "desc",
-  disk: "desc",
-  network: "desc",
-};
-
 type TreeRow = {
   id: string;
   kind: "app" | "proc";
-  seq?: number;
   name: string;
   typeLabel: string;
   pidLabel: string;
@@ -72,7 +55,6 @@ type TreeRow = {
   elapsed: number | null;
   cmd: string;
   children?: TreeRow[];
-  appKey?: string;
   iconPath?: string;
   runtime?: string;
   appKind?: string;
@@ -82,54 +64,26 @@ type TreeRow = {
   killTargets: KillTarget[];
 };
 
-function compareAppRows(
-  a: TreeRow,
-  b: TreeRow,
-  key: SortKey,
-  direction: SortDirection,
-): number {
-  const compareName = a.name.localeCompare(b.name, "zh-CN", {
-    numeric: true,
-    sensitivity: "base",
-  });
-  const compareId = a.id.localeCompare(b.id);
-  const tieBreak = compareName || compareId;
-  const multiplier = direction === "desc" ? -1 : 1;
-  let delta = 0;
-
-  if (key === "name") return compareName * multiplier || compareId;
-  if (key === "type") {
-    delta = a.typeLabel.localeCompare(b.typeLabel, "zh-CN", {
-      numeric: true,
-      sensitivity: "base",
-    });
-  } else if (key === "cpu") {
-    delta = a.cpu - b.cpu;
-  } else if (key === "memory") {
-    delta = a.rss - b.rss;
-  } else if (key === "processes") {
-    delta = a.processCount - b.processCount;
-  } else if (key === "disk") {
-    if (!a.rateKnown || !b.rateKnown) {
-      if (a.rateKnown !== b.rateKnown) return a.rateKnown ? -1 : 1;
-      return tieBreak;
-    }
-    delta = a.diskReadRate + a.diskWriteRate - b.diskReadRate - b.diskWriteRate;
-  } else if (key === "network") {
-    if (!a.rateKnown || !b.rateKnown) {
-      if (a.rateKnown !== b.rateKnown) return a.rateKnown ? -1 : 1;
-      return tieBreak;
-    }
-    delta = a.netInRate + a.netOutRate - b.netInRate - b.netOutRate;
-  } else {
-    const aPort = a.ports[0];
-    const bPort = b.ports[0];
-    if (aPort === undefined) return bPort === undefined ? tieBreak : 1;
-    if (bPort === undefined) return -1;
-    delta = aPort - bPort;
-  }
-  return delta * multiplier || tieBreak;
-}
+const appFeatures = tableFeatures({
+  ...selectableTableFeatures,
+  rowExpandingFeature, expandedRowModel: createExpandedRowModel(),
+});
+const appCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
+// 只给应用提供排序值。展开的子进程始终按扫描顺序展示。
+const appColumns: ColumnDef<typeof appFeatures, TreeRow>[] = [
+  { id: "name", accessorFn: (r) => r.kind === "app" ? r.name : undefined, sortDescFirst: false,
+    sortFn: (a, b) => appCollator.compare(a.original.name, b.original.name) },
+  { id: "type", accessorFn: (r) => r.kind === "app" ? r.typeLabel : undefined, sortDescFirst: false,
+    sortFn: (a, b) => appCollator.compare(a.original.typeLabel, b.original.typeLabel) },
+  { id: "processes", accessorFn: (r) => r.kind === "app" ? r.processCount : undefined },
+  { id: "port", accessorFn: (r) => r.kind === "app" ? r.ports[0] : undefined, sortDescFirst: false },
+  { id: "cpu", accessorFn: (r) => r.kind === "app" ? r.cpu : undefined },
+  { id: "memory", accessorFn: (r) => r.kind === "app" ? r.rss : undefined },
+  { id: "disk", accessorFn: (r) => r.kind === "app" && r.rateKnown ? r.diskReadRate + r.diskWriteRate : undefined },
+  { id: "network", accessorFn: (r) => r.kind === "app" && r.rateKnown ? r.netInRate + r.netOutRate : undefined },
+  { id: "tie", accessorFn: (r) => r.kind === "app" ? r.id : undefined,
+    sortFn: (a, b) => appCollator.compare(a.original.name, b.original.name) || a.id.localeCompare(b.id) },
+];
 
 function baseName(path: string | undefined) {
   if (!path) return "";
@@ -163,7 +117,7 @@ function formatIoPair(row: TreeRow, kind: "disk" | "net") {
   );
 }
 
-function procToRow(p: localapps.ProcNode, runtime: string, appKey: string): TreeRow {
+function procToRow(p: localapps.ProcNode, runtime: string): TreeRow {
   return {
     id: `proc:${p.pid}`,
     kind: "proc",
@@ -181,7 +135,6 @@ function procToRow(p: localapps.ProcNode, runtime: string, appKey: string): Tree
     rateKnown: !!p.rateKnown,
     elapsed: p.elapsed != null ? Number(p.elapsed) : null,
     cmd: p.cmd || (p.args || []).join(" ") || "",
-    appKey,
     iconPath: appBundlePath(p.exe || ""),
     runtime,
     appKind: p.kind,
@@ -203,7 +156,7 @@ function procToRow(p: localapps.ProcNode, runtime: string, appKey: string): Tree
 
 function appToRow(a: localapps.AppNode): TreeRow {
   const procs = a.procs || [];
-  const children = procs.map((p) => procToRow(p, a.runtime, a.key));
+  const children = procs.map((p) => procToRow(p, a.runtime));
   const killTargets: KillTarget[] = [];
   for (const c of children) {
     killTargets.push(...c.killTargets);
@@ -233,7 +186,6 @@ function appToRow(a: localapps.AppNode): TreeRow {
     elapsed: null,
     cmd: "",
     children: children.length ? children : undefined,
-    appKey: a.key,
     iconPath: procs.map((p) => appBundlePath(p.exe || "")).find(Boolean),
     runtime: a.runtime,
     appKind: a.kind,
@@ -271,10 +223,7 @@ function filterTree(rows: TreeRow[], q: string): TreeRow[] {
 export function LocalAppsPage() {
   const [keyword, setKeyword] = useState("");
   const [runtime, setRuntime] = useState("all");
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [selectedId, setSelectedId] = useState("");
+  const [sorting, setSorting] = useState<SortingState>([{ id: "name", desc: false }]);
   const [detail, setDetail] = useState<localapps.ProcNode | null>(null);
   const lastDetailRef = useRef(detail);
   if (detail) lastDetailRef.current = detail;
@@ -282,7 +231,9 @@ export function LocalAppsPage() {
   const [menu, setMenu] = useState<LocalAppMenuTarget | null>(null);
   const [killTargets, setKillTargets] = useState<KillTarget[]>([]);
   const [forceKill, setForceKill] = useState(false);
-  const [killing, setKilling] = useState(false);
+  const killLock = useRef(false);
+  const killKeys = killTargets.map(target => "local-process:" + target.pid);
+  const isKilling = useIsSubmitting(killKeys);
   const [killError, setKillError] = useState("");
 
   const query = useQuery({
@@ -353,51 +304,37 @@ export function LocalAppsPage() {
     }
     const built = filtered.map(appToRow);
     const q = keyword.trim().toLowerCase();
-    const rows = filterTree(built, q);
-    rows.sort((a, b) => compareAppRows(a, b, sortKey, sortDirection));
-    rows.forEach((row, i) => {
-      if (row.kind === "app") row.seq = i + 1;
-    });
-    return rows;
-  }, [keyword, query.data, runtime, sortKey, sortDirection]);
+    return filterTree(built, q);
+  }, [keyword, query.data, runtime]);
 
-  function changeSort(nextKey: SortKey) {
-    if (sortKey === nextKey) {
-      setSortDirection((current) => (current === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortKey(nextKey);
-    setSortDirection(DEFAULT_SORT_DIRECTIONS[nextKey]);
-  }
-
-  const selectedRow = useMemo(() => {
-    if (!selectedId) return null;
-    for (const row of treeRows) {
-      if (row.id === selectedId) return row;
-      for (const c of row.children || []) {
-        if (c.id === selectedId) return c;
-      }
-    }
-    return null;
-  }, [selectedId, treeRows]);
-
-  // 刷新后清理无效展开键
-  useEffect(() => {
-    const valid = new Set(
-      treeRows.filter((r) => (r.children || []).length > 0).map((r) => r.id),
-    );
-    setExpanded((prev) => {
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (valid.has(id)) next.add(id);
-      }
-      return next;
-    });
-  }, [treeRows]);
+  const appSorting = useMemo(() => [...sorting, { id: "tie", desc: false }], [sorting]);
+  const table = useTable({
+    features: appFeatures, columns: appColumns, data: treeRows,
+    getRowId: (row) => row.id, getSubRows: (row) => row.children,
+    defaultColumn: { sortFn: sortFn_basic, sortUndefined: "last" },
+    sortDescFirst: true, enableMultiSort: false, enableSortingRemoval: false,
+    state: { sorting: appSorting }, onSortingChange: setSorting,
+    enableMultiRowSelection: false, enableSubRowSelection: false, autoResetExpanded: false,
+  });
+  const flatRows = table.getRowModel().rows;
+  // 展开后的识别依据独占一行，和子进程一起计入滚动高度。
+  const lines = useMemo(() => flatRows.flatMap((item) => {
+    const line = { item, isEvidence: false };
+    return item.original.kind === "app" && item.getIsExpanded()
+      ? [line, { item, isEvidence: true }] : [line];
+  }), [flatRows]);
+  const selectedRow = table.getCoreRowModel().rowsById[table.getSelectedRowIds()[0]]?.original;
 
   useEffect(() => {
-    setExpanded(new Set());
+    table.resetExpanded();
   }, [runtime]);
+
+  useEffect(() => {
+    const { rowsById } = table.getCoreRowModel();
+    table.setExpanded((prev) => prev === true ? prev : Object.fromEntries(
+      Object.entries(prev).filter(([id]) => rowsById[id]?.getCanExpand()),
+    ));
+  }, [treeRows]);
 
   function loadDetail(proc: localapps.ProcNode) {
     setDetail(proc);
@@ -409,45 +346,32 @@ export function LocalAppsPage() {
     setKillTargets(targets);
   }
 
-  async function confirmKill() {
+  const confirmKill = submitOnce(killLock, async () => {
     if (!killTargets.length) return;
-    setKilling(true);
     setKillError("");
-    let ok = 0;
-    let lastErr: unknown = null;
-    try {
-      for (const t of killTargets) {
-        try {
-          await api.localAppsKill(t.pid, forceKill);
-          ok += 1;
-        } catch (error) {
-          lastErr = error;
-        }
+    const failed: KillTarget[] = [];
+    let lastError = "";
+    for (const target of killTargets) {
+      try {
+        await api.localAppsKill(target.pid, forceKill);
+      } catch (error) {
+        failed.push(target);
+        lastError = formatErr(error);
       }
-      if (ok === 0 && lastErr) {
-        setKillError(formatErr(lastErr));
-        return;
-      }
-      if (ok < killTargets.length && lastErr) {
-        setKillError(`已结束 ${ok}/${killTargets.length}；其余失败：${formatErr(lastErr)}`);
-      } else {
-        setKillTargets([]);
-      }
-      setDetail(null);
-      await query.refetch();
-    } finally {
-      setKilling(false);
     }
-  }
-
-  function toggleExpand(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+    // 只允许重试失败项，避免再次向已成功处理的 PID 发送信号。
+    setKillTargets(failed);
+    const completed = killTargets.length - failed.length;
+    if (!completed) {
+      setKillError(lastError);
+      return;
+    }
+    if (failed.length) {
+      setKillError(`已结束 ${completed}/${killTargets.length}。其余失败，${lastError}`);
+    }
+    setDetail(null);
+    await query.refetch();
+  }, killKeys);
 
   const canKillSelected = (selectedRow?.killTargets || []).length > 0;
   const killButtonLabel =
@@ -465,20 +389,6 @@ export function LocalAppsPage() {
     languageOptions = filterOptions.slice(2);
   }
 
-  /** 展开后的扁平行，便于表格 key 稳定 */
-  const flatRows = useMemo(() => {
-    const out: { row: TreeRow; depth: number }[] = [];
-    for (const row of treeRows) {
-      out.push({ row, depth: 0 });
-      if (expanded.has(row.id)) {
-        for (const child of row.children || []) {
-          out.push({ row: child, depth: 1 });
-        }
-      }
-    }
-    return out;
-  }, [expanded, treeRows]);
-
   const detailIsService = shownDetail?.kind === "service";
   const detailKindLabel = detailIsService ? "服务候选" : "开发运行时";
   const detailKindTone: BadgeTone = detailIsService ? "warn" : "accent";
@@ -495,21 +405,31 @@ export function LocalAppsPage() {
     detailConfidenceTone = "warn";
   }
 
-  function renderFlatRow(row: TreeRow, depth: number) {
-    const isApp = row.kind === "app";
-    const hasChildren = (row.children || []).length > 0;
-    const isOpen = expanded.has(row.id);
-    const selected = selectedId === row.id;
+  function renderFlatRow({ item, isEvidence }: typeof lines[number], _index: number, measure: VirtualRowProps) {
+    const { original: row, depth } = item;
+    if (isEvidence) {
+      return (
+        <TableRow {...measure} key={row.id + ":evidence"} className="border-b border-line bg-raised">
+          <TableCell colSpan={9} className="px-10 py-2 text-xs text-muted">
+            <span className="mr-4">置信度：{row.confidence === "high" ? "高" : row.confidence === "medium" ? "中" : "未知"}</span>
+            识别依据：{row.evidence?.join("；") || "未提供"}
+          </TableCell>
+        </TableRow>
+      );
+    }
+    const hasChildren = item.getCanExpand();
+    const isOpen = item.getIsExpanded();
+    const selected = item.getIsSelected();
     return (
-      <Fragment key={row.id}><TableRow
+      <TableRow {...measure} key={row.id}
         className={
           selected
             ? "h-table-row cursor-pointer border-b border-line bg-item-selected text-item-selected-text"
             : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
         }
-        onClick={() => setSelectedId(row.id)}
+        onClick={() => item.toggleSelected(true)}
         onDoubleClick={() => {
-          if (hasChildren) toggleExpand(row.id);
+          if (hasChildren) item.toggleExpanded();
           else if (row.proc) loadDetail(row.proc);
         }}
         onContextMenu={(event) => {
@@ -518,7 +438,7 @@ export function LocalAppsPage() {
           setMenu({
             x: event.clientX,
             y: event.clientY,
-            appName: treeRows.find((a) => a.appKey === row.appKey)?.name || row.name,
+            appName: item.getParentRow()?.original.name || row.name,
             runtime: row.runtime || "",
             proc: row.proc,
           });
@@ -534,7 +454,7 @@ export function LocalAppsPage() {
                 className="flex size-5 text-inherit"
                 onClick={(e) => {
                   e.stopPropagation();
-                  toggleExpand(row.id);
+                  item.toggleExpanded();
                 }}
               >
                 {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
@@ -543,14 +463,14 @@ export function LocalAppsPage() {
               <span className="inline-block w-5" />
             )}
             <LocalAppIcon path={row.iconPath} runtime={row.runtime} isService={row.appKind === "service"} />
-            <span className={selected ? "truncate font-semibold" : "truncate"} title={row.name}>{row.name}</span>
+            <span className={selected ? "truncate font-semibold" : "truncate"} data-tip-overflow data-tip={row.name}>{row.name}</span>
           </div>
         </TableCell>
         <TableCell className="px-2 text-sm text-muted">
           {row.typeLabel}
         </TableCell>
         <TableCell className="px-2 text-right font-mono text-sm tabular-nums">{row.pidLabel}</TableCell>
-        <TableCell className="whitespace-nowrap px-2 font-mono text-sm" title={row.ports.join("、")}>
+        <TableCell className="whitespace-nowrap px-2 font-mono text-sm" data-tip={row.ports.join("、")}>
           {row.ports.length ? `${row.ports.slice(0, 2).join(", ")}${row.ports.length > 2 ? ` +${row.ports.length - 2}` : ""}` : "—"}
         </TableCell>
         <TableCell
@@ -579,11 +499,6 @@ export function LocalAppsPage() {
             : "—"}
         </TableCell>
       </TableRow>
-      {isApp && isOpen ? <TableRow className="border-b border-line bg-raised"><TableCell colSpan={9} className="px-10 py-2 text-xs text-muted">
-        <span className="mr-4">置信度：{row.confidence === "high" ? "高" : row.confidence === "medium" ? "中" : "未知"}</span>
-        识别依据：{row.evidence?.join("；") || "未提供"}
-      </TableCell></TableRow> : null}
-      </Fragment>
     );
   }
 
@@ -635,85 +550,61 @@ export function LocalAppsPage() {
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* 表格直接铺在内容平面上，吸顶表头用 surface 底遮挡滚动内容 */}
-        <div className="surface-float min-h-48 flex-1 overflow-auto">
+        <div data-table-viewport="" className="surface-float min-h-48 flex-1 overflow-auto">
           <div className="min-w-[1180px]">
           <Table className="table-fixed">
             <TableHeader className="sticky top-0 z-10">
               <TableRow className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
                 <SortableHeader
                   label="名称"
-                  sortKey="name"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("name")}
                   className="w-[260px] px-2"
                 />
                 <SortableHeader
                   label="类型"
-                  sortKey="type"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("type")}
                   className="w-28 px-2"
                 />
                 <SortableHeader
                   label="进程数/PID"
-                  sortKey="processes"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("processes")}
                   className="w-24 px-2 text-right"
                   align="right"
                 />
                 <SortableHeader
                   label="端口"
-                  sortKey="port"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("port")}
                   className="w-28 px-2"
                 />
                 <SortableHeader
                   label="CPU%"
-                  sortKey="cpu"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("cpu")}
                   className="w-20 px-2 text-right"
                   align="right"
                 />
                 <SortableHeader
                   label="内存"
-                  sortKey="memory"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("memory")}
                   className="w-24 px-2 text-right"
                   align="right"
                 />
                 <SortableHeader
                   label="磁盘读/写"
-                  sortKey="disk"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("disk")}
                   className="w-40 px-2 text-right"
                   align="right"
                 />
                 <SortableHeader
                   label="网络收/发"
-                  sortKey="network"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("network")}
                   className="w-40 px-2 text-right"
                   align="right"
                 />
                 <TableHead className="w-24 px-2">运行时长</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {flatRows.length === 0 ? (
+            <VirtualTableBody rows={lines} colSpan={9}
+              empty={
                 <TableRow className="h-table-row border-b border-line">
                   <TableCell className="px-3 text-muted" colSpan={9}>
                     {query.isLoading
@@ -723,35 +614,29 @@ export function LocalAppsPage() {
                         : "未发现本机开发运行时或监听服务"}
                   </TableCell>
                 </TableRow>
-              ) : (
-                flatRows.map(({ row, depth }) => renderFlatRow(row, depth))
-              )}
-            </TableBody>
+              }>
+              {renderFlatRow}
+            </VirtualTableBody>
           </Table>
           </div>
         </div>
 
       </div>
 
-      <DialogPrimitive.Root
-        open={detail !== null}
-        onOpenChange={(open) => !open && setDetail(null)}
-      >
-        <DialogPrimitive.Portal container={document.body}>
-          <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-4">
-          <DialogPrimitive.Overlay className="motion-dialog-overlay pointer-events-auto absolute inset-0 bg-scrim" />
+      <Dialog open={detail !== null} onOpenChange={(open) => !open && setDetail(null)}>
           {shownDetail ? (
-            <DialogPrimitive.Content
-              className={`motion-dialog-content pointer-events-auto relative z-10 flex max-h-[calc(100vh-48px)] w-[min(1280px,calc(100vw-64px))] flex-col overflow-hidden rounded-panel border border-line border-t-4 bg-surface text-ink focus:outline-none ${detailIsService ? "border-t-warn" : "border-t-accent"}`}
+            <DialogContent
+              layerClassName="z-40"
+              className={`flex max-h-[calc(100vh-48px)] w-[min(1280px,calc(100vw-64px))] flex-col overflow-hidden border-line border-t-4 bg-surface p-0 text-ink ${detailIsService ? "border-t-warn" : "border-t-accent"}`}
             >
               <div className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
                 <div className="min-w-0 flex-1">
-                  <DialogPrimitive.Title className="truncate text-base font-semibold text-ink">
+                  <DialogTitle className="truncate text-base font-semibold text-ink">
                     {baseName(shownDetail.exe) || `PID ${shownDetail.pid}`}
-                  </DialogPrimitive.Title>
-                  <DialogPrimitive.Description className="text-xs text-muted">
-                    本机进程详情 · PID {shownDetail.pid}
-                  </DialogPrimitive.Description>
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-muted">
+                    本机进程详情 PID {shownDetail.pid}
+                  </DialogDescription>
                 </div>
                 <Button size="sm" onClick={() => setDetail(null)}>
                   关闭
@@ -886,7 +771,7 @@ export function LocalAppsPage() {
                                   {resource.localAddress || resource.remoteAddress ? (
                                     <div className="text-muted">
                                       {resource.localAddress ? `本地：${resource.localAddress}` : ""}
-                                      {resource.localAddress && resource.remoteAddress ? " · " : ""}
+                                      {resource.localAddress && resource.remoteAddress ? " → " : ""}
                                       {resource.remoteAddress ? `远端：${resource.remoteAddress}` : ""}
                                     </div>
                                   ) : null}
@@ -936,11 +821,9 @@ export function LocalAppsPage() {
                   ) : null}
                 </div>
               </div>
-            </DialogPrimitive.Content>
+            </DialogContent>
           ) : null}
-          </div>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>
+      </Dialog>
 
       <LocalAppContextMenu
         menu={menu}
@@ -957,46 +840,22 @@ export function LocalAppsPage() {
         }}
       />
 
-      <Dialog
+      <ConfirmDialog
         open={killTargets.length > 0}
-        onOpenChange={(open) => !open && setKillTargets([])}
+        title={killTargets.length > 1 ? "结束应用" : "结束进程"}
+        body={killTargets.length === 1
+          ? `确定结束 PID ${killTargets[0].pid}${killTargets[0].cmd ? `（${killTargets[0].cmd.slice(0, 80)}）` : ""}？`
+          : `确定结束 ${killTargets.length} 个进程（${killTargets.slice(0, 3).map(t => t.pid).join("、")}${killTargets.length > 3 ? "…" : ""}）？`}
+        isBusy={isKilling}
+        confirmText={isKilling ? "结束中" : killTargets.length > 1 ? "结束全部" : "结束"}
+        onClose={() => { if (!killLock.current) setKillTargets([]); }}
+        onConfirm={confirmKill}
       >
-        <DialogContent className="w-[min(420px,calc(100%-32px))]">
-          <DialogTitle>
-            {killTargets.length > 1 ? "结束应用" : "结束进程"}
-          </DialogTitle>
-          <DialogDescription>
-            {killTargets.length === 1
-              ? `确定结束 PID ${killTargets[0].pid}${
-                  killTargets[0].cmd
-                    ? `（${killTargets[0].cmd.slice(0, 80)}）`
-                    : ""
-                }？`
-              : `确定结束 ${killTargets.length} 个进程（${killTargets
-                  .slice(0, 3)
-                  .map((t) => String(t.pid))
-                  .join("、")}${killTargets.length > 3 ? "…" : ""}）？`}
-          </DialogDescription>
-          <Checkbox className="mt-3" checked={forceKill} onChange={setForceKill}>
-            强制结束（SIGKILL；默认发送 SIGTERM）
-          </Checkbox>
-          {killError ? <Notice text={killError} /> : null}
-          <DialogFooter>
-            <Button onClick={() => setKillTargets([])}>取消</Button>
-            <Button
-              variant="danger"
-              disabled={killing}
-              onClick={() => void confirmKill()}
-            >
-              {killing
-                ? "结束中"
-                : killTargets.length > 1
-                  ? "结束全部"
-                  : "结束"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <Checkbox className="mt-3" disabled={isKilling} checked={forceKill} onChange={setForceKill}>
+          强制结束（SIGKILL；默认发送 SIGTERM）
+        </Checkbox>
+        {killError && <Notice text={killError} />}
+      </ConfirmDialog>
     </Page>
   );
 }

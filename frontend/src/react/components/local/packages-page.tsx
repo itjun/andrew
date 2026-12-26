@@ -1,19 +1,19 @@
+import { sortedTableFeatures } from "@/utils/tableFeatures";
+import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { Input } from "@/react/components/ui/input";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { LocalAppIcon } from "./app-icon";
 import { useMemo, useState } from "react";
 import { api } from "@/api";
 import { RadioGroup } from "@/react/components/ui/radio-group";
-import { SortableHeader, type SortDirection } from "@/react/components/ui/sortable-header";
+import { SortableHeader } from "@/react/components/ui/sortable-header";
 import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { TextCopy } from "@/react/components/text-reader";
 import type { localsys } from "@/api";
 import { formatBytesSI, formatErr } from "@/utils/format";
 import { isLinuxPlatform, isMacPlatform, isWindowsPlatform } from "@/react/lib/platform";
-
-type SortKey = "name" | "appSize" | "dataSize";
 
 const NAME_COLLATOR = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
 
@@ -60,8 +60,6 @@ function sourceLabel(s: string) {
 export function LocalPackagesPage() {
   const [keyword, setKeyword] = useState("");
   const [source, setSource] = useState("all");
-  const [sortKey, setSortKey] = useState<SortKey | null>(null);
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const query = useQuery({
     queryKey: ["local-pkgs"],
     queryFn: () => api.localSysPackages(),
@@ -108,7 +106,7 @@ export function LocalPackagesPage() {
     ];
   }, [counts]);
 
-  const rows = useMemo(() => {
+  const packages = useMemo(() => {
     let list = query.data || [];
     if (source !== "all") {
       list = list.filter((item) => item.source === source);
@@ -123,29 +121,20 @@ export function LocalPackagesPage() {
           (item.version || "").toLowerCase().includes(kw),
       );
     }
-    if (!sortKey) return list;
-    const mul = sortDirection === "asc" ? 1 : -1;
-    if (sortKey === "name") {
-      return [...list].sort((a, b) => mul * NAME_COLLATOR.compare(a.name || "", b.name || ""));
-    }
-    // 无大小（非应用 / 尚未算完）的行始终排在最后
-    return [...list].sort((a, b) => {
-      const sa = sizeByPath.get(a.path)?.[sortKey];
-      const sb = sizeByPath.get(b.path)?.[sortKey];
-      if (sa === undefined) return sb === undefined ? 0 : 1;
-      if (sb === undefined) return -1;
-      return mul * (sa - sb);
-    });
-  }, [keyword, query.data, source, sortKey, sortDirection, sizeByPath]);
+    return list.map((item) => ({ item, size: sizeByPath.get(item.path) }));
+  }, [keyword, query.data, source, sizeByPath]);
 
-  function changeSort(next: SortKey) {
-    if (sortKey === next) {
-      setSortDirection((d) => (d === "asc" ? "desc" : "asc"));
-      return;
-    }
-    setSortKey(next);
-    setSortDirection(next === "name" ? "asc" : "desc");
-  }
+  const table = useTable({
+    features: sortedTableFeatures, data: packages, enableMultiSort: false, enableSortingRemoval: false,
+    defaultColumn: { sortUndefined: "last", sortFn: sortFn_basic },
+    columns: [
+      { id: "name", accessorFn: (row) => row.item.name || "", sortDescFirst: false,
+        sortFn: (a, b, id) => NAME_COLLATOR.compare(a.getValue(id), b.getValue(id)) },
+      { id: "appSize", accessorFn: (row) => row.size?.appSize, sortDescFirst: true },
+      { id: "dataSize", accessorFn: (row) => row.size?.dataSize, sortDescFirst: true },
+    ],
+  });
+  const rows = table.getRowModel().rows;
 
   return (
     <Page
@@ -180,17 +169,14 @@ export function LocalPackagesPage() {
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       {/* 表格直接铺在内容平面上，吸顶表头用 surface 底遮挡滚动内容 */}
-      <div className="surface-float min-h-48 flex-1 overflow-auto">
+      <div data-table-viewport="" className="surface-float min-h-48 flex-1 overflow-auto">
           <Table>
             <TableHeader className="sticky top-0 z-[1]">
               <TableRow className="h-table-head border-b border-line bg-surface text-xs font-semibold text-muted">
                 <TableHead className="w-14 px-3 text-center">序</TableHead>
                 <SortableHeader
                   label="名称"
-                  sortKey="name"
-                  activeKey={sortKey}
-                  direction={sortDirection}
-                  onSort={changeSort}
+                  column={table.getColumn("name")}
                   className="px-3"
                 />
                 <TableHead className="px-3">版本</TableHead>
@@ -198,19 +184,13 @@ export function LocalPackagesPage() {
                   <>
                     <SortableHeader
                       label="应用大小"
-                      sortKey="appSize"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                      onSort={changeSort}
+                      column={table.getColumn("appSize")}
                       className="px-3"
                       align="right"
                     />
                     <SortableHeader
                       label="数据大小"
-                      sortKey="dataSize"
-                      activeKey={sortKey}
-                      direction={sortDirection}
-                      onSort={changeSort}
+                      column={table.getColumn("dataSize")}
                       className="px-3"
                       align="right"
                     />
@@ -220,8 +200,7 @@ export function LocalPackagesPage() {
                 <TableHead className="px-3">路径</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {rows.length === 0 ? (
+            <VirtualTableBody rows={rows} colSpan={showSizes ? 7 : 5} empty={
                 <TableRow className="h-table-row border-b border-line">
                   <TableCell className="px-3 text-muted" colSpan={showSizes ? 7 : 5}>
                     {query.isLoading
@@ -231,9 +210,9 @@ export function LocalPackagesPage() {
                         : "未找到已安装软件"}
                   </TableCell>
                 </TableRow>
-              ) : (
-                rows.map((item, idx) => (
-                  <TableRow
+              }>
+              {({ original: { item } }, idx, measure) => (
+                  <TableRow {...measure}
                     key={`${item.source}-${item.name}-${item.path}`}
                     className="h-table-row border-b border-line"
                   >
@@ -272,9 +251,8 @@ export function LocalPackagesPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
               )}
-            </TableBody>
+            </VirtualTableBody>
           </Table>
       </div>
     </Page>
