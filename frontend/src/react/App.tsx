@@ -17,7 +17,6 @@ import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh"
 import { SessionProvider, useSession } from "@/react/state/session";
 import { useAlertFocus, type AlertFocus } from "@/react/lib/use-notification-history";
 import { useNotifySave } from "@/react/state/settings";
-import { SidebarProvider } from "@/react/state/sidebar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
@@ -67,9 +66,7 @@ export function App() {
     <QueryClientProvider client={queryClient}>
       <SessionProvider>
         <PageRefreshProvider>
-          <SidebarProvider>
-            <Shell />
-          </SidebarProvider>
+          <Shell />
         </PageRefreshProvider>
       </SessionProvider>
     </QueryClientProvider>

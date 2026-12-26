@@ -31,31 +31,23 @@ html:not(.dark) .module-rail-item:not([aria-current]) > svg {
   background-color: var(--color-item-hover);
 }
 
-/* B：当前项企微会话行渐变（左亮蓝 → 右淡出到栏底），白字 */
+/* 二级栏按选中状态同时切换字色与底色，避免中途出现浅底白字。 */
 .workspace-sidebar .rail-item[aria-pressed="true"],
-.workspace-sidebar .glass-chrome button[aria-current="page"],
-.workspace-sidebar .settings-navigation button[aria-current="page"],
-.workspace-sidebar .notify-nav-entry[aria-current="page"] {
-  background-color: transparent;
-  background-image: var(--color-nav-selected-gradient);
+.workspace-sidebar .glass-chrome button[aria-current="page"] {
+  background-color: var(--color-nav-selected);
   color: var(--color-nav-selected-text);
   font-weight: 600;
 }
-.workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"], .settings-navigation button[aria-current="page"], .notify-nav-entry[aria-current="page"]) svg {
+.workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-chrome button[aria-current="page"]) svg {
   color: var(--color-nav-selected-icon, var(--color-nav-selected-text));
 }
 
 /* 滑动时只绘制一份选中底，悬停底色不能挡住它。 */
-.module-rail [data-moving] .module-rail-item,
-.workspace-sidebar .glass-chrome [data-moving] button:is(.rail-item, [aria-current]) {
+.module-rail [data-moving] .module-rail-item {
   background: transparent;
   transition: none;
 }
-html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] svg {
-  color: inherit;
-}
-.workspace-sidebar .glass-chrome button[aria-current="page"]:focus-visible,
-.workspace-sidebar .settings-navigation button[aria-current="page"]:focus-visible {
+.workspace-sidebar .glass-chrome button[aria-current="page"]:focus-visible {
   outline: 2px solid var(--color-nav-selected-text);
   outline-offset: -3px;
 }

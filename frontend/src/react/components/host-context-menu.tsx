@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Separator } from "@/react/components/ui/separator";
 import { ActionMenu, MenuItem } from "./ui/action-menu";
 export type HostContextMenuState = {
@@ -17,7 +18,7 @@ type Props = {
   onClose: () => void;
   onOpenInTerminal: (hosts: string[]) => void;
   onTogglePin: (host: string) => void;
-  onEdit: (host: string) => void;
+  onEdit?: (host: string) => void;
   onDisconnect: (hosts: string[]) => void;
 };
 
@@ -30,8 +31,11 @@ export function HostContextMenu({
   onEdit,
   onDisconnect,
 }: Props) {
-  if (!menu) return null;
-  const active = menu;
+  // 关闭期间沿用最后一次的坐标与条目，卸载时机交给 Radix。
+  const last = useRef(menu);
+  useLayoutEffect(() => { if (menu) last.current = menu; }, [menu]);
+  const active = menu ?? last.current;
+  if (!active) return null;
   const hosts = active.hosts.length > 0 ? active.hosts : [active.host];
   const batch = hosts.length > 1;
   const isPinned = pinned.includes(active.host);
@@ -40,7 +44,7 @@ export function HostContextMenu({
   if (batch) title = `已选 ${hosts.length} 台`;
 
   return (
-    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="min-w-[160px]">
+    <ActionMenu isOpen={!!menu} x={active.x} y={active.y} onClose={onClose} className="min-w-[160px]">
       <div className="truncate px-3 py-1.5 text-sm font-semibold text-ink">{title}</div>
       <MenuItem
         label="打开终端"
@@ -59,10 +63,10 @@ export function HostContextMenu({
       />
       <MenuItem
         label="编辑主机"
-        disabled={batch}
+        disabled={batch || !onEdit}
         onClick={() => {
           onClose();
-          onEdit(active.host);
+          onEdit?.(active.host);
         }}
       />
       <Separator className="my-1" />

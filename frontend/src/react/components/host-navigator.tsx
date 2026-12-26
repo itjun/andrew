@@ -1,3 +1,4 @@
+import { Command } from "cmdk";
 import { Button } from "@/react/components/ui/button";
 import { Input } from "@/react/components/ui/input";
 import { Search, X } from "lucide-react";
@@ -6,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { DistroBadge } from "./distro-badge";
 import { cn } from "@/react/lib/utils";
 import { detectAppOs } from "@/react/lib/platform";
-import { filterHostChoices, hostShortcut, stepHostChoice } from "@/react/lib/host-shortcuts";
+import { filterHostChoices, hostShortcut, isDialogBusy, stepHostChoice } from "@/react/lib/host-shortcuts";
 import { captureHostPreview, type HostPreview } from "@/react/lib/host-preview";
 import { HOST_TOOLS, useSession } from "@/react/state/session";
 
@@ -50,10 +51,10 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
     const choice = choices.find((host) => host.name === item.name);
     return choice ? [choice] : [];
   }), [choices, session.openedHosts]);
-  const items = picker?.mode === "switch" ? opened : filterHostChoices(choices, query);
-  const selected = items.find((item) => item.name === picker?.selected) || items[0];
-  const current = useRef({ session, choices, opened, onReload, items });
-  current.current = { session, choices, opened, onReload, items };
+  const matches = useMemo(() => filterHostChoices(choices, query), [choices, query]);
+  const selected = opened.find((item) => item.name === picker?.selected) || opened[0];
+  const current = useRef({ session, opened, onReload });
+  current.current = { session, opened, onReload };
 
   const changePicker = useCallback((next: Picker) => {
     hoveredHost.current = "";
@@ -100,6 +101,7 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
       if (action) {
         event.preventDefault();
         event.stopPropagation();
+        if (isDialogBusy()) return;
         if (action === "reload") {
           if (!event.repeat) { close(); current.current.onReload(); }
         } else if (action === "open") {
@@ -122,21 +124,21 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
         return;
       }
       const active = pickerRef.current;
-      if (!active || event.isComposing) return;
+      if (active?.mode !== "switch" || event.isComposing) return;
       if (event.key === "Escape") {
         event.preventDefault(); event.stopPropagation(); close();
       } else if (event.key === "Enter") {
         if (event.target instanceof Element && event.target.closest("button")) return;
         event.preventDefault(); event.stopPropagation();
         const targetName = hoveredHost.current || active.selected;
-        const target = current.current.items.find((item) => item.name === targetName) || current.current.items[0];
+        const target = current.current.opened.find((item) => item.name === targetName) || current.current.opened[0];
         if (target) choose(target.name);
-      } else if (["ArrowDown", "ArrowUp", ...(active.mode === "switch" ? ["ArrowLeft", "ArrowRight", "Home", "End"] : [])].includes(event.key)) {
+      } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
         event.preventDefault(); event.stopPropagation();
-        const hosts = current.current.items;
+        const hosts = current.current.opened;
         const columns = list.current ? getComputedStyle(list.current).gridTemplateColumns.split(" ").length : 3;
         let step = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
-        if (active.mode === "switch" && (event.key === "ArrowUp" || event.key === "ArrowDown")) step *= columns;
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") step *= columns;
         const name = event.key === "Home" ? hosts[0]?.name : event.key === "End" ? hosts[hosts.length - 1]?.name : stepHostChoice(hosts, hoveredHost.current || active.selected, step);
         if (name) changePicker({ ...active, selected: name });
       }
@@ -146,7 +148,7 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
       if (active?.mode !== "switch" || event.key !== "Control") return;
       event.preventDefault(); event.stopPropagation();
       const name = hoveredHost.current || active.selected;
-      if (current.current.opened.some((host) => host.name === name)) choose(name);
+      if (!isDialogBusy() && current.current.opened.some((host) => host.name === name)) choose(name);
       else close();
     };
     const onVisibility = () => { if (document.hidden) close(); };
@@ -163,12 +165,12 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
   }, [changePicker, choose, close, savePreview]);
 
   useEffect(() => {
-    if (!picker) return;
+    if (picker?.mode !== "switch") return;
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [picker?.selected, query]);
+  }, [picker?.mode, picker?.selected]);
 
   return <Dialog open={!!picker} onOpenChange={(isOpen) => { if (!isOpen) close(); }}>
-    <DialogContent className={cn("host-navigator flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "host-navigator-switch w-[min(780px,calc(100vw-32px))]" : "host-navigator-open max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
+    <DialogContent className={cn("host-navigator flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "w-[min(780px,calc(100vw-32px))]" : "max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
       aria-describedby={undefined}
       onOpenAutoFocus={(event) => { event.preventDefault(); if (pickerRef.current?.mode === "open") input.current?.focus(); else list.current?.focus(); }}
       onCloseAutoFocus={(event) => { event.preventDefault(); if (previousFocus.current?.isConnected) previousFocus.current.focus(); }}>
@@ -176,51 +178,63 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
         <DialogTitle>{picker?.mode === "switch" ? "切换主机" : "打开远程主机"}</DialogTitle>
         <Button variant="icon" aria-label="关闭" onClick={close}><X size={16} /></Button>
       </div>
-      {picker?.mode === "open" ? <div className="host-open-search mb-4 flex shrink-0 items-center gap-2 rounded-control border border-line-strong px-3 focus-within:border-accent">
-        <Search size={17} className="shrink-0 text-muted" />
-        <Input variant="unstyled" ref={input} role="combobox" aria-label="搜索主机名称或分组" placeholder="搜索主机名称或分组"
-          aria-autocomplete="list" aria-expanded aria-controls={listId} aria-activedescendant={selected ? `${listId}-${items.indexOf(selected)}` : undefined}
-          value={query} onChange={(event) => {
-            setQuery(event.target.value);
-            const first = filterHostChoices(choices, event.target.value)[0];
-            changePicker({ mode: "open", selected: first?.name || "" });
-          }} className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder" />
-      </div> : null}
-      <div ref={list} id={listId} role="listbox" aria-label={picker?.mode === "switch" ? "已打开的主机" : "远程主机"}
-        aria-activedescendant={selected ? `${listId}-${items.indexOf(selected)}` : undefined}
-        tabIndex={picker?.mode === "switch" ? 0 : -1} className={cn("host-navigator-items min-h-0 overflow-y-auto overscroll-contain outline-none", picker?.mode === "switch" && "host-switch-grid grid grid-cols-3 gap-3 max-[641px]:grid-cols-2 max-[401px]:grid-cols-1")}>
-        {items.map((host, index) => {
-          const isSelected = selected?.name === host.name;
-          const tool = HOST_TOOLS.find((item) => item.id === host.tool)?.label;
-          const preview = previews.current.get(host.name);
-          return <div key={host.name} id={`${listId}-${index}`} role="option" aria-label={`${host.name} ${host.group} ${tool}`} aria-selected={isSelected}
-            className={cn(
-              "host-navigator-option cursor-pointer rounded-control",
-              picker?.mode === "switch"
-                ? "host-switch-card min-w-0 border border-line p-2 aria-selected:border-transparent"
-                : "host-open-row flex min-h-12 items-center gap-4 px-3 py-2 not-first:border-t not-first:border-line max-[641px]:gap-2.5",
-              isSelected ? "is-selected bg-item-selected text-item-selected-text" : "hover:bg-item-hover",
-            )}
-            onClick={() => choose(host.name)} onPointerMove={(event) => {
-              if (event.movementX || event.movementY) hoveredHost.current = host.name;
-            }} onPointerLeave={() => {
-              if (hoveredHost.current === host.name) hoveredHost.current = "";
-            }}>
-            {picker?.mode === "switch" ? <>
+      {picker?.mode === "open" ? (
+        <Command label="搜索主机名称或分组" vimBindings={detectAppOs() !== "mac"} loop shouldFilter={false} className="contents"
+          value={matches.find((host) => host.name === picker.selected)?.name ?? matches[0]?.name ?? ""}
+          onValueChange={(name) => setPicker((prev) => prev?.mode === "open" ? { ...prev, selected: name } : prev)}>
+          <div className="mb-4 flex shrink-0 items-center gap-2 rounded-control border border-line-strong px-3 focus-within:border-accent">
+            <Search size={17} className="shrink-0 text-muted" />
+            <Command.Input asChild ref={input} value={query} onValueChange={setQuery}>
+              <Input variant="unstyled" placeholder="搜索主机名称或分组"
+                onKeyDown={event => {
+                  // 文本编辑键只移动光标，避免 cmdk 把目标改成第一台或最后一台主机。
+                  if (event.key === "Home" || event.key === "End") event.stopPropagation();
+                }}
+                className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder" />
+            </Command.Input>
+          </div>
+          <Command.List label="远程主机" className="min-h-0 overflow-y-auto overscroll-contain outline-none">
+            {matches.map((host) => {
+              const tool = HOST_TOOLS.find((item) => item.id === host.tool)?.label;
+              return (
+                <Command.Item key={host.name} value={host.name} aria-label={`${host.name} ${host.group} ${tool}`}
+                  onSelect={() => choose(host.name)}
+                  className="host-open-row flex min-h-12 cursor-pointer items-center gap-4 rounded-control px-3 py-2 not-first:border-t not-first:border-line max-[641px]:gap-2.5 aria-selected:bg-item-selected aria-selected:text-item-selected-text hover:not-aria-selected:bg-item-hover">
+                  <DistroBadge boxSize={22} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} />
+                  <span className="min-w-0 flex-[0_1_140px] truncate font-semibold">{host.name}</span>
+                  <span className="min-w-0 flex-1 truncate max-[401px]:hidden text-muted">{host.group}</span>
+                  <span className="w-12 shrink-0 text-right text-muted">{tool}</span>
+                  <span className="w-14 shrink-0 text-right text-xs text-muted">{host.isOpened ? "已打开" : ""}</span>
+                </Command.Item>
+              );
+            })}
+            {!matches.length && <div role="status" className="py-10 text-center text-sm text-muted">{session.loading ? "正在加载主机…" : query ? "没有匹配的主机" : "尚未添加远程主机"}</div>}
+          </Command.List>
+        </Command>
+      ) : (
+        <div ref={list} id={listId} role="listbox" aria-label="已打开的主机" tabIndex={0}
+          aria-activedescendant={selected ? `${listId}-${opened.indexOf(selected)}` : undefined}
+          className="min-h-0 overflow-y-auto overscroll-contain outline-none grid grid-cols-3 gap-3 max-[641px]:grid-cols-2 max-[401px]:grid-cols-1">
+          {opened.map((host, index) => {
+            const isSelected = selected?.name === host.name;
+            const tool = HOST_TOOLS.find((item) => item.id === host.tool)?.label;
+            const preview = previews.current.get(host.name);
+            return <div key={host.name} id={`${listId}-${index}`} role="option" aria-label={`${host.name} ${host.group} ${tool}`} aria-selected={isSelected}
+              className={cn("min-w-0 cursor-pointer rounded-control border border-line p-2 aria-selected:border-transparent",
+                isSelected ? "is-selected bg-item-selected text-item-selected-text" : "hover:bg-item-hover")}
+              onClick={() => choose(host.name)} onPointerMove={(event) => {
+                if (event.movementX || event.movementY) hoveredHost.current = host.name;
+              }} onPointerLeave={() => {
+                if (hoveredHost.current === host.name) hoveredHost.current = "";
+              }}>
               {preview && preview.tool === host.tool ? <Preview preview={preview} /> : <div className={cn(previewFrame, "flex flex-col items-center justify-center gap-2 text-muted")}><DistroBadge boxSize={40} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} /><span className="text-sm">{tool}</span></div>}
               <div className="mt-2 flex min-w-0 items-center justify-between gap-2 px-1"><span className="truncate font-semibold">{host.name}</span><span className="shrink-0 text-xs text-muted">{tool}</span></div>
               <div className="mt-1 truncate px-1 text-xs text-muted">{host.group}</div>
-            </> : <>
-              <DistroBadge boxSize={22} osRelease={session.osRelease[host.name]} isTooltipEnabled={false} />
-              <span className="host-open-name min-w-0 flex-[0_1_140px] truncate font-medium">{host.name}</span>
-              <span className="host-open-group min-w-0 flex-1 truncate max-[401px]:hidden text-muted">{host.group}</span>
-              <span className="w-12 shrink-0 text-right text-muted">{tool}</span>
-              <span className="w-14 shrink-0 text-right text-xs text-muted">{host.isOpened ? "已打开" : ""}</span>
-            </>}
-          </div>;
-        })}
-        {!items.length ? <div role="status" className="py-10 text-center text-sm text-muted">{session.loading ? "正在加载主机…" : query ? "没有匹配的主机" : picker?.mode === "switch" ? "尚未打开主机" : "尚未添加远程主机"}</div> : null}
-      </div>
+            </div>;
+          })}
+          {!opened.length && <div role="status" className="py-10 text-center text-sm text-muted">尚未打开主机</div>}
+        </div>
+      )}
     </DialogContent>
   </Dialog>;
 }

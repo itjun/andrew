@@ -5,7 +5,10 @@ import { ActionMenu, MenuItem } from "./ui/action-menu";
 
 import { Button } from "@/react/components/ui/button";
 import {
+  startTransition,
   useEffect,
+  useMemo,
+  useOptimistic,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -17,21 +20,20 @@ import { api } from "@/api";
 import { HostContextMenu, type HostContextMenuState } from "@/react/components/host-context-menu";
 import { hostSidebarLamp } from "@/react/components/workbench/host-summary";
 import { SettingsNavigation } from "@/react/components/settings-navigation";
-import { RailSelection } from "./rail-selection";
 import { NotifyNavigation } from "@/react/components/notify/navigation";
 import { alertDialog } from "@/react/components/ui/confirm-dialog";
 import { CONFIG_SECTIONS } from "@/react/lib/config-model";
 import { WORKSPACE_DESIGNS } from "@/react/lib/workspace-design";
 import { cn } from "@/react/lib/utils";
+import { CancelDragOnBlur } from "@/react/components/ui/cancel-drag-on-blur";
 import {
   UNGROUPED_ID,
   useSession,
 } from "@/react/state/session";
 import { readSettings } from "@/react/state/settings";
-import { useSidebar } from "@/react/state/sidebar";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { useHostCards } from "@/react/lib/use-host-cards";
-import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragMoveEvent } from "@dnd-kit/core";
+import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragMoveEvent } from "@dnd-kit/core";
 import type { HostCardEntry } from "@/utils/hostCardPoller";
 import {
   buildRailGroups,
@@ -66,7 +68,7 @@ function saveStringList(key: string, list: string[]) {
 
 export function WorkspaceRail() {
   const session = useSession();
-  const { width: sidebarWidth } = useSidebar();
+  const [activeHost, setActiveHost] = useOptimistic(session.activeHost);
   const [visitedGroupIds, setVisitedGroupIds] = useState(() =>
     loadStringList(VISITED_GROUPS_KEY),
   );
@@ -82,8 +84,9 @@ export function WorkspaceRail() {
   // 会话行的悬停由 JS 记录单一行：WebKit 拖放结束后不刷新 :hover，拖过的行会残留高亮
   const [hoverKey, setHoverKey] = useState("");
   const isHostList = !session.settingsOpen && session.workspace === "remote";
-  const openedHostNames = session.openedHosts.map((host) => host.name);
-  const hostCards = useHostCards(isHostList ? openedHostNames : [], isHostList ? openedHostNames : []);
+  const openedHostNames = useMemo(() => isHostList ? session.openedHosts.map(host => host.name) : [],
+    [isHostList, session.openedHosts]);
+  const hostCards = useHostCards(openedHostNames, openedHostNames);
 
   // 打开过的分组记入侧栏（本组件本地持久化）
   useEffect(() => {
@@ -114,21 +117,20 @@ export function WorkspaceRail() {
   // 从首页 / 分组页等侧栏以外的入口切换当前主机时，旧多选不含新主机，重置为只选当前主机，
   // 否则上一台主机残留 selected 浅底，与新主机 active 叠出双高亮
   useEffect(() => {
-    const host = session.activeHost;
-    if (!host) return;
+    if (!activeHost) return;
     setSelectedHostNames((prev) => {
-      if (prev.includes(host)) return prev;
-      hostAnchorRef.current = host;
-      return [host];
+      if (prev.includes(activeHost)) return prev;
+      hostAnchorRef.current = activeHost;
+      return [activeHost];
     });
-  }, [session.activeHost]);
+  }, [activeHost]);
 
   // 离开主机会话时清除旧选择，之后仍可在列表内重新多选。
   useEffect(() => {
-    if (session.activeHost) return;
+    if (activeHost) return;
     setSelectedHostNames((prev) => (prev.length === 0 ? prev : []));
     hostAnchorRef.current = "";
-  }, [session.activeGroupId, session.activeHost, session.homeView]);
+  }, [session.activeGroupId, activeHost, session.homeView]);
 
   function closeGroupTab(id: string) {
     const gid = id.trim();
@@ -169,13 +171,19 @@ export function WorkspaceRail() {
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
 
-  function railTarget({ active, over, activatorEvent, delta }: DragMoveEvent) {
-    if (!over || !(activatorEvent instanceof PointerEvent)) return null;
+  // 行边界是视口坐标。delta 含滚动补偿，再加到指针起点会偏移一行。
+  const railCollision: CollisionDetection = (args) => pointerWithin(args).map(hit => ({
+    ...hit, data: { ...hit.data, y: args.pointerCoordinates?.y },
+  }));
+
+  function railTarget({ active, over, collisions }: DragMoveEvent) {
+    const y = collisions?.[0]?.data?.y;
+    if (!over || typeof y !== "number") return null;
     const source = String(active.id);
     const topLevel = railItems.some((item) => (item.kind === "group" ? item.key : item.name) === source);
     const block = topLevel ? over.data.current?.row?.current?.closest("[data-rail-group]") : null;
     const rect = block?.getBoundingClientRect() ?? over.rect;
-    return resolveRailDrop(railItems, source, String(over.id), activatorEvent.clientY + delta.y < rect.top + rect.height / 2);
+    return resolveRailDrop(railItems, source, String(over.id), y < rect.top + rect.height / 2);
   }
 
   function endRailDrag() {
@@ -203,29 +211,27 @@ export function WorkspaceRail() {
     : session.workspace === "remote"
       ? "hosts"
       : session.workspace;
-  const selection = {
-    hosts: session.activeHost ? `host:${session.activeHost}` : `${session.homeView}:${session.activeGroupId}`,
-    local: session.localSection,
-    notify: session.notifySection,
-    config: session.configSection,
-    settings: session.settingsSection,
-  }[listKind];
 
   function hostRow(name: string, indented: boolean) {
+    function activate() {
+      setHostMenu(null);
+      setSelectedHostNames([name]);
+      hostAnchorRef.current = name;
+      // 内容页可以稍后再加载，侧栏的当前项与单选底色要在同一帧切换。
+      startTransition(() => {
+        setActiveHost(name);
+        session.openHost(name);
+      });
+    }
     return (
       <RailSessionRow
         key={name}
         entryKey={name}
-        onActivate={() => {
-          setHostMenu(null);
-          setSelectedHostNames([name]);
-          hostAnchorRef.current = name;
-          session.openHost(name);
-        }}
+        onActivate={activate}
         label={name}
         leading={<HostRailLamp entry={hostCards.entries[name]} now={hostCards.now} hostName={name} />}
         indented={indented}
-        active={session.activeHost === name}
+        active={activeHost === name}
         selected={selectedHostNames.includes(name)}
         hovered={hoverKey === name || hostMenu?.host === name}
         onHoverChange={setHoverKey}
@@ -254,10 +260,7 @@ export function WorkspaceRail() {
             setSelectedHostNames(visibleHostNames.slice(lo, hi + 1));
             return;
           }
-          setHostMenu(null);
-          setSelectedHostNames([name]);
-          hostAnchorRef.current = name;
-          session.openHost(name);
+          activate();
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -270,8 +273,7 @@ export function WorkspaceRail() {
 
   return (
       <aside
-        className="glass-chrome flex shrink-0 flex-col pb-2.5"
-        style={{ width: sidebarWidth, minWidth: sidebarWidth }}
+        className="glass-chrome flex w-full min-w-0 flex-col pb-2.5"
         aria-label="二级导航"
       >
       <div className="workspace-rail-heading drag-region flex h-10 min-h-10 max-h-10 shrink-0 items-center px-4 text-ink">
@@ -288,7 +290,6 @@ export function WorkspaceRail() {
           hostAnchorRef.current = "";
         }}
       >
-        <RailSelection selection={selection} />
         {listKind === "notify" ? <NotifyNavigation /> : null}
 
         {listKind === "local"
@@ -322,7 +323,7 @@ export function WorkspaceRail() {
               icon={Server}
               active={
                 session.workspace === "remote" &&
-                !session.activeHost &&
+                !activeHost &&
                 session.homeView === "home"
               }
               onClick={() => {
@@ -331,7 +332,7 @@ export function WorkspaceRail() {
               }}
             />
             {railItems.length > 0 ? <div className="h-2 shrink-0" /> : null}
-            <DndContext sensors={sensors} collisionDetection={pointerWithin}
+            <DndContext sensors={sensors} collisionDetection={railCollision}
               onDragStart={({ active }) => { setHoverKey(""); setRailDragKey(String(active.id)); }}
               onDragMove={(event) => setRailDrop(railTarget(event))}
               onDragOver={(event) => setRailDrop(railTarget(event))}
@@ -341,6 +342,7 @@ export function WorkspaceRail() {
                 endRailDrag();
                 if (target) moveRailEntry(String(event.active.id), target);
               }}>
+            <CancelDragOnBlur />
             {railItems.map((item) => {
               if (item.kind === "host") return hostRow(item.name, false);
               return (
@@ -360,7 +362,7 @@ export function WorkspaceRail() {
                   active={
                     !session.settingsOpen &&
                     session.homeView === "group" &&
-                    !session.activeHost &&
+                    !activeHost &&
                     session.activeGroupId === item.id
                   }
                   selected={false}
@@ -450,7 +452,7 @@ function RailNavButton({
     <Button variant="row"
       className={cn(
         "rail-item relative mx-2 h-11 min-h-11 w-[calc(100%-16px)] shrink-0 gap-2 rounded-panel px-3",
-        active ? "rail-item-active" : "text-muted",
+        !active && "text-muted",
       )}
       aria-current={active ? "page" : undefined}
       onClick={onClick}
@@ -465,7 +467,7 @@ function HostRailLamp({ entry, now, hostName }: { entry?: HostCardEntry; now: nu
   const status = hostSidebarLamp(entry, now, hostName);
   return (
     <span
-      className="rail-host-lamp inline-grid size-5 shrink-0 place-items-center before:size-2 before:rounded-full before:bg-muted data-[tone=ok]:before:bg-(--meter-ok) data-[tone=warn]:before:bg-(--meter-warn) data-[tone=danger]:before:bg-(--meter-danger)"
+      className="inline-grid size-5 shrink-0 place-items-center before:size-2 before:rounded-full before:bg-muted data-[tone=ok]:before:bg-(--meter-ok) data-[tone=warn]:before:bg-(--meter-warn) data-[tone=danger]:before:bg-(--meter-danger)"
       data-tone={status.tone}
       data-tip={status.text}
       role="img"
@@ -522,7 +524,7 @@ function RailSessionRow({
       className={cn(
         "rail-item relative mx-2 h-11 min-h-11 w-[calc(100%-16px)] shrink-0 cursor-grab gap-2 truncate rounded-panel pr-3 select-none active:cursor-grabbing",
         indented ? "pl-10" : "pl-3",
-        active ? "rail-item-active" : "text-muted",
+        !active && "text-muted",
         dragging && "opacity-40",
       )}
       onPointerDown={(event) => {

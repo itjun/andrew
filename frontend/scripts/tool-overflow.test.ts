@@ -1,27 +1,27 @@
 import { describe, expect, test } from "bun:test";
-import { visibleToolIndices } from "../src/utils/toolOverflow";
+import { measuredToolIndices } from "../src/utils/toolOverflow";
+const widths = Array(15).fill(64);
 describe("adaptive host tool navigation", () => {
   test("wide windows keep every tool in source order", () => {
-    expect(visibleToolIndices(15, 960, 14)).toEqual(
+    expect(measuredToolIndices(widths, 960, 14, 76)).toEqual(
       Array.from({ length: 15 }, (_, i) => i),
     );
   });
   test("narrow windows reserve More and keep the active trailing tool visible", () => {
-    const result = visibleToolIndices(15, 400, 14);
+    const result = measuredToolIndices(widths, 400, 14, 76);
     expect(result).toEqual([0, 1, 2, 3, 14]);
     expect(result.length * 64 + 76).toBeLessThanOrEqual(400);
     expect(new Set(result).size).toBe(result.length);
   });
   test("a visible active tool does not reorder its peers", () => {
-    expect(visibleToolIndices(15, 400, 2)).toEqual([0, 1, 2, 3, 4]);
+    expect(measuredToolIndices(widths, 400, 2, 76)).toEqual([0, 1, 2, 3, 4]);
   });
   test("initial measurement and minimal width retain an active entry", () => {
-    expect(visibleToolIndices(15, 0, 12)).toEqual([12]);
-    expect(visibleToolIndices(15, 140, 0)).toEqual([0]);
+    expect(measuredToolIndices(widths, 0, 12, 76)).toEqual([12]);
+    expect(measuredToolIndices(widths, 140, 0, 76)).toEqual([0]);
   });
 });
 
-import { measuredToolIndices } from "../src/utils/toolOverflow";
 describe("measured device tool navigation", () => {
   test("variable labels and larger fonts fit without hiding the active tool", () => {
     for (const widths of [[52, 76, 61, 104, 88], [90, 140, 100, 170, 130]]) {

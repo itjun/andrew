@@ -160,12 +160,12 @@ function RailModule({
       )}
       <span className="max-w-full truncate px-1">{label}</span>
       {badge ? (
-        <Badge variant="accent" className="module-rail-badge absolute top-0.5 left-8 h-4 px-1 font-mono tabular-nums">
+        <Badge variant="accent" className="absolute top-0.5 left-8 h-4 px-1 font-mono tabular-nums">
           {badge}
         </Badge>
       ) : null}
       {statusDot ? (
-        <span className="module-rail-dot absolute top-1.5 left-9 h-1.5 w-1.5 rounded-full bg-danger" />
+        <span className="absolute top-1.5 left-9 h-1.5 w-1.5 rounded-full bg-danger" />
       ) : null}
     </Button>
   );

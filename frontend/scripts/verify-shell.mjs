@@ -122,7 +122,7 @@ if (
 ) {
   fail("html/body/#app/.react-root must not be transparent");
 }
-if (!rail.includes("sidebarWidth") && !rail.includes("useSidebar")) {
+if (!layout.includes("useSidebarWidths") || !layout.includes("saveSidebarWidth") || !layout.includes('groupResizeBehavior="preserve-pixel-size"')) {
   fail("sidebar width is not driven by sidebar state");
 }
 if (rail.includes("WindowChrome") || rail.includes("rail-traffic")) {
@@ -130,14 +130,16 @@ if (rail.includes("WindowChrome") || rail.includes("rail-traffic")) {
 }
 if (layout.includes("WindowChrome") || layout.includes("shell-sidebar-toolbar")) fail("global navigation toolbar must be removed");
 if (!/isRemoteHostWorkspace\s*\?\s*\(\s*<header\b/.test(layout)) fail("only remote hosts may show content tool tabs");
-if (!layout.includes("SidebarSplitter")) fail("module sidebar widths must remain adjustable");
+if (!layout.includes('from "react-resizable-panels"') || !layout.includes("<Separator") || !layout.includes("aria-label=\"调整侧栏宽度\"")) fail("module sidebar widths must remain adjustable");
 const chrome = fs.readFileSync(path.join(root, "src/react/components/window-chrome.tsx"), "utf8");
-const sidebarState = fs.readFileSync(path.join(root, "src/react/state/sidebar.tsx"), "utf8");
+const sidebarState = fs.readFileSync(path.join(root, "src/react/state/sidebar.ts"), "utf8");
 if (/WindowChrome|useNavHistory|useSidebar|Backslash|KeyB/.test(chrome)) fail("removed navigation actions must not remain in the window controls");
 if (/matchMedia|closeOverlay|SIDEBAR_OPEN_KEY/.test(sidebarState)) fail("B must stay visible, including narrow windows and old saved collapsed state");
 if (!sidebarState.includes("1pannel-sidebar-widths")) fail("sidebar widths must persist per module");
-if (!/className="shell-columns [^"]*\bgrid\b[^"]*\bgrid-rows-1\b/.test(layout)) fail("B/C must fill the height without a reserved toolbar row");
-if (!/\.workspace-sidebar \.glass-chrome button\[aria-current="page"\][^{]*\{[^}]*var\(--color-nav-selected-gradient\)[^}]*var\(--color-nav-selected-text\)/s.test(shellStyles)) {
+if (!/<Group\s+orientation="horizontal"\s+className="shell-columns /.test(layout) || (layout.match(/<Panel\s/g) || []).length !== 2) {
+  fail("B/C must be the only two panels in one horizontal group");
+}
+if (!/\.workspace-sidebar \.glass-chrome button\[aria-current="page"\][^{]*\{[^}]*background-color:\s*var\(--color-nav-selected\)[^}]*var\(--color-nav-selected-text\)/s.test(shellStyles)) {
   fail("the active navigation row must use the secondary navigation selection colors");
 }
 if (shellStyles.includes("acrylic")) fail("acrylic was removed from the material vocabulary (auto / classic / mica)");

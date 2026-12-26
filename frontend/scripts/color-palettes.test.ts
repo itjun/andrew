@@ -5,7 +5,7 @@ import { paletteTokens } from "../src/react/lib/color-palettes";
 
 const css = readFileSync(new URL("../src/react/styles/globals.css", import.meta.url), "utf8");
 
-test("启动和运行时共用企微向亮蓝角色", () => {
+test("启动和运行时的白蓝主题用色一致", () => {
   const light = css.match(/@theme static \{([^}]+)}/)![1];
   const dark = css.match(/html\.dark \{([^}]+)}/)![1];
   for (const [mode, source] of [["light", light], ["dark", dark]] as const) {
@@ -16,13 +16,13 @@ test("启动和运行时共用企微向亮蓝角色", () => {
     "--color-rail": "#e9eaee", "--color-sidebar": "#f7f8fc", "--color-canvas": "#f7f8fc",
     "--color-surface": "#ffffff",
     "--color-primary": "#3373da", "--color-primary-hover": "#4c90f8", "--color-primary-active": "#2b66c7",
-    "--color-nav-selected": "#4576e3", "--color-nav-selected-text": "#ffffff",
+    "--color-nav-selected": "#3373da", "--color-nav-selected-text": "#ffffff",
     "--color-rail-selected": "#dce6f4", "--color-rail-selected-text": "#4c90f8",
   });
   expect(paletteTokens("dark")).toMatchObject({
     "--color-sidebar": "#272b34", "--color-canvas": "#181818", "--color-surface": "#242424",
     "--color-primary": "#4c90f8", "--color-primary-hover": "#2f6fd6", "--color-primary-active": "#7eb0ff",
-    "--color-nav-selected": "#4576e3", "--color-nav-selected-text": "#ffffff",
+    "--color-nav-selected": "#2f6fd6", "--color-nav-selected-text": "#ffffff",
     "--color-rail-selected": "#1a2f4d", "--color-rail-selected-text": "#4c90f8",
   });
 });
@@ -62,8 +62,8 @@ for (const mode of ["light", "dark"] as const) {
     check("--color-on-accent", "--color-primary", 4.5);
     check("--color-on-accent-hover", mode === "light" ? "--color-primary" : "--color-primary-hover", 4.5);
     check("--color-on-accent", "--color-primary-active", 4.5);
-    // B 会话行实底白字 ≥ 3:1；A 仅图标变蓝（无色块），跟企微同色约 2.7:1。
-    check("--color-nav-selected-text", "--color-nav-selected", 3);
+    // 二级导航选中文字与底色的对比度至少为 4.5:1。
+    check("--color-nav-selected-text", "--color-nav-selected", 4.5);
     check("--color-rail-selected-text", "--color-rail-selected", 2.5);
     check("--color-on-danger", "--color-danger-fill", 4.5);
     check("--color-info", "--color-accent-soft", 4.5);
@@ -127,7 +127,7 @@ test("麦芽黄样式和色板一致，白蓝默认值不变", () => {
     "--color-on-accent": "#31230c",
     "--meter-ok": "#2ba471",
   });
-  expect(paletteTokens("light")).toMatchObject({ "--color-primary": "#3373da", "--color-nav-selected": "#4576e3" });
+  expect(paletteTokens("light")).toMatchObject({ "--color-primary": "#3373da", "--color-nav-selected": "#3373da" });
   expect(paletteTokens("dark", "malt")["--color-primary"]).toBe("#fcc96b");
   expect(paletteTokens("dark", "malt")["--meter-ok"]).toBe("#059465");
   expect(paletteTokens("dark", "malt")["--color-graphite"]).toBe("#181818");
@@ -147,7 +147,7 @@ for (const mode of ["light", "dark"] as const) {
     check("--color-on-accent", "--color-primary", 4.5);
     check("--color-on-accent-hover", mode === "light" ? "--color-primary" : "--color-primary-hover", 4.5);
     check("--color-on-accent", "--color-primary-active", 4.5);
-    check("--color-nav-selected-text", "--color-nav-selected", 3);
+    check("--color-nav-selected-text", "--color-nav-selected", 4.5);
     // 确认稿的选中图标 #e8971c 落在浅奶油底上，比白蓝图标的 2.5 略低。
     check("--color-rail-selected-text", "--color-rail-selected", mode === "light" ? 2 : 2.5);
     check("--color-on-danger", "--color-danger-fill", 4.5);

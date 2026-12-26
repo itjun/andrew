@@ -36,7 +36,6 @@
   --color-item-hover: #eef0f5;
   --color-line: #e4e9ef;
   --color-rail-line: #e4e9ef;
-  --color-line-veil: #e4e9ef;
   --meter-off: #e4e9ef;
   --color-card-track: #e4e9ef;
   --color-line-strong: #d5dde6;
@@ -51,14 +50,11 @@
   --color-placeholder: rgba(0, 0, 0, 0.4);
   --color-disabled: rgba(0, 0, 0, 0.26);
   --color-rail-selected: #dce6f4;
-  --color-nav-selected: #4576e3;
-  /* 企微会话选中：整行实蓝，左略深→右略浅，不淡出到透明 */
-  --color-nav-selected-gradient: linear-gradient(90deg, #4576e3 0%, #5583e9 50%, #668ef2 100%);
+  --color-nav-selected: #3373da;
   --color-item-selected: #eaf3ff;
   --color-selection: #9fc5ff;
   --color-accent-soft: #eaf3ff;
   --color-accent-tint: #eaf3ff;
-  --color-accent-veil: #eaf3ff;
   --color-info-soft: #eaf3ff;
   --color-info-soft-hover: #dcebff;
   --color-info-track: #cfe3ff;
@@ -66,7 +62,6 @@
   --color-primary: #3373da;
   --color-accent-hover: #4c90f8;
   --color-primary-hover: #4c90f8;
-  --color-accent-active: #2b66c7;
   --color-primary-active: #2b66c7;
   --color-link: #2b66c7;
   --color-rail-selected-text: #4c90f8;
@@ -96,9 +91,6 @@
   --color-chart-gc: #0080b0;
   --color-io-write: #c43695;
   --color-chart-3: #c43695;
-  --color-heat-low: #eaf3ff;
-  --color-heat-mid: #cfe3ff;
-  --color-heat-high: #9fc5ff;
   --color-chart-comparison: #8e56dd;
   --color-category-yellow: #b38500;
   --color-category-pink: #c43695;
@@ -182,7 +174,6 @@ html.dark {
   --color-item-hover: #2c2c2c;
   --color-line: #393939;
   --color-rail-line: #393939;
-  --color-line-veil: #393939;
   --meter-off: #393939;
   --color-card-track: #393939;
   --color-line-strong: #5e5e5e;
@@ -197,13 +188,11 @@ html.dark {
   --color-placeholder: rgba(255, 255, 255, 0.35);
   --color-disabled: rgba(255, 255, 255, 0.22);
   --color-rail-selected: #1a2f4d;
-  --color-nav-selected: #4576e3;
-  --color-nav-selected-gradient: linear-gradient(90deg, #3f6fd6 0%, #4576e3 50%, #5583e9 100%);
+  --color-nav-selected: #2f6fd6;
   --color-item-selected: #1a2f4d;
   --color-selection: #2f6fd6;
   --color-accent-soft: #1a2f4d;
   --color-accent-tint: #1a2f4d;
-  --color-accent-veil: #1a2f4d;
   --color-info-soft: #1a2f4d;
   --color-info-soft-hover: #20375a;
   --color-info-track: #2a4975;
@@ -211,7 +200,6 @@ html.dark {
   --color-primary: #4c90f8;
   --color-accent-hover: #2f6fd6;
   --color-primary-hover: #2f6fd6;
-  --color-accent-active: #7eb0ff;
   --color-primary-active: #7eb0ff;
   --color-link: #7eb0ff;
   --color-rail-selected-text: #4c90f8;
@@ -241,9 +229,6 @@ html.dark {
   --color-chart-gc: #41b8f2;
   --color-io-write: #ff79cd;
   --color-chart-3: #ff79cd;
-  --color-heat-low: #1a2f4d;
-  --color-heat-mid: #1e3f6e;
-  --color-heat-high: #245392;
   --color-chart-comparison: #c69cff;
   --color-category-yellow: #ffd36d;
   --color-category-pink: #ff79cd;
@@ -268,7 +253,6 @@ html.malt {
   --color-item-hover: #f6f4ea;
   --color-line: #e9e7da;
   --color-rail-line: #e9e7da;
-  --color-line-veil: #e9e7da;
   --meter-off: #f2ecde;
   --color-card-track: #f2ecde;
   --color-line-strong: #d4d0bc;
@@ -290,9 +274,7 @@ html.malt {
   --color-tab-selected: #fef3dc;
   --color-accent-soft: #fef3dc;
   --color-accent-tint: #fef3dc;
-  --color-accent-veil: #fef3dc;
   --color-info-soft: #fef3dc;
-  --color-nav-selected-gradient: linear-gradient(90deg, #fef3dc 0%, #fef3dc 100%);
   --color-info-soft-hover: #faf0d4;
   --color-info-track: #f6e7c0;
   --color-selection: #e7c36a;
@@ -303,7 +285,6 @@ html.malt {
   --color-primary: #fcc96b;
   --color-accent-hover: #e8b04a;
   --color-primary-hover: #e8b04a;
-  --color-accent-active: #d9a03a;
   --color-primary-active: #d9a03a;
   --color-link: #9a6310;
   --color-info: #9a6310;
@@ -326,9 +307,6 @@ html.malt {
   --color-danger-soft: #fff0ed;
   --color-danger-soft-hover: #ffe3de;
   --color-danger-track: #f5d5d0;
-  --color-heat-low: #fef8ec;
-  --color-heat-mid: #f6e0b0;
-  --color-heat-high: #e8c56a;
   --color-io-read: #0080b0;
   --color-chart-2: #0080b0;
   --color-chart-gc: #0080b0;
@@ -358,7 +336,6 @@ html.dark.malt {
   --color-item-hover: #3a342c;
   --color-line: #4a443b;
   --color-rail-line: #4a443b;
-  --color-line-veil: #4a443b;
   --meter-off: #3f392f;
   --color-card-track: #3f392f;
   --color-line-strong: #6e675c;
@@ -380,9 +357,7 @@ html.dark.malt {
   --color-tab-selected: #3a3018;
   --color-accent-soft: #3a3018;
   --color-accent-tint: #3a3018;
-  --color-accent-veil: #3a3018;
   --color-info-soft: #3a3018;
-  --color-nav-selected-gradient: linear-gradient(90deg, #3a3018 0%, #3a3018 100%);
   --color-info-soft-hover: #463a22;
   --color-info-track: #5c4a28;
   --color-selection: #a06a20;
@@ -393,7 +368,6 @@ html.dark.malt {
   --color-primary: #fcc96b;
   --color-accent-hover: #e8b04a;
   --color-primary-hover: #e8b04a;
-  --color-accent-active: #f8dc9a;
   --color-primary-active: #f8dc9a;
   --color-link: #f0c36a;
   --color-info: #f0c36a;
@@ -416,9 +390,6 @@ html.dark.malt {
   --color-danger-soft: #472324;
   --color-danger-soft-hover: #4f2729;
   --color-danger-track: #683638;
-  --color-heat-low: #3a3018;
-  --color-heat-mid: #5c4520;
-  --color-heat-high: #7a5a28;
   --color-io-read: #41b8f2;
   --color-chart-2: #41b8f2;
   --color-chart-gc: #41b8f2;
@@ -575,21 +546,10 @@ pre,
   font-variant-ligatures: none;
 }
 
-/*
-  Tailwind 预检会把 border-width 清成 0。终端和代码区靠边框画光标与选区，
-  这里把它们从预检里拉回来。只在 React 样式进入页面时生效。
-*/
-.xterm,
-.xterm *,
+/* 保留 CodeMirror 的光标与选区边框。 */
 .cm-editor,
 .cm-editor * {
   border-width: revert-layer;
-}
-
-.xterm,
-.xterm * {
-  --wails-draggable: no-drag;
-  -webkit-app-region: no-drag;
 }
 
 /* 自绘顶栏空白：拖动窗口。macOS 双击这块区域会最大化或还原（跟系统「标题栏双击」偏好，默认是缩放）。
@@ -669,7 +629,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
 @media (prefers-contrast: more) {
   html:not(.dark):not(.malt) body {
     --color-nav-selected: #2b66c7;
-    --color-nav-selected-gradient: linear-gradient(90deg, #2b66c7 0%, #3a72d4 50%, #4576e3 100%);
     --color-rail-label: #393939;
     --color-rail-icon: #4b4b4b;
     --color-primary: #2b66c7;
@@ -703,16 +662,21 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   @apply bg-surface;
 }
 
-/* 侧栏边缘平时靠底色区分，调宽时显示交互提示。 */
-.sidebar-splitter:hover .sidebar-splitter-line {
+/* 分隔条不占用内容宽度，实际拖动热区由 Resizable 扩展。 */
+.shell-columns > [data-separator]::after {
+  content: "";
+  @apply pointer-events-none absolute inset-y-0;
+}
+
+.shell-columns > [data-separator]:where(:hover, [data-separator="hover"])::after {
   @apply -left-px w-0.5 bg-ring;
 }
 
-.sidebar-splitter.is-keyboard-navigation:focus-visible .sidebar-splitter-line {
+.shell-columns > [data-separator]:where(:focus-visible)::after {
   @apply -left-px w-0.5 bg-accent;
 }
 
-.sidebar-splitter.is-active .sidebar-splitter-line {
+.shell-columns > [data-separator="active"]::after {
   @apply -left-[1.5px] w-[3px] bg-accent;
 }
 
