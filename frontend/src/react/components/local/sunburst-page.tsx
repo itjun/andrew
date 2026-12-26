@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import { detectAppOs } from "@/react/lib/platform";
 import { Page } from "@/react/components/page";
@@ -18,12 +18,11 @@ import { formatErr } from "@/utils/format";
 export function LocalSunburstPage() {
   const [path, setPath] = useState("");
   const [lastLive, setLive] = useState<DiskSnapshot["tree"]>();
-  const [snapshot, setSnapshot] = useState<DiskSnapshot>();
+  const [snapshot, setSnapshot] = useState<DiskSnapshot & { round: number }>();
   const [previous, setPrevious] = useState<DiskSnapshot>();
   const [isStopped, setStopped] = useState(false);
   const [round, setRound] = useState(0);
   const [start, setStart] = useState(0);
-  const filled = useRef(new Set<string>());
   const scan = useLocalStorageScan("sunburst", (result, isStop) => {
     setStopped(isStop && (result.state === "idle" || result.finishedAt * 1000 === snapshot?.time));
     if (!isStop) {
@@ -68,31 +67,30 @@ export function LocalSunburstPage() {
     if (isRunning && root.data) setLive(root.data);
     if (!isRunning && !root.isLoading) setLive(undefined);
   }, [isRunning, root.data, root.isLoading]);
+  const isCurrent = snapshot?.round === round && snapshot.time === finished;
   // 完整树到达前留在本轮，即使扫描结束得很快，还没收到第一帧。
   const isFinishing =
     isDone &&
     !isStopped &&
     !root.isError &&
-    (!!lastLive || (round > 0 && snapshot?.time !== finished));
+    (!!lastLive || (round > 0 && !isCurrent));
   const isLive = isRunning || isFinishing;
   const live = isLive ? root.data ?? lastLive : undefined;
   const visibleSnapshot = isLive ? undefined : snapshot;
-  const applied = useRef("");
   useEffect(() => {
     if (!root.data || !isDone || isPending || isStopped) return;
-    const id = round + "-" + finished;
-    if (applied.current === id) return;
-    applied.current = id;
-    filled.current.clear();
+    if (isCurrent) return;
     setPath("");
     setPrevious(snapshot);
     setSnapshot({
+      round,
       tree: root.data,
       time: finished,
       elapsed: Math.max(0, finished - started),
     });
   }, [
     root.data,
+    isCurrent,
     isDone,
     isPending,
     isStopped,
@@ -102,47 +100,36 @@ export function LocalSunburstPage() {
     snapshot,
   ]);
 
-  useEffect(() => {
-    // 等完整树替换实时树后再下钻。
-    if (
-      !path ||
-      !snapshot ||
-      !isDone ||
-      isLive ||
-      isPending ||
-      filled.current.has(path)
-    )
-      return;
+  // 停止扫描时后端会恢复上次完整结果。仍用新轮次隔离迟到的请求。
+  const target = useMemo(() => {
+    if (!path || !snapshot || isLive || isPending || !isDone) return "";
+    if (!isCurrent && !(isStopped && snapshot.time === finished)) return "";
     const node = findSunburstNode(snapshot.tree, path);
-    if (!node) {
-      setPath("");
-      return;
-    }
-    if (sunburstChildDepth(node) >= SUNBURST_RINGS) return;
-    let isIgnored = false;
-    api
-      .localSysStorageSunburst(path, SUNBURST_RINGS)
-      .then((sub) => {
-        if (isIgnored) return;
-        filled.current.add(path);
-        setSnapshot({
-          ...snapshot,
-          tree: graftSunburstNode(snapshot.tree, path, sub),
-        });
-      })
-      .catch((err) => {
-        if (!isIgnored) setError(formatErr(err));
-      });
-    return () => {
-      isIgnored = true;
-    };
-  }, [snapshot, path, isDone, isLive, isPending]);
+    if (!node) return null;
+    if (node === snapshot.tree || node.isSubtreeLoaded || sunburstChildDepth(node) >= SUNBURST_RINGS) return "";
+    return path;
+  }, [path, snapshot, isLive, isPending, isDone, isCurrent, isStopped, finished]);
+  const subtree = useQuery({
+    queryKey: ["local-storage-subtree", round, finished, target, SUNBURST_RINGS],
+    queryFn: () => api.localSysStorageSunburst(path, SUNBURST_RINGS),
+    enabled: !!target,
+    retry: false, networkMode: "always", gcTime: 0, structuralSharing: false,
+    refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  useEffect(() => {
+    if (target === null) setPath("");
+    if (!target || !subtree.data || !snapshot) return;
+    setSnapshot({
+      ...snapshot,
+      tree: graftSunburstNode(snapshot.tree, target, subtree.data),
+    });
+  }, [target, subtree.data, snapshot]);
 
   const issue =
     error ||
     s?.error ||
-    (status.error || root.error
-      ? formatErr(status.error || root.error)
+    (status.error || root.error || subtree.error
+      ? formatErr(status.error || root.error || subtree.error)
       : undefined);
   const denied = s?.deniedDirs || 0;
   const os = detectAppOs();

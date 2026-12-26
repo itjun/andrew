@@ -3,7 +3,7 @@ html.dark:not(.malt) .ds-scan {
   color: white;
   background: #326dd0;
 }
-html.dark:not(.malt) .ds-modes [aria-pressed="true"] {
+html.dark:not(.malt) .ds-modes [aria-checked="true"] {
   background: #404550;
 }
 .ds-canvas [data-node] {
@@ -16,21 +16,6 @@ html.dark:not(.malt) .ds-modes [aria-pressed="true"] {
 .ds-canvas .ds-tiles [data-node]:hover,
 .ds-tiles .ds-highlight {
   box-shadow: inset 0 0 0 2px var(--color-ink);
-}
-.ds-space:has(.ds-canvas [data-node]:hover) .ds-tooltip {
-  display: block;
-}
-.ds-tooltip div, .ds-menu { box-shadow: 0 5px 22px #0002; }
-.ds-tooltip div {
-  animation: ds-tip 0.13s 0.26s both;
-}
-@keyframes ds-tip {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 .ds-canvas[data-busy="true"] [data-node] {
   cursor: default;

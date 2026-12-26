@@ -118,6 +118,15 @@ describe("sunburst-tree", () => {
     expect(crumbs.map((c) => c.name)).toEqual(["本机", "Users", "~", "Lib"]);
   });
 
+  test("补齐子目录只替换本分支，保留其余盘符和已有目录信息", () => {
+    const path = "D:\\Games";
+    const next = graftSunburstNode(winRoot, path, { name: "", path, size: 0, children: [] });
+    expect(next.children![0]).toBe(winRoot.children![0]);
+    expect(findSunburstNode(next, path)).toMatchObject({ name: "Games", size: 250, isDir: true, isSubtreeLoaded: true });
+    expect(findSunburstNode(winRoot, path)?.isSubtreeLoaded).toBeUndefined();
+    expect(graftSunburstNode(next, "/missing", sample)).toBe(next);
+  });
+
   test("macOS virtual root crumbs skip fake Users", () => {
     const crumbs = sunburstCrumbsFromTree(
       macVirtualRoot,

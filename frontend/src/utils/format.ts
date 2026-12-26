@@ -30,18 +30,12 @@ export function formatBytes(bytes: number, decimals = 1): string {
   return `${parseFloat((bytes / Math.pow(k, idx)).toFixed(decimals))} ${BYTE_UNITS[idx]}`;
 }
 
-/** 扇形图中心数字。对齐 SquirrelDisk `fmt_size`：1000 进制，≥100 不留小数，否则一位。 */
-export function formatBytesScan(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  if (bytes < 1000) return `${Math.round(bytes)} B`;
-  let v = bytes;
-  let unit = 0;
-  while (v >= 1000 && unit < BYTE_UNITS.length - 1) {
-    v /= 1000;
-    unit += 1;
-  }
-  const text = v >= 100 ? v.toFixed(0) : v.toFixed(1);
-  return `${text} ${BYTE_UNITS[unit]}`;
+/** 对齐 SquirrelDisk fmt_count_compact：321k、2.73M。 */
+export function formatScanCount(n: number): string {
+  const count = Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  if (count < 1000) return String(count);
+  if (count < 1_000_000) return `${Math.floor(count / 1000)}k`;
+  return `${(Math.floor(count / 10_000) / 100).toFixed(2)}M`;
 }
 
 /** 磁盘容量：十进制（1000）单位，与 macOS「储存空间」口径一致 */

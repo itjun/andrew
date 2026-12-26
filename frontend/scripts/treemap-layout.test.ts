@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { listChildrenForSide } from "../src/react/components/storage/sunburst-layout";
-import { hitTestTreemap, layoutTreemap, squarify } from "../src/react/components/storage/treemap-layout";
+import { decorateTree } from "../src/react/components/storage/sunburst-colors";
+import { layoutTreemap, squarify } from "../src/react/components/storage/treemap-layout";
 import type { SunburstNode } from "../src/react/components/storage/sunburst-types";
 
 describe("squarify", () => {
@@ -39,18 +39,21 @@ describe("layoutTreemap", () => {
         { name: "b", path: "/b", size: 20, isDir: true },
       ],
     };
-    const tiles = layoutTreemap(root, 800, 600, 4, 0);
+    const decorated = decorateTree(root, true, new Map(), "settle", "malt");
+    const tiles = layoutTreemap(decorated, 800, 600, 4, 0);
     expect(tiles.some((tile) => tile.path === "/a" && tile.isNested)).toBe(true);
     expect(tiles.some((tile) => tile.path === "/a/x" && tile.depth >= 2)).toBe(true);
-    const side = listChildrenForSide(root);
-    for (const row of side) {
+    for (const row of decorated.children!) {
       const tile = tiles.find((item) => item.depth === 1 && item.path === row.path);
       expect(tile?.color).toBe(row.color);
     }
     const nested = tiles.find((tile) => tile.path === "/a/x")!;
     const parent = tiles.find((tile) => tile.path === "/a")!;
-    expect(hitTestTreemap(tiles, nested.x + 1, nested.y + 1)?.path).toBe("/a/x");
-    expect(hitTestTreemap(tiles, parent.x + 4, parent.y + 4)?.path).toBe("/a");
+    expect(nested.parentKey).toBe(parent.key);
+    expect(nested.x).toBeGreaterThanOrEqual(parent.x);
+    expect(nested.y).toBeGreaterThan(parent.y);
+    expect(nested.x + nested.w).toBeLessThanOrEqual(parent.x + parent.w);
+    expect(nested.y + nested.h).toBeLessThanOrEqual(parent.y + parent.h);
   });
 
   test("puts free space on the side of the root", () => {

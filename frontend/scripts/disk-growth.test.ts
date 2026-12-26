@@ -172,7 +172,7 @@ for (const theme of ["classic", "malt"] as const) {
     expect(arc.grow).toBeLessThan(1);
     expect(tile.alpha).toBeGreaterThan(0);
     expect(tile.alpha).toBeLessThan(1);
-    expect(arc.color).toBe(previous.children![1].color);
+    expect(previous.children![1].color).toBe(arc.color);
     expect(tile.color).toBe(arc.color);
     update(tree());
     const end = step(0.016);

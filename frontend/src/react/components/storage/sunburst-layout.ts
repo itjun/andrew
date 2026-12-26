@@ -17,21 +17,16 @@ export function sunburstGeometry(size: number, rings = SUNBURST_RINGS): Sunburst
   const radius = size / 2;
   const r0 = radius * 0.32;
   const ring = (radius - r0) / Math.max(rings, 1);
-  return { cx: radius, cy: radius, r0, ring };
+  return { r0, ring };
 }
 
-export function sunburstRadii(geo: SunburstGeometry, depth: number): { inner: number; outer: number } {
+function sunburstRadii(geo: SunburstGeometry, depth: number): { inner: number; outer: number } {
   const d = Math.max(0, depth);
   if (d < 1) {
     return { inner: 0, outer: geo.r0 };
   }
   const inner = geo.r0 + (d - 1) * geo.ring;
   return { inner, outer: inner + geo.ring };
-}
-
-/** 可用空间扇区铺满全部环，避免外环留白让圆看起来缺一块。 */
-export function sunburstFreeRadii(geo: SunburstGeometry, rings = SUNBURST_RINGS): { inner: number; outer: number } {
-  return { inner: geo.r0, outer: geo.r0 + Math.max(rings, 1) * geo.ring };
 }
 
 export function layoutSunburst(
@@ -173,124 +168,4 @@ export function grownRadii(inner: number, outer: number, grow = 1) {
   const t = Math.min(1, Math.max(0, grow));
   const g = 1 - (1 - t) ** 3;
   return { inner, outer: inner + (outer - inner) * g };
-}
-
-export function segRadii(
-  geo: SunburstGeometry,
-  depth: number,
-  opts?: { fullRings?: boolean; toRim?: boolean; rings?: number; grow?: number },
-) {
-  const rings = opts?.rings ?? SUNBURST_RINGS;
-  const base = opts?.fullRings ? sunburstFreeRadii(geo, rings) : sunburstRadii(geo, depth);
-  const rim = geo.r0 + Math.max(rings, 1) * geo.ring;
-  const outer = opts?.toRim ? Math.max(base.outer, rim) : base.outer;
-  const radii = { inner: base.inner, outer };
-  if (opts?.grow == null || opts.fullRings) return radii;
-  return grownRadii(radii.inner, radii.outer, opts.grow);
-}
-
-export function arcPath(
-  geo: SunburstGeometry,
-  depth: number,
-  a0: number,
-  a1: number,
-  opts?: { fullRings?: boolean; rings?: number; inner?: number; outer?: number },
-): string {
-  const { inner, outer } =
-    opts?.inner != null && opts?.outer != null
-      ? { inner: opts.inner, outer: opts.outer }
-      : opts?.fullRings
-        ? sunburstFreeRadii(geo, opts.rings ?? SUNBURST_RINGS)
-        : sunburstRadii(geo, depth);
-  if (a1 - a0 >= TAU - 1e-6) {
-    // 满环：两段半圆拼成
-    const mid = a0 + Math.PI;
-    return (
-      ringSlice(geo.cx, geo.cy, inner, outer, a0, mid) +
-      " " +
-      ringSlice(geo.cx, geo.cy, inner, outer, mid, a0 + TAU)
-    );
-  }
-  return ringSlice(geo.cx, geo.cy, inner, outer, a0, a1);
-}
-
-function polar(cx: number, cy: number, r: number, a: number): [number, number] {
-  return [cx + Math.sin(a) * r, cy - Math.cos(a) * r];
-}
-
-function ringSlice(
-  cx: number,
-  cy: number,
-  r0: number,
-  r1: number,
-  a0: number,
-  a1: number,
-): string {
-  const large = a1 - a0 > Math.PI ? 1 : 0;
-  const [x0, y0] = polar(cx, cy, r1, a0);
-  const [x1, y1] = polar(cx, cy, r1, a1);
-  const [x2, y2] = polar(cx, cy, r0, a1);
-  const [x3, y3] = polar(cx, cy, r0, a0);
-  if (r0 < 0.5) {
-    return `M${x0} ${y0} A${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L${cx} ${cy} Z`;
-  }
-  return `M${x0} ${y0} A${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 ${large} 0 ${x3} ${y3} Z`;
-}
-
-export function hitTestSunburst(
-  segs: SunburstSeg[],
-  geo: SunburstGeometry,
-  x: number,
-  y: number,
-  opts?: { freeFullRings?: boolean },
-): SunburstSeg | null {
-  const dx = x - geo.cx;
-  const dy = y - geo.cy;
-  const r = Math.hypot(dx, dy);
-  let ang = Math.atan2(dx, -dy);
-  if (ang < 0) ang += TAU;
-  const freeFull = opts?.freeFullRings === true;
-  for (let i = segs.length - 1; i >= 0; i--) {
-    const s = segs[i];
-    if (s.depth < 1) continue;
-    const grow = (s as SunburstSeg & { grow?: number }).grow;
-    const full = s.kind === "free" && freeFull;
-    const { inner, outer } = segRadii(geo, s.depth, {
-      fullRings: full,
-      toRim: !full && !!s.toRim,
-      grow: full ? undefined : grow,
-    });
-    if (r < inner || r > outer) continue;
-    if (ang >= s.a0 && ang < s.a1) return s;
-  }
-  return null;
-}
-
-export function listChildrenForSide(
-  root: SunburstNode,
-  _freeBytes = 0,
-): {
-  name: string;
-  path: string;
-  size: number;
-  color: string;
-  isDir: boolean;
-  isAggregate?: boolean;
-  canDrill: boolean;
-  node?: SunburstNode;
-}[] {
-  if (!root.children?.[0]?.color) root = decorateTree(root, false, new Map());
-  const kids = [...(root.children || [])].filter((c) => (c.size || 0) > 0);
-  return kids.map((c) => {
-    return {
-      name: c.name,
-      path: c.path || "",
-      size: c.size || 0,
-      color: c.color!,
-      isDir: !!c.isDir,
-      isAggregate: c.isAggregate,
-      canDrill: !!c.isDir && !c.isAggregate && !!(c.children && c.children.length) && !!c.path,
-      node: c,
-    };
-  });
 }

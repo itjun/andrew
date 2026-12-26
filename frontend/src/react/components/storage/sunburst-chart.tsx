@@ -31,23 +31,19 @@ export function SunburstChart({
         if (size < 100 || s.alpha < 0.01 || s.grow <= 0) return null;
         const { d, x, y, angle, font, isVisible } = sector(s);
         if (!d) return null;
+        const label = s.members ? `${s.name} ${formatBytesSI(s.size)}` : undefined;
         return (
           <g key={s.key} opacity={s.alpha}>
             <path
               data-node={s.key}
+              aria-label={label}
               transform={`translate(${size / 2} ${size / 2})`}
               d={d}
               fill={s.color}
               onClick={
                 s.members && onGroup ? () => onGroup(s.members!) : undefined
               }
-            >
-              {s.members && (
-                <title>
-                  {s.name} {formatBytesSI(s.size)}
-                </title>
-              )}
-            </path>
+            />
             {isVisible && (
               <text
                 pointerEvents="none"
@@ -73,7 +69,7 @@ export function SunburstChart({
         {paths}
       </svg>
       <Button variant="plain"
-        className="ds-center absolute inset-0 m-auto flex flex-col gap-1.5 rounded-full [&_span]:min-w-0 [&_span]:max-w-[93%] [&_span]:truncate [&_span]:text-[clamp(10px,1.15cqw,14px)] [&_span]:text-muted"
+        className="absolute inset-0 m-auto flex flex-col gap-1.5 rounded-full [&_span]:min-w-0 [&_span]:max-w-[93%] [&_span]:truncate [&_span]:text-[clamp(10px,1.15cqw,14px)] [&_span]:text-muted"
         style={{
           width: size * 0.3,
           height: size * 0.3,

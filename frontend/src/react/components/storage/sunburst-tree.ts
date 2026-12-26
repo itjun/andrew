@@ -6,8 +6,8 @@ export type SunburstCrumb = { name: string; path: string };
 export function findSunburstNode(root: SunburstNode, path: string): SunburstNode | null {
   if (!path || path === root.path) return root;
   const queue = [...(root.children || [])];
-  while (queue.length) {
-    const n = queue.shift()!;
+  for (let i = 0; i < queue.length; i++) {
+    const n = queue[i];
     if (n.path === path) return n;
     if (n.children?.length) queue.push(...n.children);
   }
@@ -29,35 +29,32 @@ export function graftSunburstNode(root: SunburstNode, path: string, subtree: Sun
   if (!path || path === root.path) {
     return {
       ...subtree,
+      isSubtreeLoaded: true,
       freeBytes: subtree.freeBytes ?? root.freeBytes,
       children: subtree.children ?? root.children,
     };
   }
-  return mapSunburstNode(root, (n) => {
-    if (n.path !== path) return n;
-    return {
-      ...n,
-      name: subtree.name || n.name,
-      size: subtree.size || n.size,
-      isDir: subtree.isDir ?? n.isDir,
+  const children = root.children;
+  if (!children?.length) return root;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    const next = child.path === path ? {
+      ...child,
+      isSubtreeLoaded: true,
+      name: subtree.name || child.name,
+      size: subtree.size || child.size,
+      isDir: subtree.isDir ?? child.isDir,
       isAggregate: subtree.isAggregate,
       freeBytes: subtree.freeBytes,
-      children: subtree.children ?? n.children,
-    };
-  });
-}
-
-function mapSunburstNode(node: SunburstNode, map: (n: SunburstNode) => SunburstNode): SunburstNode {
-  const next = map(node);
-  if (!next.children?.length) return next;
-  let changed = next !== node;
-  const kids = next.children.map((c) => {
-    const mapped = mapSunburstNode(c, map);
-    if (mapped !== c) changed = true;
-    return mapped;
-  });
-  if (!changed && next === node) return node;
-  return { ...next, children: kids };
+      children: subtree.children ?? child.children,
+    } : graftSunburstNode(child, path, subtree);
+    if (next === child) continue;
+    // 路径唯一，命中后只复制从该目录到根的分支。
+    const updated = children.slice();
+    updated[i] = next;
+    return { ...root, children: updated };
+  }
+  return root;
 }
 
 /** 识别路径分隔符：Windows 盘符或含 `\` 时用反斜杠。 */

@@ -74,6 +74,9 @@ function mixWhite(hex: string, ratio: number) {
   );
 }
 
+// 只缓存固定调色板和预设色阶的组合，目录数量不会增加缓存上限。
+const tones = new Map<string, string>();
+
 function tone(
   isDark: boolean,
   family: number,
@@ -87,7 +90,13 @@ function tone(
     if (depth === 1) return base;
     if (family === 0) return maltCoral[(index + depth - 2) % maltCoral.length];
     if (family === 1) return maltTeal[(index + depth - 2) % maltTeal.length];
-    return mixWhite(base, 0.18 + 0.08 * (index % 4));
+    const key = base + ":" + (index % 4);
+    let color = tones.get(key);
+    if (!color) {
+      color = mixWhite(base, 0.18 + 0.08 * (index % 4));
+      tones.set(key, color);
+    }
+    return color;
   }
   const palette = isDark ? dark : light;
   const sets = families;
@@ -102,7 +111,11 @@ function tone(
         : 0.18
       : (depth === 3 ? 0.25 : 0.47) +
         [0.035, -0.15, 0.16, -0.08, 0.11][index % 5];
-  return (
+  if (shade === 0) return base;
+  const key = base + (isDark ? -shade : shade);
+  const saved = tones.get(key);
+  if (saved) return saved;
+  const color =
     "#" +
     channels(base)
       .map((v) =>
@@ -110,8 +123,9 @@ function tone(
           .toString(16)
           .padStart(2, "0"),
       )
-      .join("")
-  );
+      .join("");
+  tones.set(key, color);
+  return color;
 }
 
 // 同一路径只分配一次色系和生长起点。父目录先展开，兄弟分支交错出现。

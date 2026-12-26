@@ -92,7 +92,6 @@ body:has(.shell-content[data-workspace-toolbar]) {
 .text-page-header,
 .host-form-heading,
 .shell-app-toolbar,
-.disk-space-toolbar.drag-region,
 .disk-space-pathbar.drag-region {
   --wails-draggable: drag;
   -webkit-app-region: drag;
@@ -110,7 +109,6 @@ body:has(.shell-content[data-workspace-toolbar]) {
 .text-page-header :is(button, a, input, textarea, select, label, [role="button"], [role="tab"]),
 .host-form-heading :is(button, a, input, textarea, select, label, [role="button"]),
 .shell-app-toolbar :is(button, a, input, textarea, select, label, [role="button"]),
-.disk-space-toolbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag),
 .disk-space-pathbar.drag-region :is(button, a, input, textarea, select, label, [role="button"], .no-drag) {
   --wails-draggable: no-drag;
   -webkit-app-region: no-drag;

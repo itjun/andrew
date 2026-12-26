@@ -1,8 +1,12 @@
+import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react-dom";
+import { createPortal } from "react-dom";
 import { ActionMenu, MenuItem } from "../ui/action-menu";
 import { cn } from "@/react/lib/utils";
-import { NativeSelect, NativeSelectOption } from "@/react/components/ui/native-select";
-import { Button } from "@/react/components/ui/button";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TooltipContent } from "@/react/components/ui/tooltip";
+import { Select } from "@/react/components/ui/select";
+import { RadioGroup } from "@/react/components/ui/radio-group";
+import { Button, buttonVariants } from "@/react/components/ui/button";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   ArrowLeft,
   ArrowDown,
@@ -26,8 +30,8 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { copyText } from "@/utils/clipboard";
-import { formatBytesSI as bytes } from "@/utils/format";
+import { useCopyFeedback } from "@/react/lib/use-copy-feedback";
+import { formatBytesSI as bytes, formatScanCount } from "@/utils/format";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { isMacPlatform } from "@/react/lib/platform";
 import { updateSettings, useSettings } from "@/react/state/settings";
@@ -35,7 +39,6 @@ import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
 import { SunburstChart } from "./sunburst-chart";
 import { TreemapChart } from "./treemap-chart";
 import { percent } from "./chart-motion";
-import { formatScanCount } from "./scan-pill";
 import { decorateTree } from "./sunburst-colors";
 import {
   findSunburstNode,
@@ -54,9 +57,9 @@ import "./disk-space.css";
 // 表头和目录按钮共用四列。窄窗下同步收紧占比和大小列。
 const directoryColumns = "grid w-full grid-cols-[minmax(0,1fr)_59px_82px_13px] items-center gap-1 px-(--pad) text-right @max-[761px]:grid-cols-[minmax(0,1fr)_52px_73px_10px]";
 const pathAction = "gap-1.5 text-muted enabled:hover:text-link";
-const chartMode = "h-[27px] w-18 gap-1.5 rounded-panel text-muted enabled:hover:text-link aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:text-link @max-[951px]:w-15 @max-[761px]:w-11 @max-[761px]:[&_svg]:hidden";
+const chartMode = "h-[27px] w-18 gap-1.5 rounded-panel text-muted enabled:hover:text-link aria-checked:bg-surface aria-checked:font-semibold aria-checked:text-link @max-[951px]:w-15 @max-[761px]:w-11 @max-[761px]:[&_svg]:hidden";
 const contextAction = "h-auto justify-start gap-1.5 px-2.5 py-[5px] enabled:hover:bg-item-selected";
-const diskPopup = "max-w-[270px] rounded-[8px] border border-line-strong bg-surface text-[12px] leading-[1.7] wrap-anywhere text-ink";
+const diskPopup = "max-w-[270px] rounded-panel border border-line-strong bg-surface text-[12px] leading-[1.7] wrap-anywhere text-ink";
 
 type Volume = { mount: string; total: number; used: number; avail: number };
 type Props = {
@@ -112,56 +115,54 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
   const ratio = (n: number) =>
     Math.min(100, (n / Math.max(1, v.total)) * 100) + "%";
   const total = tree?.children?.reduce((sum, n) => sum + n.size, 0) || 0;
+  const isSelectable = mounts && mounts.length > 1;
+  const driveClass = "no-drag flex w-[15cqw] min-w-[134px] items-center gap-[13px] text-link focus-visible:outline-2 focus-visible:outline-link @max-[761px]:min-w-[105px] @max-[761px]:gap-1.5";
+  const drive = (
+    <>
+      <HardDrive size={30} />
+      <span className="min-w-0 truncate">
+        <strong className="block min-w-0 truncate text-[16px] text-ink @max-[761px]:text-[14px]">
+          {host
+            ? v.mount === "/"
+              ? "根分区　/"
+              : v.mount || "暂无分区"
+            : "本机"}
+          {isSelectable && <ChevronDown className="ml-[5px] inline" size={15} />}
+        </strong>
+        <span className="text-[12px] text-muted">
+          {host ||
+            (p.roots?.length ? p.roots.length + " 个扫描目录" : "本机磁盘")}
+        </span>
+      </span>
+    </>
+  );
   return (
     <header
-      className={"ds-volume flex h-[74px] flex-none items-center gap-[3cqw] border-b border-line px-6 @max-[951px]:gap-4 @max-[951px]:px-3.5 @max-[761px]:gap-[9px] @max-[761px]:text-[12px] " + (!host ? "disk-space-pathbar drag-region" : "")}
+      className={"flex h-[74px] flex-none items-center gap-[3cqw] border-b border-line px-6 @max-[951px]:gap-4 @max-[951px]:px-3.5 @max-[761px]:gap-[9px] @max-[761px]:text-[12px] " + (!host ? "disk-space-pathbar drag-region" : "")}
     >
-      <div className="ds-drive no-drag relative flex w-[15cqw] min-w-[134px] items-center gap-[13px] text-link focus-within:outline-2 focus-within:outline-link @max-[761px]:min-w-[105px] @max-[761px]:gap-1.5">
-        <HardDrive size={30} />
-        <div className="min-w-0 truncate">
-          <strong className="block min-w-0 truncate text-[16px] text-ink @max-[761px]:text-[14px]">
-            {host
-              ? v.mount === "/"
-                ? "根分区　/"
-                : v.mount || "暂无分区"
-              : "本机"}
-            {mounts && mounts.length > 1 && <ChevronDown className="ml-[5px] inline" size={15} />}
-          </strong>
-          <span className="text-[12px] text-muted">
-            {host ||
-              (p.roots?.length ? p.roots.length + " 个扫描目录" : "本机磁盘")}
-          </span>
-        </div>
-        {mounts && mounts.length > 1 && (
-          <NativeSelect className="absolute inset-0 w-full opacity-0"
-            aria-label="挂载点"
-            value={v.mount}
-            disabled={isBusy}
-            onChange={(e) => onMount?.(e.target.value)}
-          >
-            {mounts.map((d) => (
-              <NativeSelectOption key={d.mount} value={d.mount}>
-                {d.mount}　{bytes(d.used)} / {bytes(d.total)}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        )}
-      </div>
-      <div className="ds-capacity flex-1 text-muted whitespace-nowrap [&_b]:text-ink">
+      {isSelectable ? (
+        <Select
+          aria-label="挂载点" value={v.mount} disabled={isBusy}
+          trigger={<Button variant="unstyled" className={`${driveClass} cursor-pointer text-left disabled:cursor-not-allowed`}>{drive}</Button>}
+          onChange={mount => onMount?.(mount)}
+          options={mounts.map(d => ({ value: d.mount, label: `${d.mount}　${bytes(d.used)} / ${bytes(d.total)}` }))}
+        />
+      ) : <div className={driveClass}>{drive}</div>}
+      <div className="flex-1 text-muted whitespace-nowrap [&_b]:text-ink">
         <div className="flex items-center gap-[7px] @max-[951px]:gap-1">
           已用 <b>{v.total ? bytes(v.used) : "—"}</b>{" "}
           <span className="@max-[761px]:hidden">/ {v.total ? bytes(v.total) : "—"}</span>{" "}
-          <em className="ml-[5px] font-medium text-link not-italic">{percent(v.used, v.total)}</em>
+          <em className="ml-[5px] font-semibold text-link not-italic">{percent(v.used, v.total)}</em>
           <span className="ml-auto">
             可用 <b>{v.total ? bytes(v.avail) : "—"}</b>
           </span>
         </div>
-        <div className="ds-meter h-[9px] mt-2.5 bg-raised rounded-[8px] overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
+        <div className="h-[9px] mt-2.5 bg-raised rounded-[8px] overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
           <div className="flex h-full items-center bg-line-strong" style={{ width: ratio(v.used) }}>
             {tree?.children?.map((n) => (
               <i
                 key={n.key}
-                title={n.name + " " + bytes(n.size)}
+                data-tip={n.name + " " + bytes(n.size)}
                 style={{
                   background: n.color,
                   width: (n.size / Math.max(1, v.used, total)) * 100 + "%",
@@ -214,11 +215,11 @@ function ScanStatus({ p, onDetails }: { p: Props; onDetails: () => void }) {
             ? "已完成"
             : "未扫描";
   return (
-    <footer className="ds-status flex items-center text-muted border-t border-line h-[37px] gap-[11px] flex-none whitespace-nowrap overflow-auto py-0 px-5.5 text-[12px] @max-[951px]:gap-2 @max-[951px]:px-3">
+    <footer className="flex items-center text-muted border-t border-line h-[37px] gap-[11px] flex-none whitespace-nowrap overflow-auto py-0 px-5.5 text-[12px] @max-[951px]:gap-2 @max-[951px]:px-3">
       {started ? (
         <i className="scan-dot size-[7px] rounded-full bg-link" />
       ) : warning || error ? (
-        <Info className="ds-warn text-warn" size={15} />
+        <Info className="text-warn" size={15} />
       ) : (
         <CircleCheck size={15} />
       )}
@@ -281,7 +282,7 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
             <X size={18} />
           </Button>
         </div>
-        <dl className="ds-facts grid grid-cols-[90px_minmax(0,1fr)] gap-3 text-[13px] my-5 mx-0 wrap-anywhere whitespace-pre-line [&_dt]:text-muted">
+        <dl className="grid grid-cols-[90px_minmax(0,1fr)] gap-3 text-[13px] my-5 mx-0 wrap-anywhere whitespace-pre-line [&_dt]:text-muted">
           <dt>{p.host ? "挂载点" : "扫描位置"}</dt>
           <dd>{p.host ? p.host + "　" + v.mount : "本机"}</dd>
           {started && (
@@ -328,8 +329,8 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
           <>
             <b>较上次{delta(s.tree.size - previous.tree.size)}</b>
             {changes.map((c) => (
-              <div className="ds-change flex justify-between gap-2.5 text-[12px] mt-[9px] wrap-anywhere [&_span:last-child]:flex-none" key={c.path}>
-                <span title={c.path}>{middleTruncatePath(c.path, 32)}</span>
+              <div className="flex justify-between gap-2.5 text-[12px] mt-[9px] wrap-anywhere [&_span:last-child]:flex-none" key={c.path}>
+                <span data-tip={c.path}>{middleTruncatePath(c.path, 32)}</span>
                 <span>
                   {c.label} {c.amount > 0 ? "+" : "−"}
                   {bytes(Math.abs(c.amount))}
@@ -340,6 +341,75 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function chartNode(target: EventTarget) {
+  return target instanceof Element ? target.closest<HTMLElement>("[data-node]") : null;
+}
+
+type ChartPointer = { x: number; y: number; follow?: () => void };
+
+// 只有提示跟随指针，图表与目录列表只在命中节点改变时更新。
+function DiskTooltip({ pointer, group, isKeyboard, children }: {
+  pointer: RefObject<ChartPointer>;
+  group?: Element;
+  isKeyboard?: boolean;
+  children: ReactNode;
+}) {
+  const reference = useMemo(() => ({
+    getBoundingClientRect: () => new DOMRect(pointer.current.x, pointer.current.y),
+  }), [pointer]);
+  const { refs, floatingStyles, isPositioned, placement, middlewareData, update } = useFloating({
+    elements: { reference: isKeyboard && group ? group : reference },
+    strategy: "fixed",
+    placement: isKeyboard ? "top" : "bottom-start",
+    whileElementsMounted: autoUpdate,
+    middleware: [offset(isKeyboard ? 8 : { mainAxis: 16, crossAxis: 15 }), flip({ padding: 5, crossAxis: false }), shift({ padding: 5 })],
+  });
+  useLayoutEffect(() => {
+    const cursor = pointer.current;
+    let frame = 0;
+    cursor.follow = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    return () => {
+      cancelAnimationFrame(frame);
+      cursor.follow = undefined;
+    };
+  }, [pointer, update]);
+
+  const [label, setLabel] = useState("");
+  useLayoutEffect(() => {
+    if (!group) return;
+    // 扫描中的合并项会原地更新名称和大小。
+    const sync = () => setLabel(group.isConnected ? group.getAttribute("aria-label") ?? "" : "");
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(group, { attributes: true, attributeFilter: ["aria-label"] });
+    if (group.parentNode) observer.observe(group.parentNode, { childList: true });
+    return () => observer.disconnect();
+  }, [group]);
+
+  const style = { ...floatingStyles, visibility: isPositioned ? "visible" as const : "hidden" as const };
+  if (group) return label ? createPortal(
+    <TooltipContent ref={refs.setFloating} style={style} side={placement.startsWith("top") ? "top" : "bottom"}
+      arrowLeft={`calc(50% - ${middlewareData.shift?.x ?? 0}px)`}
+      className="react-popup z-[1000] max-w-80 whitespace-pre-line break-words rounded-panel">
+      {label}
+    </TooltipContent>, document.body,
+  ) : null;
+  return createPortal(
+    <div role="tooltip" ref={refs.setFloating}
+      className={`${diskPopup} z-35 pointer-events-none px-3 py-[9px]`}
+      style={style}>
+      {children}
+    </div>,
+    document.body,
   );
 }
 
@@ -360,9 +430,10 @@ export function SunburstView(p: Props) {
   const isDark = themeKey.startsWith("dark");
   const colorTheme = themeKey.endsWith("malt") ? "malt" : "classic";
   const [isDetails, setDetails] = useState(false);
-  const [copied, setCopied] = useState("");
+  const { copy, copied, isFailed } = useCopyFeedback("disk", [host, p.scanID, path]);
   const [group, setGroup] = useState<SunburstNode[]>();
-  const [hotKey, setHot] = useState("");
+  const [hover, setHover] = useState<{ key: string; isChart: boolean; group?: Element; isKeyboard?: boolean }>();
+  const hotKey = hover?.key ?? "";
   const [sort, setSort] = useState({ key: "size", dir: -1 });
   const [menu, setMenu] = useState<{
     node: SunburstNode;
@@ -372,8 +443,7 @@ export function SunburstView(p: Props) {
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
   const canvas = useRef<HTMLDivElement>(null);
   const crumbsRef = useRef<HTMLDivElement>(null);
-  const tip = useRef<HTMLDivElement>(null);
-  const timer = useRef<number>(0);
+  const pointer = useRef<ChartPointer>({ x: 0, y: 0 });
   const ranks = useMemo(() => new Map<string, number>(), [v.mount]);
   const source = snapshot?.tree || live;
   const [displayedID, setDisplayedID] = useState(p.scanID);
@@ -450,19 +520,23 @@ export function SunburstView(p: Props) {
       setBounds({ width: Math.floor(width), height: Math.floor(height) });
     });
     resize.observe(el);
-    return () => {
-      resize.disconnect();
-      clearTimeout(timer.current);
-    };
+    return () => resize.disconnect();
   }, []);
   useLayoutEffect(() => {
     const el = crumbsRef.current!;
     el.scrollLeft = el.scrollWidth;
-    setHot("");
+    setHover(undefined);
     setMenu(undefined);
   }, [path, diskChart, started]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      if (e.key === "Backspace" && e.target instanceof Element &&
+          !e.target.closest("input,textarea,[contenteditable=true]") &&
+          e.target.closest("[role=combobox],[role=listbox],[role=option],[role=menu]")) {
+        e.preventDefault();
+        return;
+      }
       if (e.key === "Escape") {
         setMenu(undefined);
         return;
@@ -475,7 +549,7 @@ export function SunburstView(p: Props) {
         menu ||
         e.repeat ||
         (e.target as HTMLElement)?.closest(
-          "input,textarea,select,[contenteditable=true],[role=dialog]",
+          "input,textarea,select,[contenteditable=true],[role=dialog],[role=combobox],[role=listbox],[role=menu]",
         )
       )
         return;
@@ -500,17 +574,6 @@ export function SunburstView(p: Props) {
     )
       onNavigate(n.path);
   }
-  async function copy(value: string) {
-    setMenu(undefined);
-    try {
-      await copyText(value);
-      setCopied(value);
-    } catch {
-      setCopied("复制失败");
-    }
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(""), 1400);
-  }
   function changeSort(key: string) {
     setSort({
       key,
@@ -529,14 +592,14 @@ export function SunburstView(p: Props) {
   const isUpEnabled = parent && !isBusy;
   return (
     <div className={cn(
-      "ds-space @container flex flex-col min-h-0 min-w-0 flex-1 overflow-hidden bg-surface text-ink text-[13px] tabular-nums",
+      "@container flex flex-col min-h-0 min-w-0 flex-1 overflow-hidden bg-surface text-ink text-[13px] tabular-nums",
       "[&_:is(button,select):enabled]:cursor-pointer [&_button]:whitespace-nowrap",
       "[&_button:focus-visible]:-outline-offset-2 [&_button:focus-visible]:outline-link",
       "[&_svg]:flex-none [&_:is(b,strong)]:font-semibold",
     )}>
       <VolumeBar p={p} tree={tree} />
-      <div className="ds-body grid grid-cols-[minmax(0,1fr)_clamp(300px,30%,360px)] min-h-0 flex-1 @max-[951px]:grid-cols-[minmax(0,1fr)_280px] @max-[761px]:grid-cols-[minmax(0,1fr)_247px]">
-        <section className="ds-visual min-w-0 min-h-0 flex flex-col">
+      <div className="grid grid-cols-[minmax(0,1fr)_clamp(300px,30%,360px)] min-h-0 flex-1 @max-[951px]:grid-cols-[minmax(0,1fr)_280px] @max-[761px]:grid-cols-[minmax(0,1fr)_247px]">
+        <section className="min-w-0 min-h-0 flex flex-col">
           <div className="ds-bar flex items-center h-12.5 py-0 px-5.5 gap-[9px] flex-none @max-[951px]:px-3">
             {isUpEnabled && (
               <Button variant="plain" className={pathAction}
@@ -547,12 +610,12 @@ export function SunburstView(p: Props) {
               </Button>
             )}
             <FolderOpen size={19} className="text-link" />
-            <div ref={crumbsRef} className="ds-crumbs flex items-center overflow-auto [scrollbar-width:none] gap-1.5">
+            <div ref={crumbsRef} className="flex items-center overflow-auto [scrollbar-width:none] gap-1.5">
               {crumbs.map((c, i) => (
                 <Button variant="plain" className={`${pathAction} disabled:text-[14px] disabled:font-semibold disabled:text-ink`}
                   key={c.path}
                   disabled={isBusy || i === crumbs.length - 1}
-                  title={c.path}
+                  data-tip={c.path}
                   onClick={() => onNavigate(c.path)}
                 >
                   {i > 0 && <ChevronRight size={14} />}
@@ -569,54 +632,50 @@ export function SunburstView(p: Props) {
                 )}
               </Button>
             )}
-            <div className="ds-modes flex items-center ml-auto bg-raised rounded-[8px] flex-none p-[3px]" role="group" aria-label="图表样式">
-              <Button variant="plain" className={chartMode}
-                aria-pressed={isFan}
-                onClick={() => updateSettings({ diskChart: "sunburst" })}
-              >
-                <ChartPie size={15} />
-                扇形
-              </Button>
-              <Button variant="plain" className={chartMode}
-                aria-pressed={!isFan}
-                onClick={() => updateSettings({ diskChart: "treemap" })}
-              >
-                <LayoutGrid size={15} />
-                方格
-              </Button>
-            </div>
+            <RadioGroup variant="plain" aria-label="图表样式" value={diskChart}
+              onChange={diskChart => updateSettings({ diskChart })}
+              className="ds-modes ml-auto flex flex-none items-center rounded-[8px] bg-raised p-[3px]"
+              itemClassName={buttonVariants({ variant: "plain", className: chartMode })}
+              options={[
+                { value: "sunburst", label: <><ChartPie size={15} />扇形</> },
+                { value: "treemap", label: <><LayoutGrid size={15} />方格</> },
+              ]} />
           </div>
           <div
             ref={canvas}
             className="ds-canvas flex-1 min-h-0 relative grid place-items-center my-1 mx-5 isolate overflow-hidden @max-[951px]:mx-2.5 @max-[951px]:my-0"
             data-busy={isBusy}
             onPointerMove={(e) => {
-              const key =
-                (e.target as Element).closest<HTMLElement>("[data-node]")
-                  ?.dataset.node || "";
-              setHot(key);
-              if (tip.current) {
-                tip.current.style.left =
-                  Math.max(5, Math.min(innerWidth - 282, e.clientX + 15)) +
-                  "px";
-                tip.current.style.top =
-                  (e.clientY + 108 > innerHeight
-                    ? e.clientY - 104
-                    : e.clientY + 16) + "px";
+              const target = chartNode(e.target);
+              const key = target?.dataset.node;
+              if (!target || !key) {
+                if (hover) setHover(undefined);
+                return;
+              }
+              pointer.current.x = e.clientX;
+              pointer.current.y = e.clientY;
+              pointer.current.follow?.();
+              if (!hover?.isChart || key !== hotKey || hover.isKeyboard || (hover.group && hover.group !== target)) {
+                setHover({ key, isChart: true, group: target.hasAttribute("aria-label") ? target : undefined });
               }
             }}
-            onPointerLeave={() => setHot("")}
+            onPointerLeave={() => setHover(undefined)}
+            onFocus={event => {
+              const target = chartNode(event.target);
+              if (target?.dataset.node && target.hasAttribute("aria-label") && target.matches(":focus-visible")) {
+                setHover({ key: target.dataset.node, isChart: true, group: target, isKeyboard: true });
+              }
+            }}
+            onBlur={() => { if (hover?.isKeyboard) setHover(undefined); }}
             onClick={(e) => {
-              const key = (e.target as Element).closest<HTMLElement>(
-                "[data-node]",
-              )?.dataset.node;
-              const n = key && nodes.get(key)?.node;
-              if (n) drill(n);
+              const node = nodes.get(chartNode(e.target)?.dataset.node ?? "")?.node;
+              if (node) drill(node);
             }}
             onContextMenu={(e) => {
-              if (!hot?.node.path) return;
+              const node = nodes.get(chartNode(e.target)?.dataset.node ?? "")?.node;
+              if (!node?.path) return;
               e.preventDefault();
-              setMenu({ node: hot.node, x: e.clientX, y: e.clientY });
+              setMenu({ node, x: e.clientX, y: e.clientY });
             }}
           >
             {root && rows.length ? (
@@ -635,7 +694,7 @@ export function SunburstView(p: Props) {
                 onUp={isUpEnabled ? () => onNavigate(parent.path) : undefined}
               />
             ) : (
-              <div className="ds-empty text-muted flex flex-col justify-center items-center gap-[15px]">
+              <div className="text-muted flex flex-col justify-center items-center gap-[15px]">
                 <HardDrive size={45} strokeWidth={1.4} />
                 {error
                   ? "无法显示扫描结果"
@@ -653,14 +712,14 @@ export function SunburstView(p: Props) {
               </div>
             )}
           </div>
-          <div className="ds-caption flex items-center text-muted h-[43px] flex-none justify-center gap-[9px] whitespace-nowrap py-0 px-3.5 text-[12px] overflow-hidden @max-[761px]:gap-1 [&>span]:truncate">
-            {copied === "复制失败" ? (
+          <div className="flex items-center text-muted h-[43px] flex-none justify-center gap-[9px] whitespace-nowrap py-0 px-3.5 text-[12px] overflow-hidden @max-[761px]:gap-1 [&>span]:truncate">
+            {isFailed ? (
               "复制失败"
             ) : isBusy && !hot ? (
               <>
                 <FolderOpen size={15} />
                 {snapshot ? "正在重新扫描" : "正在扫描"}
-                <span title={p.currentPath}>
+                <span data-tip={p.currentPath}>
                   {middleTruncatePath(p.currentPath || v.mount, 54)}
                 </span>
                 {p.scanned != null && bytes(p.scanned)}
@@ -671,12 +730,12 @@ export function SunburstView(p: Props) {
                   <FolderTree size={15} />
                   {!hot && "大目录"}
                   {!hot ? (
-                    <div className="ds-route flex min-w-0 overflow-hidden">
+                    <div className="flex min-w-0 overflow-hidden">
                       {route.map((c, i) => (
                         <Button variant="link" className="block min-w-0 truncate hover:underline"
                           key={c.path}
                           onClick={() => onNavigate(c.path)}
-                          title={c.path}
+                          data-tip={c.path}
                         >
                           {(i > 0 || host) && !c.name.startsWith("/")
                             ? "/"
@@ -690,7 +749,7 @@ export function SunburstView(p: Props) {
                       disabled={
                         !caption.path || !caption.children?.length || isBusy
                       }
-                      title={caption.path}
+                      data-tip={caption.path}
                       onClick={() => drill(caption)}
                     >
                       {middleTruncatePath(caption.path || caption.name, 50)}
@@ -704,8 +763,8 @@ export function SunburstView(p: Props) {
             )}
           </div>
         </section>
-        <aside className="ds-side min-w-0 min-h-0 flex flex-col border-l border-line [--pad:14px] @max-[951px]:[--pad:9px]">
-          <div className="ds-title flex items-center h-12.5 py-0 px-(--pad) gap-[9px] flex-none">
+        <aside className="min-w-0 min-h-0 flex flex-col border-l border-line [--pad:14px] @max-[951px]:[--pad:9px]">
+          <div className="flex items-center h-12.5 py-0 px-(--pad) gap-[9px] flex-none">
             <strong className="flex-none text-[14px] text-ink">
               {snapshot && (isBusy || error || p.isStopped)
                 ? "上次结果"
@@ -742,9 +801,9 @@ export function SunburstView(p: Props) {
                 ))}
             </Button>
           </div>
-          <div className="ds-list flex-1 overflow-auto min-h-0" key={path} onPointerLeave={() => setHot("")}>
+          <div className="ds-list flex-1 overflow-auto min-h-0" key={path} onPointerLeave={() => setHover(undefined)}>
             {isLive && !rows.length && (
-              <div className="ds-wait py-0 px-6 [&>div]:my-7 [&>div]:h-[9px] [&>div]:rounded-control [&>div]:bg-raised" aria-label="等待扫描结果">
+              <div className="py-0 px-6 [&>div]:my-7 [&>div]:h-[9px] [&>div]:rounded-control [&>div]:bg-raised" aria-label="等待扫描结果">
                 {[68, 47, 77, 55, 38].map((w) => (
                   <div key={w} style={{ width: w + "%" }} />
                 ))}
@@ -763,7 +822,7 @@ export function SunburstView(p: Props) {
                   className={
                     "ds-row group/dir relative hover:bg-item-selected focus-within:bg-item-selected " + (hot?.branch === n.key ? "ds-hot bg-item-selected" : "")
                   }
-                  onPointerEnter={() => setHot(n.key!)}
+                  onPointerEnter={() => setHover({ key: n.key!, isChart: false })}
                   onContextMenu={(e) => {
                     if (!n.path) return;
                     e.preventDefault();
@@ -774,7 +833,7 @@ export function SunburstView(p: Props) {
                     className={`ds-data ${directoryColumns} h-[42px] pb-1.5 @max-[951px]:text-[12px] [&>svg]:text-muted`}
                     disabled={isBusy || !isDrillable}
                     onClick={() => drill(n)}
-                    title={n.path || n.name}
+                    data-tip={n.path || n.name}
                   >
                     <span className="flex min-w-0 items-center gap-2 truncate text-left">
                       <Icon
@@ -801,7 +860,7 @@ export function SunburstView(p: Props) {
                   </Button>
                   {n.path && (
                     <Button variant="plain"
-                      className="ds-copy size-6.5 absolute right-1.5 top-[5px] bg-item-selected opacity-0 pointer-events-none text-link rounded-control group-hover/dir:pointer-events-auto group-hover/dir:opacity-100 group-focus-within/dir:pointer-events-auto group-focus-within/dir:opacity-100"
+                      className="size-6.5 absolute right-1.5 top-[5px] bg-item-selected opacity-0 pointer-events-none text-link rounded-control group-hover/dir:pointer-events-auto group-hover/dir:opacity-100 group-focus-within/dir:pointer-events-auto group-focus-within/dir:opacity-100"
                       aria-label={"复制 " + n.path}
                       onClick={() => copy(n.path)}
                     >
@@ -817,7 +876,7 @@ export function SunburstView(p: Props) {
             })}
           </div>
           {(error || warning || p.accessHint) && (
-            <div className={cn("ds-warning m-2.5 flex shrink-0 items-center gap-2 rounded-panel px-2.5 py-[9px] text-xs",
+            <div className={cn("m-2.5 flex shrink-0 items-center gap-2 rounded-panel px-2.5 py-[9px] text-xs",
               error || warning ? "bg-warn-soft text-warn" : "bg-raised text-muted")}>
               {error || warning
                 ? <TriangleAlert aria-hidden className="shrink-0" size={16} strokeWidth={1.5} />
@@ -838,18 +897,18 @@ export function SunburstView(p: Props) {
         </aside>
       </div>
       <ScanStatus p={p} onDetails={() => setDetails(true)} />
-      <div ref={tip} className="ds-tooltip fixed z-35 pointer-events-none hidden">
-        {hot && root && tree && (
-          <div key={hotKey} className={`${diskPopup} px-3 py-[9px]`}>
-            <b>{middleTruncatePath(hot.node.path || hot.node.name, 40)}</b>
-            <br />
-            {bytes(hot.node.size)}　占本层 {percent(hot.node.size, root.size)}
-            {parent && "　占" + label + " " + percent(hot.node.size, tree.size)}
-          </div>
-        )}
-      </div>
+      {hover?.isChart && (hot || hover.group) && root && tree && !menu && !group && (
+        <DiskTooltip pointer={pointer} group={hover.group} isKeyboard={hover.isKeyboard}>
+          {hot && <>
+          <b>{middleTruncatePath(hot.node.path || hot.node.name, 40)}</b>
+          <br />
+          {bytes(hot.node.size)}　占本层 {percent(hot.node.size, root.size)}
+          {parent && "　占" + label + " " + percent(hot.node.size, tree.size)}
+          </>}
+        </DiskTooltip>
+      )}
       {menu && (
-        <ActionMenu x={menu.x} y={menu.y} className={`ds-menu ${diskPopup} w-[195px] p-[5px]`} onClose={() => setMenu(undefined)}>
+        <ActionMenu x={menu.x} y={menu.y} className={`${diskPopup} w-[195px] p-[5px]`} onClose={() => setMenu(undefined)}>
           <MenuItem label="复制路径" className={contextAction} onClick={() => copy(menu.node.path)} />
           {!isBusy && p.onReveal && (
             <MenuItem label={p.revealLabel ?? "显示位置"} className={contextAction}
@@ -876,7 +935,7 @@ export function SunburstView(p: Props) {
                 <Button variant="row"
                   key={n.key}
                   className="flex w-full justify-between gap-4 py-2 text-sm enabled:hover:text-link"
-                  title={n.path}
+                  data-tip={n.path}
                   disabled={
                     !n.isDir || !n.path || (!n.children?.length && !!host)
                   }

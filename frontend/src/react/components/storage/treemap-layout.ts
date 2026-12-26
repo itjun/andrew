@@ -277,16 +277,6 @@ export function layoutTreemap(
   return out;
 }
 
-/** 最深的一块。后画的子块压在父块上面。 */
-export function hitTestTreemap(tiles: TreemapTile[], x: number, y: number): TreemapTile | null {
-  for (let i = tiles.length - 1; i >= 0; i--) {
-    const tile = tiles[i];
-    if (x >= tile.x && x < tile.x + tile.w && y >= tile.y && y < tile.y + tile.h) return tile;
-  }
-  return null;
-}
-
-
 // 扫描重排时父子块的生长速度不同，将绘制范围限制在当前父框的标题下方。
 export function boundTiles<T extends TreemapTile>(tiles: T[]): T[] {
   const visible = new Map<string, T>();

@@ -7,6 +7,7 @@ import { Button } from "@/react/components/ui/button";
 import { useEffect, useState, type ReactNode } from "react";
 import { Window } from "@wailsio/runtime";
 import { useSession } from "@/react/state/session";
+import { isDialogBusy } from "@/react/lib/host-shortcuts";
 import { isMacPlatform } from "@/react/lib/platform";
 
 function isTypingTarget(target: EventTarget | null) {
@@ -14,12 +15,12 @@ function isTypingTarget(target: EventTarget | null) {
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
   if (target.isContentEditable) return true;
-  return !!target.closest("input, textarea, select, [contenteditable='true'], .xterm, .cm-editor");
+  return !!target.closest("input, textarea, select, [contenteditable='true'], .cm-editor");
 }
 
 /** 顶栏里这些元素的双击交给自身（按钮/输入框/终端），不触最大化。 */
 const TOOLBAR_INTERACTIVE_SELECTOR =
-  "button, a, input, textarea, select, label, [role='button'], [role='tab'], .xterm, .cm-editor";
+  "button, a, input, textarea, select, label, [role='button'], [role='tab'], .cm-editor";
 
 /**
  * Linux frameless：GTK 拖动区只认拖动，没有原生「双击标题栏最大化/还原」，补上。
@@ -35,7 +36,7 @@ export function useToolbarDoubleClickMaximize(enabled: boolean) {
       if (event.button !== 0) return;
       const target = event.target;
       if (!(target instanceof Element)) return;
-      if (!target.closest(".shell-app-toolbar, .workspace-rail-heading, .module-rail-drag, .uiux-page-tools, .settings-header, .workbench-group-heading, .notify-page-header, .config-data-header, .text-page-header, .host-form-heading, .disk-space-pathbar, .disk-space-toolbar")) return;
+      if (!target.closest(".shell-app-toolbar, .workspace-rail-heading, .module-rail-drag, .uiux-page-tools, .settings-header, .workbench-group-heading, .notify-page-header, .config-data-header, .text-page-header, .host-form-heading, .disk-space-pathbar")) return;
       if (target.closest(TOOLBAR_INTERACTIVE_SELECTOR)) return;
       void Window.ToggleMaximise();
     };
@@ -53,7 +54,7 @@ export function useSettingsShortcut() {
       const isModifier = isMacPlatform() ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
       if (isModifier && event.code === "Comma") {
         event.preventDefault();
-        session.openSettings(true);
+        if (!isDialogBusy()) session.openSettings(true);
       }
     };
     window.addEventListener("keydown", onKey);

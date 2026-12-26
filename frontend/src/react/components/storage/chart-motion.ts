@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useReducedMotionPreference } from "@/react/lib/card-motion";
 import type { SunburstNode } from "./sunburst-types";
 
 export type ChartProps = {
@@ -20,14 +21,13 @@ export function useFrames<T, D>(
   },
   isLive: boolean,
 ) {
+  const isReduced = useReducedMotionPreference();
   const [motion] = useState(create);
   const [items, setItems] = useState<D[]>([]);
   const isFirst = useRef(true);
   useLayoutEffect(() => {
     if (!targets.length && isFirst.current) return;
-    const isSnap =
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-      (isFirst.current && !isLive);
+    const isSnap = isReduced || (isFirst.current && !isLive);
     isFirst.current = false;
     motion.setTarget(targets);
     let frame = 0,
@@ -43,7 +43,7 @@ export function useFrames<T, D>(
     };
     tick(last);
     return () => cancelAnimationFrame(frame);
-  }, [targets, motion]);
+  }, [targets, motion, isReduced]);
   return items;
 }
 export function percent(part: number, whole: number) {

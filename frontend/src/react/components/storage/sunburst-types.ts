@@ -9,6 +9,8 @@ export type SunburstNode = {
   size: number;
   isDir?: boolean;
   isAggregate?: boolean;
+  /** 本轮已按完整环数查询过此目录，实际层数可以更少。 */
+  isSubtreeLoaded?: boolean;
   freeBytes?: number;
   children?: SunburstNode[] | null;
 };
@@ -35,8 +37,6 @@ export type SunburstSeg = {
 };
 
 export type SunburstGeometry = {
-  cx: number;
-  cy: number;
   r0: number;
   ring: number;
 };

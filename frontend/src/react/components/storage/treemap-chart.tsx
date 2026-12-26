@@ -44,7 +44,7 @@ export function TreemapChart({
               key={t.key}
               className={`absolute flex overflow-hidden p-0 text-[12px] whitespace-nowrap ${isNested ? "ds-parent flex-row items-start justify-between" : "flex-col"}`}
               data-node={t.key}
-              title={
+              aria-label={
                 t.members ? t.name + " " + formatBytesSI(t.size) : undefined
               }
               onClick={

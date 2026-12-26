@@ -12,12 +12,8 @@ import {
   reorderRailGroups,
 } from "../src/utils/railGroups";
 import { openHostNav } from "../src/react/state/host-navigation";
-import {
-  breadcrumbParts,
-  breadcrumbPath,
-  formatErr,
-  parentDir,
-} from "../src/utils/format";
+import { formatErr } from "../src/utils/format";
+import { sunburstCrumbsFromTree } from "../src/react/components/storage/sunburst-tree";
 import { paletteTokens, type ColorTheme, type PaletteMode } from "../src/react/lib/color-palettes";
 import { panelConfigNeedsAttention } from "../src/react/lib/panel-config-overview";
 import { agentRepairFor } from "../src/utils/agentFleetCheck";
@@ -344,17 +340,20 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
   });
 
   // T11 (bonus): commit 36b2ae4
-  test("T11 [36b2ae4]: POSIX & Windows disk breadcrumb round-trip and parentDir root fixed-point", () => {
+  test("T11 [36b2ae4]: POSIX & Windows disk breadcrumb round-trip and root fixed-point", () => {
     const rng = makeRng(3624);
     const segs = ["Users", "Projects", "var", "log", "data-01", "Program Files"];
     for (let i = 0; i < 100; i++) {
       const depth = randInt(rng, 1, 5);
       const chosen = Array.from({ length: depth }, () => segs[randInt(rng, 0, segs.length - 1)]);
-      const posix = "/" + chosen.join("/");
-      const pParts = breadcrumbParts(posix);
-      expect(breadcrumbPath(pParts, pParts.length - 1)).toBe(posix);
-      expect(parentDir(posix).length).toBeLessThan(posix.length);
+      for (const [path, sep] of [["/", "/"], ["C:\\", "\\"]]) {
+        const root = { path, name: path, size: 10 };
+        const target = path + chosen.join(sep);
+        const crumbs = sunburstCrumbsFromTree(root, target);
+        expect(crumbs[crumbs.length - 1]?.path).toBe(target);
+        expect(crumbs[crumbs.length - 2]?.path).toBe(path + chosen.slice(0, -1).join(sep));
+        expect(sunburstCrumbsFromTree(root, path).map(item => item.path)).toEqual([path]);
+      }
     }
-    expect(parentDir("/")).toBe("/");
   });
 });
