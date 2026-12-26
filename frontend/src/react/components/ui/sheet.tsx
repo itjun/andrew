@@ -1,25 +1,41 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { AnimatePresence, motion, useIsPresent, type HTMLMotionProps } from "motion/react";
 import type { ComponentProps, ReactElement } from "react";
+import { useReducedMotionPreference } from "@/react/lib/card-motion";
+import { MOTION_MS } from "@/react/lib/motion";
 import { cn } from "@/react/lib/utils";
 import { Button } from "./button";
 
-// 文件预览挂到 body，阈值面板只覆盖通知分区。保留调用者的挂载点与 usePresence 退出时序。
+// 退场期间保留最后一帧内容，同时停止接收点击和键盘操作。
 export function SheetLayer(props: ComponentProps<"div">) {
-  return <div data-slot="sheet" {...props} />;
+  const isPresent = useIsPresent();
+  return <div data-slot="sheet" inert={!isPresent} {...props} />;
 }
 
-export function SheetOverlay(props: ComponentProps<"button">) {
-  return <Button variant="overlay" data-slot="sheet-overlay" {...props} />;
+export function SheetOverlay(props: HTMLMotionProps<"button">) {
+  const isReduced = useReducedMotionPreference();
+  return (
+    <Button asChild variant="overlay">
+      <motion.button type="button" data-slot="sheet-overlay" {...props}
+        initial={isReduced ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+        transition={{ duration: isReduced ? 0 : MOTION_MS.base / 1000, ease: "linear" }} />
+    </Button>
+  );
 }
 
 export function SheetPanel({
   variant, className, ...props
-}: ComponentProps<"aside"> & { variant?: "default" | "dock" }) {
+}: HTMLMotionProps<"aside"> & { variant?: "default" | "dock" }) {
+  const isReduced = useReducedMotionPreference();
+  const duration = isReduced ? 0 : MOTION_MS.slow / 1000;
   return (
-    <aside
+    <motion.aside
       data-slot="sheet-content"
+      initial={isReduced ? false : { opacity: 0, x: "100%" }}
+      animate={{ opacity: 1, x: "0%", transition: { duration, ease: [0, 0, 0.15, 1] } }}
+      exit={{ opacity: 0, x: "100%", transition: { duration, ease: [0.82, 0, 1, 0.9] } }}
       className={cn(
-        "motion-drawer-panel relative z-10 flex flex-col",
+        "relative z-10 flex flex-col",
         variant === "dock" && "edit-dock h-full min-h-0 w-[380px] shrink-0 overflow-hidden border-l border-line bg-surface",
         className,
       )}
@@ -46,19 +62,23 @@ export function Sheet({ open, onClose, label, closeLabel, children }: {
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <Dialog.Portal forceMount>
-        <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
-          <Dialog.Overlay forceMount asChild>
-            <SheetOverlay data-open={open} aria-label={closeLabel} onClick={onClose} />
-          </Dialog.Overlay>
-          <Dialog.Content forceMount asChild aria-describedby={undefined}>
-            <div className="contents">
-              <Dialog.Title className="sr-only">{label}</Dialog.Title>
-              {children}
-            </div>
-          </Dialog.Content>
-        </SheetLayer>
-      </Dialog.Portal>
+      <AnimatePresence>
+        {open && (
+          <Dialog.Portal forceMount>
+            <SheetLayer className="react-popup fixed inset-0 z-40 flex justify-end">
+              <Dialog.Overlay forceMount asChild>
+                <SheetOverlay aria-label={closeLabel} onClick={onClose} />
+              </Dialog.Overlay>
+              <Dialog.Content forceMount asChild aria-describedby={undefined}>
+                <div className="contents">
+                  <Dialog.Title className="sr-only">{label}</Dialog.Title>
+                  {children}
+                </div>
+              </Dialog.Content>
+            </SheetLayer>
+          </Dialog.Portal>
+        )}
+      </AnimatePresence>
     </Dialog.Root>
   );
 }

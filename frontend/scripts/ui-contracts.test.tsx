@@ -94,17 +94,18 @@ test("下拉框保留数字值、富文本与自定义触发器", () => {
   expect(custom.match(/<button/g)).toHaveLength(1);
 });
 
-test("抽屉遮罩可单独关闭，面板保留当前挂载点和退场状态", () => {
+test("抽屉遮罩可单独关闭，停靠面板保留当前挂载点和宽度", () => {
   const html = render(
     <SheetLayer>
-      <SheetOverlay data-open="false" aria-label="关闭预览" />
-      <SheetPanel variant="dock" data-open="false" aria-label="编辑主机" />
+      <SheetOverlay aria-label="关闭预览" />
+      <SheetPanel variant="dock" aria-label="编辑主机" />
     </SheetLayer>,
   );
   expect(html).toMatch(/^<div[^>]*><button[^>]*><\/button><aside[^>]*><\/aside><\/div>$/);
   expect(html).toContain('aria-label="关闭预览"');
   expect(html).toContain('aria-label="编辑主机"');
-  expect(html.match(/data-open="false"/g)).toHaveLength(2);
+  expect(html).toContain('data-slot="sheet-overlay"');
+  expect(html).toContain('data-slot="sheet-content"');
   expect(html).toContain("w-[380px]");
 });
 

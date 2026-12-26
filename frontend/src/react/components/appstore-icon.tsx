@@ -124,7 +124,3 @@ export function AppStoreIcon({
     </svg>
   );
 }
-
-export function hasAppStoreIcon(id: string): boolean {
-  return id in ICONS;
-}

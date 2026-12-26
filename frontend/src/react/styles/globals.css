@@ -739,15 +739,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   }
 }
 
-@keyframes motion-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
 @keyframes motion-axis-x-in {
   from {
     opacity: 0;
@@ -789,39 +780,6 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   to {
     opacity: 0;
     transform: scale(0.92);
-  }
-}
-
-@keyframes motion-menu-z-in {
-  from {
-    opacity: 0;
-    transform: scale(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes motion-drawer-in {
-  from {
-    opacity: 0;
-    transform: translateX(100%);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-
-@keyframes motion-drawer-out {
-  from {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(100%);
   }
 }
 
@@ -870,36 +828,12 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
 @keyframes popup-in { from { opacity: 0; transform: scale(.94); } }
 @keyframes popup-out { to { opacity: 0; transform: scale(.94); } }
 
-
-.motion-overlay {
-  opacity: 0;
-  transition: opacity var(--duration-base) linear;
-}
-
-.motion-overlay[data-open="true"],
-.motion-overlay[data-state="open"] {
-  opacity: 1;
-}
-
-.motion-overlay[data-open="false"],
-.motion-overlay[data-state="closed"] {
-  opacity: 0;
-}
-
 .motion-dialog-overlay[data-state="open"] {
   animation: motion-fade-in var(--duration-base) linear both;
 }
 
-.motion-dialog-overlay[data-state="closed"] {
-  animation: motion-fade-out var(--duration-base) linear both;
-}
-
 .motion-dialog-content[data-state="open"] {
   animation: motion-axis-z-in var(--duration-slow) var(--ease-out) both;
-}
-
-.motion-dialog-content[data-state="closed"] {
-  animation: motion-axis-z-out var(--duration-slow) var(--ease-in) both;
 }
 
 .motion-menu-panel {
@@ -907,15 +841,11 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
 }
 
 .motion-menu-panel[data-state="open"] {
-  animation: motion-menu-z-in var(--duration-moderate) var(--ease-out) both;
+  animation: motion-axis-z-in var(--duration-moderate) var(--ease-out) both;
 }
 
-.motion-drawer-panel[data-open="true"] {
-  animation: motion-drawer-in var(--duration-slow) var(--ease-out) both;
-}
-
-.motion-drawer-panel[data-open="false"] {
-  animation: motion-drawer-out var(--duration-slow) var(--ease-in) both;
+.motion-menu-panel[data-state="closed"] {
+  animation: motion-axis-z-out var(--duration-moderate) var(--ease-in) both;
 }
 
 .motion-notice-in {
@@ -982,23 +912,14 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   .motion-axis-y-in,
   .motion-notice-in,
   .motion-dialog-overlay[data-state="open"],
-  .motion-dialog-overlay[data-state="closed"],
   .motion-dialog-content[data-state="open"],
-  .motion-dialog-content[data-state="closed"],
   .motion-menu-panel[data-state="open"],
-  .motion-drawer-panel[data-open="true"],
-  .motion-drawer-panel[data-open="false"] {
+  .motion-menu-panel[data-state="closed"] {
     animation: none !important;
   }
 
-  .motion-overlay {
-    transition: none !important;
-  }
-
   .motion-dialog-content[data-state="open"],
-  .motion-dialog-content[data-state="closed"],
-  .motion-menu-panel,
-  .motion-drawer-panel {
+  .motion-menu-panel {
     transform: none !important;
   }
 }

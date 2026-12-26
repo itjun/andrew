@@ -4,12 +4,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/react/components/ui/sheet";
-import { useEffect, useRef, useState } from "react";
-import { api, type filetext, type main } from "@/api";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/api";
+import { isTimeout } from "@/react/lib/host-connection-error";
 import { CurrentTextRefresh } from "@/react/components/current-text-refresh";
-import { Button } from "@/react/components/ui/button";
+import { Button, confirmationGuard } from "@/react/components/ui/button";
 import { VirtualCodePane } from "@/react/components/virtual-code-pane";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
 import { formatBytes, formatErr, splitTextLines } from "@/utils/format";
 import { isImageFileName } from "@/utils/textFile";
 
@@ -29,140 +30,90 @@ export function FilePreviewDrawer({
   source = "remote",
   onClose,
 }: Props) {
-  const [preview, setPreview] = useState<filetext.Preview | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [refreshVersion, setRefreshVersion] = useState(0);
-  const [converting, setConverting] = useState(false);
   const [confirmNormalize, setConfirmNormalize] = useState(false);
-  const [error, setError] = useState("");
-
+  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
   const open = !!target;
-  const lastTargetRef = useRef(target);
-  if (target) lastTargetRef.current = target;
-  const displayTarget = target ?? lastTargetRef.current;
-  const { mounted, visible } = usePresence(open, MOTION_MS.slow);
-  const [image, setImage] = useState<main.ImagePreview | null>(null);
-  const [imageSize, setImageSize] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
-  const path = displayTarget?.path || "";
-  const isImage = isImageFileName(displayTarget?.name || "");
-  const needsNormalize = !isImage && !!preview?.needsNormalize && !!path;
-  const lineCount = preview ? splitTextLines(preview.content ?? "").length : 0;
+  const path = target?.path || "";
+  const isImage = isImageFileName(target?.name || "");
+  const local = source === "local";
+  const client = useQueryClient();
+  const queryKey = ["file-preview", source, local ? "" : host, path];
+  const file = useQuery({
+    queryKey, enabled: open, gcTime: 0, retry: false, networkMode: "always",
+    refetchOnWindowFocus: false, refetchOnReconnect: false,
+    queryFn: async () => {
+      if (isImage) {
+        const image = local ? await api.readLocalFileImage(path) : await api.readFileImage(host, path);
+        return { image };
+      }
+      const preview = local ? await api.readLocalFilePreview(path) : await api.readFilePreview(host, path);
+      return { preview };
+    },
+  });
+
+  // 关闭抽屉不代表写入取消。重开同一文件仍要防重，迟到的结果只更新对应文件。
+  const converting = useIsMutating({ mutationKey: queryKey }) > 0;
+  const normalize = useMutation({
+    mutationKey: queryKey, gcTime: 0, retry: false, networkMode: "always",
+    mutationFn: async () => {
+      const preview = local ? await api.normalizeLocalFileToLinux(path) : await api.normalizeFileToLinux(host, path);
+      await client.cancelQueries({ queryKey });
+      client.setQueriesData({ queryKey }, { preview });
+    },
+    onError: async (err) => {
+      if (!isTimeout(formatErr(err))) return;
+      await client.cancelQueries({ queryKey });
+      await client.refetchQueries({ queryKey, type: "active" });
+    },
+  });
 
   useEffect(() => {
-    if (!target) {
-      setPreview(null);
-      setImage(null);
-      setImageSize(null);
-      setError("");
-      setConfirmNormalize(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError("");
     setConfirmNormalize(false);
-    if (isImageFileName(target.name)) {
-      setPreview(null);
-      setImage(null);
-      setImageSize(null);
-      const readImage =
-        source === "local"
-          ? api.readLocalFileImage(target.path)
-          : api.readFileImage(host, target.path);
-      void readImage
-        .then((result) => {
-          if (!cancelled) setImage(result);
-        })
-        .catch((err) => {
-          if (!cancelled) setError(`读取失败: ${formatErr(err)}`);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-    setImage(null);
-    setPreview({
-      path: target.path,
-      name: target.name,
-      content: "",
-      encoding: "—",
-      lineEnding: "—",
-      needsNormalize: false,
-      size: 0,
-    });
-    const read =
-      source === "local"
-        ? api.readLocalFilePreview(target.path)
-        : api.readFilePreview(host, target.path);
-    void read
-      .then((result) => {
-        if (cancelled) return;
-        setPreview(result);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(formatErr(err));
-        setPreview({
-          path: target.path,
-          name: target.name,
-          content: `读取失败: ${formatErr(err)}`,
-          encoding: "—",
-          lineEnding: "—",
-          needsNormalize: false,
-          size: 0,
-        });
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [host, source, target, refreshVersion]);
+    setImageSize(null);
+  }, [host, source, path]);
 
-  async function normalizeToLinux() {
-    if (!path || converting) return;
+  const loading = file.isFetching;
+  const data = !loading && !file.isError ? file.data : undefined;
+  const preview = data?.preview;
+  const image = data?.image;
+  const needsNormalize = !!preview?.needsNormalize && !!path;
+  const readError = file.isError ? formatErr(file.error) : "";
+  const text = readError ? `读取失败: ${readError}` : preview?.content ?? "";
+  const lineCount = useMemo(() => splitTextLines(text).length, [text]);
+  let error = isImage && readError ? text : readError;
+  if (normalize.isError && needsNormalize) error = `转换失败: ${formatErr(normalize.error)}`;
+
+  function refresh() {
+    setConfirmNormalize(false);
+    setImageSize(null);
+    normalize.reset();
+    void file.refetch();
+  }
+
+  function normalizeToLinux() {
+    if (!needsNormalize || client.isMutating({ mutationKey: queryKey })) return;
     if (!confirmNormalize) {
       setConfirmNormalize(true);
       return;
     }
-    setConverting(true);
-    setError("");
-    try {
-      const result =
-        source === "local"
-          ? await api.normalizeLocalFileToLinux(path)
-          : await api.normalizeFileToLinux(host, path);
-      setPreview(result);
-      setConfirmNormalize(false);
-    } catch (err) {
-      setError(`转换失败: ${formatErr(err)}`);
-    } finally {
-      setConverting(false);
-    }
+    normalize.mutate(undefined, {
+      onSuccess: () => setConfirmNormalize(false),
+      onError: (err) => { if (isTimeout(formatErr(err))) setConfirmNormalize(false); },
+    });
   }
-
-  if (!mounted) return null;
 
   // 挂到 body，避免页面动效的堆叠上下文让顶栏浮在蒙层上方。
   return (
-    <Sheet open={open} onClose={onClose} label={preview?.name || displayTarget?.name || "预览"} closeLabel="关闭预览">
+    <Sheet open={open} onClose={onClose} label={preview?.name || target?.name || "预览"} closeLabel="关闭预览">
       <SheetPanel
         className="h-full w-1/2 min-w-[320px] border-l border-line bg-surface"
-        data-open={visible ? "true" : "false"}
       >
         <SheetHeader>
           <SheetTitle>
-            {preview?.name || displayTarget?.name || "预览"}
+            {preview?.name || target?.name || "预览"}
           </SheetTitle>
           <CurrentTextRefresh
-            onRefresh={() => setRefreshVersion((version) => version + 1)}
+            onRefresh={refresh}
             refreshing={loading}
             disabled={!target || converting}
           />
@@ -195,8 +146,9 @@ export function FilePreviewDrawer({
                 <Button
                   size="sm"
                   variant="primary"
+                  {...confirmationGuard}
                   disabled={converting}
-                  onClick={() => void normalizeToLinux()}
+                  onClick={normalizeToLinux}
                 >
                   {converting
                     ? "转换中"
@@ -231,7 +183,7 @@ export function FilePreviewDrawer({
               ) : null
             ) : (
               <VirtualCodePane
-                text={preview?.content || ""}
+                text={text}
                 path={path || preview?.name || ""}
               />
             )}
@@ -247,7 +199,7 @@ export function FilePreviewDrawer({
             </div>
           ) : (
             <div className="mt-2 flex shrink-0 items-center justify-between gap-4 text-xs text-muted">
-              <span>{preview ? `${lineCount} 行` : ""}</span>
+              <span>{lineCount} 行</span>
               <span className="inline-flex items-center gap-2 tabular-nums">
                 <span
                   className={

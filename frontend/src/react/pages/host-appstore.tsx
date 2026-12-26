@@ -1,10 +1,10 @@
 import { Sheet, SheetPanel } from "@/react/components/ui/sheet";
 import { Input } from "@/react/components/ui/input";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { JavaList } from "./java-list";
 import { useSettings } from "@/react/state/settings";
@@ -16,8 +16,7 @@ import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog";
 import { AppChartsDialog, AppMenu, serviceNameColors } from "@/react/pages/host-apps";
-import { useProgressiveList } from "@/react/lib/use-progressive-list";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
+import { MOTION_MS } from "@/react/lib/motion";
 import { cardSpring, useReducedMotionPreference } from "@/react/lib/card-motion";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
@@ -173,10 +172,9 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<{ kind: "process" | "logs" | "charts"; row: Instance } | null>(null);
-  const rows = [...item.groups.values()].flat();
-  const colors = serviceNameColors(rows.map((row) => ({ service: row.name })));
-  const filtered = filterInstances(rows, filter);
-  const visible = useProgressiveList(filtered, filter);
+  const rows = useMemo(() => [...item.groups.values()].flat(), [item.groups]);
+  const colors = useMemo(() => serviceNameColors(rows.map((row) => ({ service: row.name }))), [rows]);
+  const filtered = useMemo(() => filterInstances(rows, filter), [rows, filter]);
   const target = menu && filtered.find((row) => instanceKey(row) === menu.key);
   const isDocker = item.id === "docker";
   const label = isDocker ? "容器名称" : item.isRuntime ? "应用名称" : "实例名称";
@@ -194,7 +192,7 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
           </Button>
           <div className="flex min-w-0 flex-wrap items-center gap-2 border-l border-line pl-3">
             <AppStoreIcon id={item.id} size={32} />
-            <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">{item.name} {componentListTitle(item)}</h1>
+            <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">{item.name} {componentListTitle(item)}</h1>
             {item.count && <span className="text-sm text-muted">{item.count}</span>}
           </div>
           <div className="ml-auto flex min-w-0 flex-[1_1_280px] items-center justify-end gap-2">
@@ -211,7 +209,7 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
         <JavaList host={host} rows={rows} filter={filter} history={history} isUnknown={isUnknown}
           onInspect={(row) => setDialog({ kind: "process", row })} onLogs={(row) => setDialog({ kind: "logs", row })} />
       ) : <>
-      <div className="min-h-0 overflow-auto">
+      <div data-table-viewport="" className="min-h-0 overflow-auto">
         <Table className="min-w-[980px] table-fixed tabular-nums">
           <colgroup>
             <col className="w-10" /><col className="w-[24%]" /><col className="w-20" /><col className="w-24" />
@@ -224,12 +222,12 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
               ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {visible.map((row, i) => {
+          <VirtualTableBody rows={filtered} colSpan={9}>
+            {(row, i, measure) => {
               const key = instanceKey(row);
               const path = instancePath(row);
               return (
-                <TableRow key={key} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.key === key}
+                <TableRow {...measure} key={key} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.key === key}
                   className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected aria-expanded:hover:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
                   onContextMenu={(event) => {
                     event.preventDefault();
@@ -246,22 +244,22 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
                   <TableCell className="px-3">
                     <div className="flex items-center gap-1.5">
                       <span className="size-2 shrink-0 rounded-full" style={{ background: colors.get(row.name) }} aria-hidden />
-                      <span className="truncate font-semibold" title={row.name}>{row.name}</span>
+                      <span className="truncate font-semibold" data-tip-overflow data-tip={row.name}>{row.name}</span>
                     </div>
                   </TableCell>
                   <TableCell className="px-3 text-right">{row.pid || "—"}</TableCell>
-                  <TableCell className="truncate px-3 text-right" title={row.ports?.join(", ")}>{listenPorts(row) || "—"}</TableCell>
+                  <TableCell className="truncate px-3 text-right" data-tip={row.ports?.join(", ")}>{listenPorts(row) || "—"}</TableCell>
                   <TableCell className="px-3 text-right">{row.start ? row.cpu.toFixed(1) + "%" : "—"}</TableCell>
                   <TableCell className="px-3 text-right">{row.start ? formatBytes(row.rss) : "—"}</TableCell>
-                  <TableCell className="truncate px-3" title={row.startedAt ? formatDurationLong(row.elapsed) : undefined}>
+                  <TableCell className="truncate px-3" data-tip={row.startedAt ? formatDurationLong(row.elapsed) : undefined}>
                     {row.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "—"}
                   </TableCell>
-                  <TableCell className="truncate px-3" title={path}>{path || "—"}</TableCell>
+                  <TableCell className="truncate px-3" data-tip-overflow data-tip={path}>{path || "—"}</TableCell>
                   <TableCell className="px-3"><Status text={instanceStatus(row)} /></TableCell>
                 </TableRow>
               );
-            })}
-          </TableBody>
+            }}
+          </VirtualTableBody>
         </Table>
         {!filtered.length && <p role="status" className="py-8 text-center text-sm text-muted">
           {item.status.startsWith("检测") ? item.status : filter.trim() ? "没有匹配的进程" : "未发现运行实例"}
@@ -300,7 +298,7 @@ export function AppStorePage({ host }: { host: string }) {
 
 function HostComponents({ host }: { host: string }) {
   const flash = useFlashMessage();
-  const javaRules = useSettings(state => state.javaSubscriptions).filter((r) => r.host === host);
+  const javaRules = useSettings(state => state.javaSubscriptions.filter(rule => rule.host === host));
   const [category, setCategory] = useState("all");
   const isReducedMotion = useReducedMotionPreference();
   const [filter, setFilter] = useState("");
@@ -313,7 +311,6 @@ function HostComponents({ host }: { host: string }) {
     const content = gridRef.current?.parentElement;
     if (!isDetail && content) content.scrollTop = scrollTop.current;
   }, [isDetail]);
-  const presence = usePresence(isOpen);
   const query = useQuery({
     queryKey: ["appstore", host],
     queryFn: () => api.listAppStoreItems(host),
@@ -474,10 +471,10 @@ function HostComponents({ host }: { host: string }) {
         {query.isLoading && <p className="text-sm text-muted">正在检测组件…</p>}
         {data?.supported && !visible.length && <p className="text-sm text-muted">暂无匹配组件</p>}
       </div>
-      {presence.mounted && current && data && (
+      {current && data && (
         <Sheet open={isOpen} onClose={() => setOpen(false)} label={current.name + " 组件详情"} closeLabel="关闭详情">
           <SheetPanel className="h-full w-1/2 min-w-[360px] max-w-[560px] border-l border-line bg-surface"
-            data-open={presence.visible} aria-label={current.name + " 组件详情"}>
+            aria-label={current.name + " 组件详情"}>
             <div className="flex shrink-0 items-center gap-3 px-6 py-4">
               <AppStoreIcon id={current.id} size={48} />
               <div className="min-w-0 flex-1 space-y-1">
