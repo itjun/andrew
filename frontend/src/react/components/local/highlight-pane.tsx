@@ -1,6 +1,5 @@
-import { Button } from "@/react/components/ui/button";
-import { useEffect, useRef, useState } from "react";
-import { copyText } from "@/utils/clipboard";
+import { TextCopy } from "@/react/components/text-reader";
+import { useEffect, useRef } from "react";
 import { codePane } from "./code-pane";
 
 /** 语法高亮只读面板（nginx / hosts / 日志），对齐 Vue CodePane 的展示 */
@@ -20,7 +19,6 @@ export function HighlightPane({
   label?: string;
   showCopy?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
   const preRef = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
@@ -28,28 +26,9 @@ export function HighlightPane({
     preRef.current.scrollTop = preRef.current.scrollHeight;
   }, [html, pinBottom]);
 
-  async function onCopy() {
-    if (!text) return;
-    try {
-      await copyText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* ignore */
-    }
-  }
-
   return (
     <div className={codePane.frame}>
-      {text && showCopy ? (
-        <Button variant="plain"
-          className={codePane.copy} data-copied={copied || undefined}
-          onClick={() => void onCopy()}
-          data-tip={copied ? "已复制" : "复制"} aria-label={copied ? "已复制" : "复制"}
-        >
-          {copied ? "✓" : "⧉"}
-        </Button>
-      ) : null}
+      {text && showCopy ? <TextCopy text={text} label="复制" variant="code" /> : null}
       {html ? (
         <pre
           ref={preRef}

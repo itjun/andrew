@@ -1,7 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Button } from "@/react/components/ui/button";
+import { TextCopy } from "@/react/components/text-reader";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { copyText } from "@/utils/clipboard";
 import {
   highlightLineBodies,
   plainLineBodies,
@@ -31,7 +30,6 @@ export function VirtualCodePane({
   // 同步 plain 保证首帧可读；高亮等下一帧再跑，避免 setTimeout(0) 抢在 paint 前把主线程卡住。
   const plain = useMemo(() => plainLineBodies(text), [text]);
   const [bodies, setBodies] = useState(plain);
-  const [copied, setCopied] = useState(false);
   const scrollerRef = useRef<HTMLPreElement>(null);
 
   useEffect(() => {
@@ -62,29 +60,9 @@ export function VirtualCodePane({
   const topPad = visible[0]?.start ?? 0;
   const bottomPad = Math.max(0, virtualizer.getTotalSize() - (visible[visible.length - 1]?.end ?? 0));
 
-  async function onCopy() {
-    if (!text) return;
-    try {
-      await copyText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      /* ignore */
-    }
-  }
-
   return (
     <div className={codePane.frame}>
-      {text && showCopy ? (
-        <Button variant="plain"
-          className={codePane.copy} data-copied={copied || undefined}
-          onClick={() => void onCopy()}
-          data-tip={copied ? "已复制" : "复制"}
-          aria-label={copied ? "已复制" : "复制"}
-        >
-          {copied ? "✓" : "⧉"}
-        </Button>
-      ) : null}
+      {text && showCopy ? <TextCopy text={text} label="复制" variant="code" /> : null}
       {text ? (
         <pre
           ref={scrollerRef}

@@ -50,7 +50,7 @@ type HostLog = ReturnType<typeof useHostLog>;
 
 export function HostLogControls({ log }: { log: HostLog }) {
   return (
-    <div className="text-page-filters ml-auto flex min-w-0 flex-wrap items-center gap-2 @max-[681px]/text-page:ml-0 in-[.file-workspace-page]:ml-0 in-[.file-workspace-page]:flex-nowrap">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 @max-[681px]/text-page:ml-0 in-[.file-workspace-page]:ml-0 in-[.file-workspace-page]:flex-nowrap">
       <Select<number>
         aria-label="行数"
         value={log.lines}

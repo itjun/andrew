@@ -1,5 +1,7 @@
+import { Progress } from "@/react/components/ui/progress";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
+import { useQuery } from "@tanstack/react-query";
 import { Events, type CancellablePromise } from "@wailsio/runtime";
 import { Download, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +13,7 @@ import { Notice } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { formatErr } from "@/utils/format";
 
-type Progress = {
+type ExportProgress = {
   phase: string;
   date?: string;
   done: number;
@@ -22,7 +24,7 @@ type Progress = {
   required: number;
   reserve: number;
 };
-type ExportEvent = { scope?: "local"; host: string; requestID: string; progress: Progress };
+type ExportEvent = { scope?: "local"; host: string; requestID: string; progress: ExportProgress };
 
 function bytes(value: number): string {
   return value >= 1024 ** 3
@@ -33,12 +35,22 @@ function bytes(value: number): string {
 export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host?: string; isLocal?: boolean; logPath?: string }) {
   const [open, setOpen] = useState(false);
   const [logDir, setLogDir] = useState(isLocal ? (logPath?.replace(/[\\/][^\\/]*$/, "") || "") : "/var/log/nginx");
-  const [temporaryDir, setTemporaryDir] = useState(isLocal ? "" : "/var/tmp");
+  // 空字符串是用户主动清空，只有未编辑时才采用系统默认目录。
+  const [editedTemporaryDir, setTemporaryDir] = useState<string>();
+  const isUsingDefaults = isLocal && editedTemporaryDir === undefined;
+  const defaults = useQuery({
+    queryKey: ["local-nginx-log-export-defaults"],
+    queryFn: () => api.localSysNginxLogExportDefaults(),
+    enabled: isUsingDefaults,
+    staleTime: Infinity, retry: false, networkMode: "always",
+  });
+  const temporaryDir = editedTemporaryDir ?? (isLocal ? defaults.data?.temporaryDir ?? "" : "/var/tmp");
   const [busy, setBusy] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const [checked, setChecked] = useState<Progress | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const [checked, setChecked] = useState<ExportProgress | null>(null);
+  const [exportMessage, setMessage] = useState<string | null>(null);
+  const message = exportMessage ?? (isUsingDefaults && defaults.error ? formatErr(defaults.error) : null);
   const flash = useFlashMessage();
   const dialog = useRef<HTMLDivElement>(null);
   const task = useRef<CancellablePromise<string> | null>(null);
@@ -51,15 +63,6 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
       setLogDir(logPath.replace(/[\\/][^\\/]*$/, ""));
     }
   }, [isLocal, logPath, open]);
-
-  useEffect(() => {
-    if (!isLocal) return;
-    let isCurrent = true;
-    api.localSysNginxLogExportDefaults().then((defaults) => {
-      if (isCurrent) setTemporaryDir(defaults.temporaryDir || "");
-    }).catch((error) => { if (isCurrent) setMessage(formatErr(error)); });
-    return () => { isCurrent = false; };
-  }, [isLocal]);
 
   useEffect(() => {
     const off = Events.On("nginx-log-progress", (event: { data?: ExportEvent }) => {
@@ -209,9 +212,8 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
                 ) : null}
                 {phase === "compressing" || phase === "downloading" || phase === "saving" ? (
                   <>
-                    <div className="h-2 w-full overflow-hidden rounded-control bg-raised" role="progressbar" aria-label={phase === "compressing" ? "压缩进度" : "保存进度"} aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}>
-                      <div className="h-full bg-accent" style={{ width: `${percent}%` }} />
-                    </div>
+                    <Progress className="h-2 rounded-control bg-raised" value={percent}
+                      aria-label={phase === "compressing" ? "压缩进度" : "保存进度"} aria-valuenow={Math.round(percent)} />
                     <span className="text-center text-xs text-muted tabular-nums">
                       {phase === "compressing" ? "已压缩" : "已保存"} {bytes(progress?.done || 0)} / {bytes(progress?.total || 0)}，{percent.toFixed(0)}%
                     </span>
