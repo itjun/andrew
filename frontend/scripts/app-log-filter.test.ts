@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filterAppLogRecords, parseAppLogRecords } from "../src/utils/appLogFilter";
+import { filterAppLogRecords, parseAppLogRecords, type AppLogLevel } from "../src/utils/appLogFilter";
 import { logHighlightHtml } from "../src/utils/logHighlight";
 
 describe("application log level filters", () => {
@@ -17,7 +17,7 @@ describe("application log level filters", () => {
     ["2026-10-16 10:24:56 App:71 - counts ERROR 0", "OTHER"],
     ["[2026-10-16 10:24:56] [ERROR-worker] INFO App - ERROR count 0", "INFO"],
     ["message mentions ERROR only", "OTHER"],
-  ])("detects the header in %s", (line, expected) => {
+  ] satisfies [string, AppLogLevel][])("detects the header in %s", (line, expected) => {
     expect(parseAppLogRecords(line)[0].level).toBe(expected);
   });
 

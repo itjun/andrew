@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "type-check": "tsc --noEmit",
+    "type-check:scripts": "tsc -p tsconfig.scripts.json",
     "preview": "vite preview",
     "verify:shell": "bun scripts/verify-shell.mjs",
     "test:helpers": "bun scripts/test-helpers.mjs",
@@ -75,6 +76,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "@tanstack/table-core": "9.2.4",
+    "@types/bun": "1.4.0",
     "@types/d3-shape": "^3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

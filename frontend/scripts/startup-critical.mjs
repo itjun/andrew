@@ -82,5 +82,5 @@ const gzip = all.reduce((s, n) => s + gz(n), 0);
 console.log(`critical JS chunks\t${all.length}`);
 console.log(`critical JS raw\t${kb(raw)}KB`);
 console.log(`critical JS gzip\t${kb(gzip)}KB`);
-console.log(`has echarts\t${all.some((n) => n.startsWith("echarts-"))}`);
+console.log(`has echarts\t${all.some((n) => /^(?:echarts|chart-modules)-/.test(n))}`);
 console.log(`has codemirror\t${all.some((n) => n.startsWith("codemirror-"))}`);
