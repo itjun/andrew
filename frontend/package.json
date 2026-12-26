@@ -14,6 +14,7 @@
     "verify:shell": "bun scripts/verify-shell.mjs",
     "test:helpers": "bun scripts/test-helpers.mjs",
     "test": "bun test --isolate scripts/",
+    "test:interactions": "node scripts/test-interactions.mjs",
     "test:cron": "bun test scripts/cron.test.ts",
     "test:host-rows": "bun scripts/test-host-rows.mjs",
     "test:group-table-state": "bun scripts/test-group-table-state.mjs",
@@ -82,6 +83,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.1",
     "esbuild": "^0.28.2",
+    "playwright": "1.66.1",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "vite": "^8.2.2"

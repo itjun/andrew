@@ -1,0 +1,1065 @@
+import assert from "node:assert/strict";
+import { capture } from "./interaction-requests.mjs";
+
+async function openRack(page, origin, theme, flags) {
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?theme=" + theme + "&" + flags);
+  await page.getByText("全部主机", { exact: true }).first().click();
+  await page.locator('[data-drop-group="dev"] [data-group-head]').waitFor();
+}
+
+async function checkBusyDialog(page, submit) {
+  for (const key of ["Control+Tab", "Meta+o", "Meta+,", "Meta+r", "Enter"]) {
+    await page.keyboard.press(key);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert(await submit.isVisible() && await submit.isDisabled(), key + " 不应离开正在提交的确认框");
+    assert.equal(await page.locator(".host-open-row").count(), 0);
+  }
+}
+
+export async function checkLazyForms(page, origin, theme) {
+  const loads = [];
+  const watch = request => {
+    const file = new URL(request.url()).pathname.split("/").pop();
+    if (["group-settings-dialog.tsx", "host-rename-dialog.tsx", "agent-fleet-check-dialog.tsx"].includes(file)) loads.push(file);
+  };
+  page.on("request", watch);
+  try {
+    await openRack(page, origin, theme, "many");
+    assert.deepEqual(loads, [], "打开机柜不需要加载编辑表单或 Agent 批量检查表");
+    for (const [selector, action, name] of [
+      ['[data-host-sort="dev-build"]', "重命名", "dev-build"],
+      ['[data-drop-group="dev"] [data-group-head]', "分组设置", "开发环境"],
+    ]) {
+      const dialog = page.getByRole("dialog");
+      const field = dialog.getByRole("textbox");
+      for (let i = 0; i < 2; i++) {
+        await page.locator(selector).first().click({ button: "right" });
+        await page.getByRole("menuitem", { name: action }).click();
+        await field.waitFor();
+        await field.and(page.locator(":focus")).waitFor();
+        assert.equal(await field.inputValue(), name);
+        if (action === "重命名") {
+          await page.keyboard.type("new");
+          assert.equal(await field.inputValue(), "new", "进入重命名时应选中原名称，直接输入就能替换");
+        }
+        await field.fill("未保存");
+        await field.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
+    }
+    const check = page.getByRole("button", { name: "检查 Agent", exact: true });
+    const table = page.getByRole("table", { name: "Agent 检查结果" });
+    await check.focus();
+    await check.hover();
+    assert.equal(await page.locator("html").getAttribute("data-fleet-reads"), null, "提前加载表格不能发起主机检查");
+    for (let i = 0; i < 2; i++) {
+      if (!i) await check.press("Enter");
+      else await check.click();
+      await table.waitFor();
+      await page.getByText(/检查完成：/).waitFor();
+      await page.keyboard.press("Escape");
+      await table.waitFor({ state: "detached" });
+    }
+    assert.equal(await page.locator("html").getAttribute("data-fleet-reads"), "60", "每次只检查一次当前的 30 台主机");
+    await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+    await page.getByRole("menuitem", { name: "打开列表" }).click();
+    await page.getByRole("region", { name: "分组操作" }).getByRole("button", { name: "检查 Agent" }).click();
+    await page.getByText(/检查完成：/).waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-fleet-reads"), "62", "分组入口只检查当前分组");
+    assert.deepEqual(await table.locator('th[scope="row"]').allTextContents(), ["dev-build", "gateway"]);
+    await page.keyboard.press("Escape");
+    await table.waitFor({ state: "detached" });
+    // 已打开的分组会跨页面保存在侧栏。关闭它，让后续拖拽检查从未分组的列表开始。
+    const group = page.locator('[data-rail-key="group:dev"]');
+    await group.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "关闭分组页" }).click();
+    await group.waitFor({ state: "detached" });
+    assert.deepEqual(loads, ["host-rename-dialog.tsx", "group-settings-dialog.tsx", "agent-fleet-check-dialog.tsx"]);
+  } finally {
+    page.off("request", watch);
+  }
+}
+
+export async function checkGroupDeletion(page, origin, theme) {
+  const requests = await capture(page, "groupOperation");
+  await openRack(page, origin, theme, "deletion");
+  const preview = async id => {
+    await page.locator(`[data-drop-group="${id}"] [data-group-head]`).click({ button: "right" });
+    await page.getByRole("menuitem", { name: /删除分组/ }).click();
+  };
+  await preview("dev");
+  await preview("apps");
+  const latest = await requests.at(1);
+  assert.deepEqual(requests.calls, [["预览", "dev"], ["预览", "apps"]]);
+  latest.resolve();
+  const confirm = page.getByRole("button", { name: "删除", exact: true });
+  await confirm.waitFor();
+  (await requests.at(0)).resolve();
+  await confirm.click();
+  const deletion = await requests.at(2);
+  assert.deepEqual(deletion.args, ["删除", "apps"], "旧预览不能替换已打开的删除目标");
+  await page.keyboard.press("Escape");
+  assert(await confirm.isDisabled());
+  assert.equal(requests.calls.length, 3);
+  deletion.resolve();
+  await confirm.waitFor({ state: "detached" });
+  await page.getByText(/已删除，刷新列表失败.*模拟列表刷新失败/).waitFor();
+  await page.keyboard.press("Meta+r");
+  await page.locator('[data-drop-group="apps"]').waitFor({ state: "detached" });
+  assert.equal(requests.calls.length, 3, "刷新失败时只重读主机列表，不能重复删除");
+  await preview("dev");
+  (await requests.at(3)).reject(new Error("预览失败"));
+  await page.getByText(/预览失败/).first().waitFor();
+  assert.equal(await confirm.count(), 0, "预览失败不能继续删除");
+
+  const firstHost = page.locator('[data-host-sort="dev-build"]');
+  const secondHost = page.locator('[data-host-sort="gateway"]');
+  await firstHost.click();
+  await secondHost.click({ modifiers: ["Shift"] });
+  await secondHost.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+  await confirm.click();
+  const firstDelete = await requests.at(4);
+  await checkBusyDialog(page, confirm);
+  firstDelete.resolve();
+  (await requests.at(5)).reject(new Error("第二台删除失败"));
+  await page.getByRole("alertdialog").getByText(/第二台删除失败/).waitFor();
+  await firstHost.waitFor({ state: "detached" });
+  assert(!(await page.getByRole("alertdialog").innerText()).includes("dev-build"));
+  await confirm.press("Enter");
+  (await requests.at(6)).resolve();
+  await secondHost.waitFor({ state: "detached" });
+  assert.deepEqual(requests.calls.slice(4), [
+    ["删除主机", "dev-build"], ["删除主机", "gateway"], ["删除主机", "gateway"],
+  ]);
+
+  await openRack(page, origin, theme, "deletion&fleet");
+  await firstHost.click();
+  await secondHost.click({ modifiers: ["Shift"] });
+  const search = page.getByLabel("筛选主机");
+  await search.fill("gateway");
+  await firstHost.waitFor({ state: "detached" });
+  await secondHost.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+  const body = await page.getByRole("alertdialog").innerText();
+  assert(body.includes("gateway") && !body.includes("dev-build"), "删除只处理当前筛选结果里的已选主机");
+  await confirm.click();
+  const filtered = await requests.at(7);
+  assert.deepEqual(filtered.args, ["删除主机", "gateway"]);
+  filtered.resolve();
+  await confirm.waitFor({ state: "detached" });
+  await search.fill("");
+  await firstHost.waitFor();
+  assert.equal(requests.calls.length, 8);
+  assert((await firstHost.getAttribute("aria-label")).includes("已选中"), "筛选外的选择也应保留");
+  for (const [index, outcome] of ["超时", "回读失败"].entries()) {
+    await openRack(page, origin, theme, "deletion");
+    await firstHost.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+    await confirm.click();
+    (await requests.at(8 + index)).resolve(outcome);
+    if (outcome === "回读失败") {
+      await page.getByRole("alertdialog").getByText(/模拟列表刷新失败/).waitFor();
+      await confirm.click();
+    }
+    await confirm.waitFor({ state: "detached" });
+    await firstHost.waitFor({ state: "detached" });
+    await page.getByText(/模拟删除超时/).first().waitFor();
+    assert.equal(requests.calls.length, 9 + index, "超时后已从列表删除的主机不能再删除一次");
+  }
+
+  await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: /分组设置/ }).click();
+  const group = page.getByRole("dialog", { name: "分组设置" });
+  const name = group.getByRole("textbox");
+  await name.fill("test-group");
+  await name.press("Enter");
+  const rename = await requests.at(10);
+  await checkBusyDialog(page, group.getByRole("button", { name: "保存中" }));
+  assert.equal(requests.calls.length, 11);
+  rename.resolve();
+  await group.waitFor({ state: "detached" });
+}
+
+export async function checkWriteDialogs(page, origin, theme) {
+  const writes = await capture(page, "remoteWrite");
+  const path = origin + "/scripts/host-shortcuts-qa.html?dialogs&theme=" + theme;
+  const dialog = page.getByRole("dialog");
+  const submit = async (label, args) => {
+    const index = writes.calls.length;
+    const button = dialog.getByRole("button", { name: label, exact: true });
+    await button.click();
+    const request = await writes.at(index);
+    await checkBusyDialog(page, button);
+    assert.deepEqual(writes.calls.slice(index), [args]);
+    request.resolve();
+  };
+
+  await page.goto(path + "&certs");
+  await page.getByRole("button", { name: "上传证书" }).click();
+  await dialog.getByPlaceholder("证书路径 .crt / .pem").fill("/demo/one.crt");
+  await dialog.getByPlaceholder("私钥路径 .key").fill("/demo/one.key");
+  await submit("校验配对", ["校验", "/demo/one.crt", "/demo/one.key"]);
+  await submit("上传", ["上传", "app-main", "/demo/one.crt", "/demo/one.key"]);
+  await dialog.waitFor({ state: "detached" });
+
+  await page.goto(path + "&apps");
+  await page.getByRole("button", { name: "监视配置", exact: true }).click();
+  await submit("下发", ["监视配置", "app-main"]);
+  await dialog.waitFor({ state: "detached" });
+}
+
+export async function checkAppReads(page, origin, theme) {
+  const lists = await capture(page, "readAppRuntime");
+  const details = await capture(page, "readAppDetail");
+  const watches = await capture(page, "readAppWatch");
+  const writes = [];
+  await page.exposeFunction("killAppProc", (...args) => { writes.push(args); });
+  const proc = { pid: 42, identity: "boot:42:1", user: "demo", args: "demo-worker", entry: "demo.jar", cpu: 1, mem: 1, rss: 1000, elapsed: 60, ports: [] };
+  const button = name => page.getByRole("button", { name, exact: true });
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&inspectApp&theme=" + theme);
+  const app = page.getByText("test-ops", { exact: true }).first();
+  await app.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "进程信息" }).click();
+  const list = await lists.at(0);
+  const detail = await details.at(0);
+  assert.deepEqual(list.args, ["app-main", "java"]);
+  assert.deepEqual(detail.args, ["app-main", 42]);
+  detail.reject(new Error("无权读取详情"));
+  list.resolve([proc]);
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("demo-worker", { exact: true }).waitFor();
+  await button("结束").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "结束进程" }).click();
+  const recheck = await lists.at(1);
+  assert.deepEqual(recheck.args, list.args);
+  recheck.resolve([{ ...proc, args: "new-worker", elapsed: 2 }]);
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/进程已变化/).waitFor();
+  assert.deepEqual(writes, [], "卡片打开后 PID 已复用，不得向新进程发送信号");
+
+  await app.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "进程信息" }).click();
+  (await lists.at(2)).resolve([{ ...proc, identity: undefined }]);
+  (await details.at(1)).resolve({ workDir: "/legacy" });
+  await dialog.getByText("demo-worker", { exact: true }).waitFor();
+  assert(await button("结束").isDisabled());
+  await button("结束").hover();
+  await page.getByText(/请升级 Agent/).waitFor();
+  await dialog.getByRole("button", { name: "关闭", exact: true }).last().click();
+  await dialog.waitFor({ state: "detached" });
+
+  const open = button("监视配置");
+  await open.evaluate(el => { el.click(); el.click(); });
+  const previous = await watches.at(0);
+  await page.getByRole("button", { name: "监视配置", disabled: true }).waitFor();
+  await page.locator(".workspace-sidebar").getByText("app-raven", { exact: true }).click();
+  await open.click();
+  const next = await watches.at(1);
+  assert.deepEqual(watches.calls, [["app-main"], ["app-raven"]]);
+  next.resolve({ yaml: "services: []" });
+  const field = dialog.getByRole("textbox");
+  await field.fill("draft: true");
+  previous.resolve({ yaml: "other: true" });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await field.inputValue(), "draft: true", "旧主机返回或窗口聚焦不能覆盖草稿");
+  await button("取消").click();
+  await open.click();
+  (await watches.at(2)).reject(new Error("读取监视配置失败"));
+  await page.getByText(/读取监视配置失败/).waitFor();
+  await open.click();
+  (await watches.at(3)).resolve({ yaml: "updated: true" });
+  assert.equal(await field.inputValue(), "updated: true");
+  assert.equal(watches.calls.length, 4);
+}
+
+export async function checkProcessDetails(page, origin, theme) {
+  const writes = await capture(page, "endProcess");
+  for (const isRemote of [true, false]) {
+    const start = writes.calls.length;
+    if (isRemote) {
+      await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&theme=" + theme);
+      const app = page.getByText("test-ops", { exact: true }).first();
+      const menu = page.getByRole("menu", { name: "test-ops 应用操作" });
+      const row = page.getByRole("row").filter({ hasText: "test-ops" }).first();
+      await row.press("Shift+F10");
+      await menu.locator('[role="menuitem"]:focus').waitFor();
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "detached" });
+      await page.waitForFunction(el => document.activeElement === el, await row.elementHandle());
+      await row.press("Shift+F10");
+      const charts = menu.getByRole("menuitem", { name: "监控曲线" });
+      await charts.focus();
+      assert.equal(await page.locator("html").getAttribute("data-chart-reads"), null, "聚焦菜单项不能查询主机");
+      await charts.press("Enter");
+      const preview = page.getByRole("dialog", { name: /test-ops 对照/ });
+      await preview.locator("[_echarts_instance_] canvas").nth(2).waitFor();
+      assert.equal(await page.locator("html").getAttribute("data-chart-reads"), "1", "多张图共用一次采样请求");
+      await page.keyboard.press("Escape");
+      await preview.waitFor({ state: "detached" });
+      await app.click({ button: "right" });
+      await menu.evaluate(el => {
+        el.style.maxHeight = "65px";
+        el.scrollTop = 26;
+        el.dispatchEvent(new Event("scroll"));
+      });
+      assert(await menu.isVisible(), "滚动菜单本身不应让菜单关闭");
+      await page.evaluate(() => window.dispatchEvent(new Event("scroll")));
+      await menu.waitFor({ state: "detached" });
+      await app.click({ button: "right" });
+      await menu.waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await menu.waitFor({ state: "detached" });
+      await app.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "进程信息" }).click();
+    } else {
+      await page.goto(origin + "/scripts/interactions-qa.html?ops=local");
+      await page.getByText("demo app", { exact: true }).dblclick();
+      await page.getByText("demo-worker", { exact: true }).click();
+    }
+    const open = page.getByRole("button", { name: isRemote ? "结束" : "结束进程", exact: true }).last();
+    await open.click();
+    const dialog = page.getByRole("alertdialog", { name: "结束进程" });
+    await dialog.waitFor();
+    assert.equal(await dialog.evaluate(el => el.offsetWidth), 480);
+    assert(await dialog.getByRole("button", { name: "取消" }).evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(writes.calls.length, start);
+    await open.click();
+    if (!isRemote) await dialog.getByRole("checkbox").click();
+    const submit = dialog.getByRole("button", { name: isRemote ? "结束进程" : "结束", exact: true });
+    await submit.dblclick();
+    await page.keyboard.press("Escape");
+    const request = await writes.at(start);
+    if (isRemote) await checkBusyDialog(page, submit);
+    assert.deepEqual(writes.calls.slice(start), [isRemote ? ["app-main", 42, false, "boot:42:1"] : [42, true]]);
+    request.reject(new Error("模拟结束失败"));
+    await dialog.getByText(/模拟结束失败/).waitFor();
+    await submit.press("Enter");
+    const retry = await writes.at(start + 1);
+    assert.deepEqual(retry.args, request.args);
+    retry.resolve();
+    await dialog.waitFor({ state: "detached" });
+    if (isRemote) {
+      await page.getByText("test-ops", { exact: true }).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "进程信息" }).click();
+      await open.click();
+      await submit.click();
+      (await writes.at(start + 2)).reject(new Error("context deadline exceeded"));
+      await dialog.waitFor({ state: "detached" });
+      await open.waitFor({ state: "detached" });
+      await page.getByText(/deadline exceeded/).first().waitFor();
+      assert.equal(writes.calls.length, start + 3, "超时后不能沿用旧 PID 重发信号");
+    }
+  }
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&theme=" + theme);
+  await page.getByRole("button", { name: "下架", exact: true }).first().click();
+  await page.getByRole("button", { name: "确认下架", exact: true }).click();
+  const failure = page.getByText("模拟下架失败", { exact: true });
+  await failure.waitFor();
+  await page.waitForTimeout(1800);
+  assert(await failure.isVisible(), "后台刷新不能清除下架错误");
+
+  const start = writes.calls.length;
+  await page.goto(origin + "/scripts/interactions-qa.html?ops=local");
+  await page.getByText("demo app", { exact: true }).click();
+  await page.getByRole("button", { name: "结束应用" }).click();
+  const batch = page.getByRole("alertdialog");
+  assert(!(await batch.getByRole("checkbox").isChecked()), "每次打开都默认正常结束");
+  await batch.getByRole("button", { name: "结束全部" }).click();
+  (await writes.at(start)).resolve();
+  (await writes.at(start + 1)).reject(new Error("第二个进程结束失败"));
+  await batch.getByText(/已结束 1\/2/).waitFor();
+  await batch.getByRole("button", { name: "结束", exact: true }).click();
+  (await writes.at(start + 2)).resolve();
+  await batch.waitFor({ state: "detached" });
+  assert.deepEqual(writes.calls.slice(start), [[42, false], [43, false], [43, false]], "只重试失败的进程");
+}
+
+export async function checkAlertFocus(page, origin, theme) {
+  const reads = await capture(page, "readAlerts");
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?focus&theme=" + theme);
+  const open = data => page.evaluate(data => {
+    window._wails.dispatchWailsEvent({ name: "alert-open-host", data });
+  }, data);
+  const list = page.locator('[aria-label$="消息列表"] button[aria-current="true"]');
+  const focused = host => list.filter({ hasText: host }).waitFor();
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  await open({ eventId: "fx1" });
+  await focused("app-main");
+  assert.equal(reads.calls.length, 0, "新鲜缓存已有目标，不再读取历史");
+  await open({ eventId: "later" });
+  const pending = await reads.at(0);
+  await open({ eventId: "fx2" });
+  await focused("app-raven");
+  pending.resolve();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(await list.filter({ hasText: "app-raven" }).isVisible(), "旧定位结果不能覆盖后来的点击");
+  await open({ eventId: "later" });
+  await focused("cert-node");
+  assert.equal(reads.calls.length, 1, "缺失记录只补读一次");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("1pannel-focus-alert", { detail: { host: "dev-build" } })));
+  await focused("dev-build");
+  const notify = () => page.evaluate(() => window.dispatchEvent(new Event("alerts-changed")));
+  await notify();
+  const old = await reads.at(1);
+  await notify();
+  const latest = await reads.at(2);
+  latest.resolve();
+  old.resolve();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await open({ eventId: "latest" });
+  await focused("latest-node");
+  assert.equal(reads.calls.length, 3, "旧读取不能吞掉后来的通知更新");
+}
+
+export async function checkWebhook(page, origin, theme) {
+  const requests = await capture(page, "notifyOperation");
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?webhook&theme=" + theme);
+  await page.getByRole("navigation", { name: "切换模块" }).getByRole("button", { name: "通知" }).click();
+  const channel = page.getByRole("button", { name: "发送渠道", exact: true });
+  const url = page.getByRole("textbox", { name: "通知回调", exact: true });
+  const address = "https://fixture.invalid/hook";
+  await channel.click();
+  await url.fill(address);
+  await url.press("Enter");
+  const test = await requests.at(0);
+  await page.getByRole("button", { name: "消息记录" }).first().click();
+  await url.waitFor({ state: "detached" });
+  await channel.click();
+  await url.waitFor();
+  assert(await url.isDisabled(), "切换页面不能绕过正在进行的测试");
+  await url.evaluate(el => el.form.requestSubmit());
+  test.resolve();
+  const save = await requests.at(1);
+  assert.deepEqual(requests.calls, [["测试", address], ["保存", address]]);
+  assert(await url.isDisabled());
+  assert.equal(await page.getByText(/地址已保存/).count(), 0);
+  save.reject(new Error("模拟写入失败"));
+  await page.getByText(/模拟写入失败/).first().waitFor();
+  assert.equal(await page.getByText(/地址已保存/).count(), 0);
+  await url.fill(address);
+  await url.press("Enter");
+  (await requests.at(2)).resolve();
+  (await requests.at(3)).resolve();
+  await page.getByText(/地址已保存/).waitFor();
+  const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem("ipannel.settings.v1")).wecomWebhook);
+  await url.fill("https://fixture.invalid/other");
+  await url.press("Enter");
+  (await requests.at(4)).reject(new Error("模拟发送失败"));
+  await page.getByText(/测试失败，地址没有保存/).waitFor();
+  assert.equal(await stored(), address);
+  await url.fill("");
+  await url.press("Enter");
+  const clear = await requests.at(5);
+  assert.deepEqual(clear.args, ["保存", ""]);
+  clear.reject(new Error("模拟清除失败"));
+  await page.getByText(/清除地址失败/).waitFor();
+  assert.equal(await stored(), address);
+  await url.press("Enter");
+  (await requests.at(6)).resolve();
+  await page.getByText("已清除通知回调").waitFor();
+  assert.equal(await stored(), "");
+
+  await url.fill(address);
+  await url.press("Enter");
+  (await requests.at(7)).resolve();
+  const saving = await requests.at(8);
+  await page.getByRole("switch", { name: "桌面通知", exact: true }).click();
+  assert.equal(await stored(), "", "地址未确认前不应生效");
+  saving.resolve();
+  const desktop = await requests.at(9);
+  assert.deepEqual(desktop.args, ["保存", address], "排队中的其他设置必须带上已确认的新地址");
+  await page.getByText(/地址已保存/).waitFor();
+  desktop.reject(new Error("模拟后续写入失败"));
+  const warning = page.getByText(/通知设置未能写入/);
+  await warning.waitFor();
+  const close = page.getByRole("button", { name: "关闭提示" });
+  assert.equal(await close.count(), 1, "设置错误与成功提示不能叠加");
+  assert.equal(await page.getByText(/地址已保存/).count(), 0);
+  await close.click();
+  await warning.waitFor({ state: "detached" });
+  assert.equal(await stored(), address);
+  assert.equal(await url.inputValue(), address);
+}
+
+export async function checkLargeRack(page, origin, theme) {
+  await openRack(page, origin, theme, "fleet&bands");
+  const list = page.getByRole("region", { name: "主机列表" });
+  const cards = list.locator("[data-host-sort]");
+  const first = list.locator('[data-host-sort="dev-build"]');
+  const last = list.locator('[data-host-sort="demo-host-90"]');
+  const status = card => card.locator(".host-card-metric").getByText("55%").first();
+  await status(list.locator('[data-host-sort="demo-host-1"]')).waitFor();
+  await first.click();
+  await first.focus();
+  assert(await cards.count() < 48, "96 台主机无需挂载整组");
+  await list.evaluate(el => el.scrollTop = el.scrollHeight);
+  await last.waitFor();
+  await status(last).waitFor();
+  assert(await first.evaluate(el => el === document.activeElement), "滚屏后保留原焦点");
+  await last.click({ modifiers: ["Meta"] });
+  const search = page.getByLabel("筛选主机");
+  await search.fill("demo-host-90");
+  await first.waitFor({ state: "detached" });
+  await last.click({ button: "right" });
+  const menu = page.getByRole("menu", { name: "主机操作" });
+  await menu.waitFor();
+  assert(!/已选 2 台/.test(await menu.innerText()));
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  assert.match(await last.getAttribute("aria-label"), /已选中/);
+  await search.press("Escape");
+  await first.waitFor();
+  assert.match(await first.getAttribute("aria-label"), /已选中/);
+  await last.waitFor({ state: "detached" });
+  await first.click({ button: "right" });
+  await menu.getByText("已选 2 台", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+  await status(list.locator('[data-host-sort="demo-host-1"]')).waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-early-read"), null, "同一台主机五秒内不能重复采集");
+  assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const up = page.getByRole("button", { name: "向上查看更多主机" });
+  const down = page.getByRole("button", { name: "向下查看更多主机" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    await down.press("Enter");
+    await up.waitFor();
+    assert(await list.evaluate(el => el.scrollTop > 0));
+    await list.evaluate(el => el.scrollTop = 20);
+    await up.press("Enter");
+    await up.waitFor({ state: "detached" });
+    assert(await list.evaluate(el => el.scrollTop === 0 && document.activeElement === el));
+    await list.evaluate(el => el.scrollTop = el.scrollHeight - el.clientHeight - 20);
+    await down.press("Enter");
+    await down.waitFor({ state: "detached" });
+    assert(await list.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop <= 1 && document.activeElement === el));
+  } finally {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+}
+
+export async function checkSubscriptions(page, origin, theme) {
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?fleet&subscriptions&theme=" + theme);
+  await page.getByRole("navigation", { name: "切换模块" }).getByRole("button", { name: "通知" }).click();
+  const rows = page.locator("[data-notify-host]");
+  for (const [section, label] of [["应用订阅", "demo-host-85 sapi-agent"], ["主机订阅", "demo-host-52 net"]]) {
+    await page.locator(".notify-nav-entry").filter({ hasText: section }).click();
+    const input = page.getByRole("checkbox", { name: label, exact: true });
+    await page.locator(`[aria-label="${label}"]:focus`).waitFor();
+    assert(await rows.count() < 48, "只挂载视口附近的订阅行");
+    assert(await input.evaluate(el => {
+      const box = el.closest("[data-table-viewport]");
+      const target = el.getBoundingClientRect();
+      const bounds = box.getBoundingClientRect();
+      const fixed = box.querySelector("th.notify-sub-host").getBoundingClientRect();
+      return target.top >= fixed.bottom && target.bottom <= bounds.bottom && target.left >= fixed.right && target.right <= bounds.right;
+    }), "定位的订阅项应在冻结列和吸顶表头之外");
+    if (section === "应用订阅") {
+      assert(await page.getByRole("checkbox", { name: "demo-host-85 std" }).isDisabled());
+      await page.getByText("订单 ≥ 1").waitFor();
+    }
+    const isChecked = await input.isChecked();
+    await input.press("Space");
+    assert.equal(await input.isChecked(), !isChecked);
+    await page.getByRole("button", { name: "取消定位" }).click();
+    if (section === "应用订阅") {
+      await page.locator('[aria-label="按主机分组筛选"]').filter({ hasText: "开发环境" }).waitFor();
+      await page.locator('[data-notify-host="demo-host-48"]').waitFor();
+      const restored = await rows.first().evaluate(async el => {
+        const viewport = el.closest("[data-table-viewport]");
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return [viewport.scrollTop, viewport.scrollLeft];
+      });
+      assert.deepEqual(restored, [2400, 32], "取消定位后不应因重新测量虚拟行而改变滚动位置");
+    } else {
+      await page.locator('[data-notify-host="dev-build"]').waitFor();
+      const position = await rows.first().evaluate(el => {
+        const viewport = el.closest("[data-table-viewport]");
+        return [viewport.scrollTop, viewport.scrollLeft];
+      });
+      assert.deepEqual(position, [0, 0]);
+    }
+  }
+  await page.setViewportSize(size);
+}
+
+export async function checkRackOrder(page, origin, theme) {
+  const writes = await capture(page, "saveOrder");
+  await openRack(page, origin, theme, "orders");
+  const cards = page.locator('[data-drop-group="dev"] [data-host-sort]');
+  const groups = page.locator("[data-group-sortable]");
+  const drag = async (kind = "host", blurAt = 0) => {
+    const isGroup = kind === "group";
+    const source = isGroup ? groups.first().locator("[data-group-head]") : cards.first();
+    const target = kind === "move" ? page.locator('[data-drop-group="apps"] [data-host-sort]').first()
+      : isGroup ? groups.last() : cards.last();
+    const from = await source.boundingBox();
+    await page.mouse.move(from.x + 80, from.y + 22);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 80 + (blurAt || 20), from.y + 23, { steps: 4 });
+    if (blurAt) {
+      await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    }
+    const to = await target.boundingBox();
+    await page.mouse.move(to.x + to.width * 0.84, to.y + 24, { steps: 8 });
+    if (kind === "cancel") await page.keyboard.press("Escape");
+    await page.mouse.up();
+  };
+  const panel = page.locator('[data-slot="sheet-content"]');
+  const editGroup = async (isLocked) => {
+    await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+    for (const name of [/分组设置/, /删除分组/]) {
+      assert.equal(await page.getByRole("menuitem", { name }).isDisabled(), isLocked, "顺序未确认时不能更改分组 ID 或删除分组");
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    await page.locator('[data-host-sort="dev-build"]').click({ button: "right" });
+    for (const name of ["重命名", "删除"]) {
+      assert.equal(await page.getByRole("menuitem", { name, exact: true }).isDisabled(), isLocked, "顺序未确认时不能改动主机名单");
+    }
+    await page.getByRole("menuitem", { name: "编辑主机", exact: true }).click();
+    const group = panel.getByRole("combobox");
+    await group.waitFor();
+    assert.equal(await group.isDisabled(), isLocked, "表单分组和机柜拖动必须共用保存状态");
+    if (isLocked) {
+      await panel.getByPlaceholder("别名").fill("renamed-build");
+      assert(await panel.getByRole("button", { name: "检查并保存" }).isDisabled(), "编辑入口也不能在排序时改名");
+      await panel.getByRole("button", { name: "关闭" }).click();
+      await panel.waitFor({ state: "detached" });
+    } else {
+      await group.click();
+      await page.getByRole("option", { name: "业务服务" }).click();
+      await panel.getByRole("button", { name: "检查并保存" }).click();
+    }
+  };
+  const order = () => cards.evaluateAll(items => items.map(el => el.dataset.hostSort));
+  const old = ["dev-build", "gateway"];
+  const next = ["gateway", "dev-build"];
+  const list = page.getByRole("region", { name: "主机列表" });
+  const idle = () => page.locator('.host-home-scroll:not([aria-busy="true"])').waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  try {
+    for (const distance of [1, 18]) {
+      await drag("host", distance);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(writes.calls, [], "移动 " + distance + "px 后失焦，不能继续排序");
+    }
+    await drag("cancel");
+    assert.deepEqual(writes.calls, []);
+    await drag();
+    const first = await writes.at(0);
+    assert.deepEqual(first.args, ["dev", next]);
+    assert.deepEqual(await order(), next, "保存期间已显示新顺序");
+    assert.equal(await list.getAttribute("aria-busy"), "true");
+    await drag();
+    assert.equal(writes.calls.length, 1);
+    await editGroup(true);
+    first.reject(new Error("拒绝写入"));
+    await idle();
+    assert.deepEqual(await order(), old);
+    await drag();
+    (await writes.at(1)).resolve("已提交");
+    await idle();
+    await page.getByText(/旧存储同步失败/).first().waitFor();
+    assert.deepEqual(await order(), next, "回读确认已提交的顺序不能回滚");
+    await drag();
+    (await writes.at(2)).resolve("未知");
+    await page.getByText(/模拟回读失败/).first().waitFor();
+    await editGroup(true);
+    await drag();
+    assert.equal(writes.calls.length, 3);
+    await page.keyboard.press("Meta+r");
+    await page.getByText("刷新成功", { exact: true }).waitFor();
+    assert.deepEqual(await order(), next);
+    await drag("group");
+    const move = await writes.at(3);
+    assert.deepEqual(move.args, ["分组", ["apps", "dev"]]);
+    assert.equal(await groups.first().getAttribute("data-group-sortable"), "apps");
+    move.reject(new Error("分组写入失败"));
+    await idle();
+    assert.equal(await groups.first().getAttribute("data-group-sortable"), "dev");
+    const persisted = () => page.evaluate(() => JSON.parse(localStorage.getItem("ipannel.settings.v1")).hostHomeRows.flat());
+    assert.deepEqual(await persisted(), ["dev", "apps"]);
+    await drag("group");
+    const pending = await writes.at(4);
+    const reads = await page.locator("html").getAttribute("data-host-reads");
+    await page.keyboard.press("Meta+r");
+    assert.equal(await page.locator("html").getAttribute("data-host-reads"), reads);
+    pending.resolve("已提交");
+    await idle();
+    await page.waitForFunction(previous => document.documentElement.dataset.hostReads !== previous, reads);
+    assert.deepEqual(await persisted(), ["apps", "dev"]);
+    assert.equal(await groups.first().getAttribute("data-group-sortable"), "apps");
+    assert.equal(writes.calls.length, 5);
+    await drag("move");
+    const assign = await writes.at(5);
+    assert.deepEqual(assign.args, ["移动", ["gateway", "apps"]]);
+    await drag("move");
+    assert.equal(writes.calls.length, 6, "跨组移动也要拦截重复拖动");
+    assign.resolve("已提交");
+    await idle();
+    await page.locator('[data-drop-group="apps"] [data-host-sort="gateway"]').waitFor();
+    assert.deepEqual(await order(), ["dev-build"]);
+    assert.equal(await page.locator('[data-host-sort="gateway"]').count(), 1);
+    await editGroup(false);
+    const edit = await writes.at(6);
+    assert.deepEqual(edit.args, ["编辑", ["dev-build"]]);
+    assert.equal(await list.getAttribute("aria-busy"), "true", "分组保存应在第一个写请求前占用机柜");
+    edit.resolve();
+    const change = await writes.at(7);
+    assert.deepEqual(change.args, ["移动", ["dev-build", "apps"]]);
+    change.resolve("已提交");
+    await panel.getByText(/旧存储同步失败/).waitFor();
+    await panel.getByRole("button", { name: "重新刷新" }).click();
+    await panel.waitFor({ state: "detached" });
+    await page.locator('[data-drop-group="apps"] [data-host-sort="dev-build"]').waitFor();
+    assert.equal(writes.calls.length, 8, "已经移动成功时只刷新列表");
+
+    await openRack(page, origin, theme, "orders");
+    await editGroup(false);
+    (await writes.at(8)).resolve();
+    (await writes.at(9)).resolve("未知");
+    await panel.getByText(/模拟回读失败/).waitFor();
+    const recheck = panel.getByRole("button", { name: "重新刷新" });
+    await recheck.click();
+    await panel.getByText(/主机未移至目标分组/).waitFor();
+    assert.equal(writes.calls.length, 10, "结果不明时先回读，不能直接重写");
+    await panel.getByRole("button", { name: "重新设置分组" }).click();
+    const resend = await writes.at(10);
+    assert.deepEqual(resend.args, change.args, "只重试未成功的设置分组");
+    resend.resolve("已写入但超时");
+    await panel.getByText(/模拟回读失败/).waitFor();
+    await recheck.click();
+    await panel.waitFor({ state: "detached" });
+    assert.equal(writes.calls.length, 11, "回读确认已移动时不重复设置分组");
+    await page.locator('[data-drop-group="apps"] [data-host-sort="dev-build"]').waitFor();
+  } finally {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+  }
+}
+
+export async function checkHostBands(page, origin, theme) {
+  await openRack(page, origin, theme, "bands");
+  const card = page.locator('[data-host-sort="dev-build"]');
+  await card.locator('.host-card-metric[data-tone="danger"]').getByText("CPU").waitFor();
+  assert.equal(await card.getAttribute("data-host-tone"), "danger", "CPU 圆环和卡片要使用同一台主机的告警档位");
+  assert.notEqual(await page.locator('[data-host-sort="gateway"]').getAttribute("data-host-tone"), "danger");
+  await page.getByRole("button", { name: "主机状态：需关注 1 台" }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("reset-bands")));
+  await page.getByRole("button", { name: "主机状态：需关注 0 台" }).waitFor();
+  assert.equal(await card.locator('.host-card-metric[data-tone="danger"]').count(), 0);
+  assert.notEqual(await card.getAttribute("data-host-tone"), "danger");
+}
+
+export async function checkMenuExit(page, origin, theme, engine) {
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  for (const name of ["新建", "操作"]) {
+    const isRack = name === "新建";
+    if (isRack) await openRack(page, origin, theme, "many");
+    else await page.goto(origin + "/scripts/interactions-qa.html?files");
+    const trigger = page.getByRole("button", { name, exact: true }).last();
+    for (const key of [tab, "Shift+" + tab]) {
+      await trigger.press("ArrowDown");
+      await page.getByRole("menuitem").first().focus();
+      await page.keyboard.press(key);
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      const next = await page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.placeholder);
+      if (key === tab) assert.match(next, isRack ? /^主机状态/ : /用户根目录/);
+      else assert.match(next, /筛选/);
+    }
+  }
+}
+
+export async function checkRailDrop(page, origin, theme) {
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?many&all&theme=" + theme);
+  const row = name => page.locator(`[data-rail-key="${name}"]`);
+  const rows = page.locator("[data-rail-key]");
+  await row("demo-host-24").waitFor();
+  const selection = await row("gateway").evaluate(async next => {
+    const current = next.parentElement.querySelector('[data-rail-key][aria-current="page"]');
+    const colors = el => {
+      const style = getComputedStyle(el);
+      return [style.backgroundColor, style.color, style.backgroundImage];
+    };
+    const expected = colors(current);
+    next.click();
+    await new Promise(requestAnimationFrame);
+    return { expected, selected: colors(next), previous: colors(current), active: next.getAttribute("aria-current") };
+  });
+  assert.equal(selection.active, "page", "切换页面尚未完成时也要在第一帧选中目标行 " + JSON.stringify(selection));
+  assert.equal(selection.expected[2], "none");
+  assert.notEqual(selection.expected[0], selection.previous[0]);
+  assert.deepEqual(selection.selected, selection.expected, "切换后的首帧就要同时更新文字和背景");
+  await row("app-main").click({ modifiers: ["Meta"] });
+  assert.equal(await page.locator('[data-rail-key][aria-pressed="true"]').count(), 2, "保留侧栏多选");
+  const scroll = async offset => rows.first().evaluate((el, top) => {
+    el.closest(".overflow-auto").scrollTop = top;
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  }, offset);
+  // 目标保持在视口中部，避免边缘自动滚动改变松手时的实际位置。
+  for (const [direction, source, target, isBlur] of [
+    [1, "docs", "demo-host-3", true], [1, "docs", "demo-host-3", false], [-1, "demo-host-6", "demo-host-3", false],
+  ]) {
+    const original = await rows.evaluateAll(items => items.map(el => el.dataset.railKey));
+    const initial = direction > 0 ? 0 : 132;
+    await scroll(initial);
+    const start = await row(source).boundingBox();
+    await page.mouse.move(start.x + start.width / 2, start.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(start.x + start.width / 2, start.y + 45, { steps: 4 });
+    const end = await row(target).boundingBox();
+    const x = end.x + end.width / 2;
+    const y = end.y - start.height * direction + end.height * (direction > 0 ? 0.22 : 0.78);
+    await page.mouse.move(x, y, { steps: 8 });
+    await scroll(initial + start.height * direction);
+    await page.mouse.move(x + 1, y);
+    const marker = row(target).locator(direction > 0 ? ".absolute.inset-x-0.top-0" : ".absolute.inset-x-0.bottom-0");
+    await marker.waitFor();
+    const actual = await row(target).boundingBox();
+    assert(y >= actual.y && y < actual.y + actual.height);
+    assert.equal(y < actual.y + actual.height / 2, direction > 0);
+    if (isBlur) await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.mouse.up();
+    await marker.waitFor({ state: "detached" });
+    const order = await rows.evaluateAll(items => items.map(el => el.dataset.railKey));
+    if (isBlur) assert.deepEqual(order, original, "失焦后松手不能保存新顺序");
+    else assert.equal(order.indexOf(target) - order.indexOf(source), direction);
+  }
+}
+
+async function openRemoteActions(page, origin, theme) {
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1780, height: 820 });
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?remoteActions&theme=" + theme);
+  await page.getByRole("tab", { name: "磁盘", exact: true }).waitFor();
+  return viewport;
+}
+
+export async function checkRemoteWrites(page, origin, theme) {
+  const containers = await capture(page, "collectDocker");
+  const actions = await capture(page, "dockerAction");
+  const certs = await capture(page, "collectCerts");
+  const removes = await capture(page, "deletePaths");
+  const viewport = await openRemoteActions(page, origin, theme);
+  const tab = name => page.getByRole("tab", { name, exact: true }).click();
+  const restart = page.getByRole("button", { name: "重启", exact: true });
+  const docker = { available: true, containers: [{ name: "web-demo", id: "test", state: "running", image: "demo:only" }] };
+  async function openDocker(index) {
+    await tab("进程");
+    await page.getByRole("button", { name: /^docker/i }).click();
+    (await containers.at(index)).resolve(docker);
+    await restart.waitFor();
+  }
+  await openDocker(0);
+  await restart.click();
+  const first = await actions.at(0);
+  assert.deepEqual(first.args.slice(1), ["restart", "test"], "重启应绑定容器 ID");
+  await tab("磁盘");
+  await restart.waitFor({ state: "detached" });
+  await openDocker(1);
+  assert(await restart.isDisabled(), "返回同一主机不能再次重启");
+  first.reject(new Error("context deadline exceeded"));
+  const read = await containers.at(2);
+  assert(await restart.isDisabled(), "重启超时后先核对容器状态");
+  read.resolve(docker);
+  await page.getByRole("button", { name: "重启", disabled: false, exact: true }).waitFor();
+  assert.equal(actions.calls.length, 1);
+
+  await tab("证书");
+  const cert = { name: "test-site.crt", hasKey: true, keyName: "test-site.key", daysLeft: 134 };
+  (await certs.at(0)).resolve({ installed: true, certs: [cert] });
+  const item = page.getByText(cert.name, { exact: true });
+  await item.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "删除" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "删除" }).click();
+  const removal = await removes.at(0);
+  assert.deepEqual(removal.args[1], ["/etc/nginx/cert/test-site.crt", "/etc/nginx/cert/test-site.key"]);
+  removal.reject(new Error("操作超时"));
+  const refresh = await certs.at(1);
+  await dialog.waitFor({ state: "detached" });
+  refresh.resolve({ installed: true, certs: [{ ...cert, hasKey: false, keyName: "" }] });
+  await item.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "删除" }).click();
+  await dialog.waitFor();
+  assert(!(await dialog.innerText()).includes(cert.keyName), "超时后不得沿用旧私钥");
+  await page.keyboard.press("Escape");
+  assert.equal(removes.calls.length, 1);
+
+  // 暂停中的读取可能还保留上一页的证书列表。恢复联网并核对前，不能沿用旧路径。
+  await tab("磁盘");
+  await item.waitFor({ state: "detached" });
+  await page.context().setOffline(true);
+  await tab("证书");
+  await item.click({ button: "right" });
+  const remove = page.getByRole("menuitem", { name: "删除" });
+  await remove.waitFor();
+  assert(await remove.isDisabled(), "离线返回时不能用旧证书操作");
+  await page.keyboard.press("Escape");
+  await page.context().setOffline(false);
+  (await certs.at(2)).resolve({ installed: true, certs: [cert] });
+  await item.click({ button: "right" });
+  await remove.click();
+  await dialog.getByRole("button", { name: "删除" }).click();
+  (await removes.at(1)).reject(new Error("私钥删除失败"));
+  (await certs.at(3)).resolve({ installed: true, certs: [] });
+  await dialog.waitFor({ state: "detached" });
+  await item.waitFor({ state: "detached" });
+  assert.equal(removes.calls.length, 2, "列表已变化，不能再次使用原确认");
+  await page.setViewportSize(viewport);
+}
+
+export async function checkFileRetry(page, origin, theme) {
+  const reads = await capture(page, "listSftp");
+  const removes = await capture(page, "deleteSftpPaths");
+  const downloads = await capture(page, "downloadSftpPathsAs");
+  const uploads = await capture(page, "uploadPathsAs");
+  const viewport = await openRemoteActions(page, origin, theme);
+  const tab = name => page.getByRole("tab", { name, exact: true }).click();
+  const files = ["a.txt", "b.txt"].map(name => ({ path: "/remote/" + name, name, size: 10, mode: "-rw-r--r--", isDir: false, revision: "10:1", modTime: "2025-02-12 00:01" }));
+  const row = name => page.locator('[data-path="/remote/' + name + '"]');
+  const b = row("b.txt");
+  const menu = name => page.getByRole("menuitem", { name, exact: true });
+  const dialog = page.getByRole("dialog");
+  const button = name => dialog.getByRole("button", { name, exact: true });
+  async function openFiles(index) {
+    await tab("文件");
+    (await reads.at(index)).resolve(files);
+    await b.waitFor();
+  }
+  async function startDelete() {
+    await b.click({ button: "right" });
+    await menu("删除").click();
+    await button("删除").press("Enter");
+    await button("确认删除").press("Enter");
+  }
+  await openFiles(0);
+  await row("a.txt").click();
+  await b.click({ modifiers: ["Meta"] });
+  await startDelete();
+  const first = await removes.at(0);
+  assert.deepEqual(first.args[1], files);
+  first.reject(new Error("b.txt 无权删除"));
+  const afterFailure = await reads.at(1);
+  assert(await button("正在删除").isDisabled());
+  afterFailure.resolve([files[1]]);
+  await dialog.getByText(/无权删除/).waitFor();
+  assert(!(await dialog.innerText()).includes("a.txt"));
+  await button("删除").press("Enter");
+  await button("确认删除").press("Enter");
+  const retry = await removes.at(1);
+  assert.deepEqual(retry.args[1], [files[1]], "不能重发已经成功的删除");
+  retry.reject(new Error("操作超时"));
+  (await reads.at(2)).resolve([{ ...files[1], size: 15, revision: "15:2" }]);
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(removes.calls.length, 2, "同名新文件必须重新选择");
+
+  const send = async () => {
+    await b.click({ button: "right" });
+    await menu("传到对面").click();
+  };
+  await send();
+  const download = await downloads.at(0);
+  await page.getByText(/正在下载/).waitFor();
+  await tab("磁盘");
+  await b.waitFor({ state: "detached" });
+  await openFiles(3);
+  await page.getByText(/正在下载/).waitFor();
+  await b.click({ button: "right" });
+  assert(await menu("传到对面").isDisabled());
+  await page.keyboard.press("Escape");
+  assert.equal(downloads.calls.length, 1);
+  await tab("磁盘");
+  await b.waitFor({ state: "detached" });
+  download.reject(new Error("切页传输失败"));
+  const error = page.getByText(/切页传输失败/);
+  await error.waitFor();
+  await openFiles(4);
+  assert(await error.isVisible(), "返回文件页仍保留失败提示");
+  await page.getByRole("button", { name: "关闭提示" }).click();
+  await error.waitFor({ state: "hidden" });
+
+  await page.locator('[data-path="/local/upload.txt"]').click({ button: "right" });
+  await menu("传到对面").click();
+  const upload = await uploads.at(0);
+  const [host] = upload.args;
+  assert.deepEqual(upload.args.slice(1), [["/local/upload.txt"], "/remote", "overwrite", []]);
+  const emit = (host, uploaded) => page.evaluate(data => window._wails.dispatchWailsEvent({
+    name: "upload:progress", data,
+  }), { host, uploaded, total: 100 });
+  await emit(host, 31);
+  await page.getByText("正在上传 31%").waitFor();
+  await tab("磁盘");
+  await b.waitFor({ state: "detached" });
+  await emit(host, 65);
+  await emit("other-host", 98);
+  await openFiles(5);
+  await page.getByText("正在上传 65%").waitFor();
+  upload.resolve();
+  (await reads.at(6)).resolve(files);
+  await page.getByText("已上传", { exact: true }).waitFor();
+  await emit(host, 99);
+  assert.equal(await page.getByText(/正在上传/).count(), 0, "已完成传输不能再接收进度");
+  assert.equal(uploads.calls.length, 1);
+  await page.setViewportSize(viewport);
+}
+
+export async function checkFleetTable(page, url, engine) {
+  const checks = await capture(page, "fleetCheck");
+  await page.goto(url + "?fleetCheck");
+  await page.getByText(/检查完成：1 台需要处理/).waitFor();
+  const table = page.getByRole("table", { name: "Agent 检查结果" });
+  const rows = table.locator("tbody tr:not([aria-hidden])");
+  assert(await rows.count() < 60, "500 台主机应按视口渲染");
+  const box = i => table.getByRole("checkbox", { name: "选择 qa-" + i, exact: true });
+  const all = table.getByRole("checkbox", { name: "全选", exact: true });
+  assert(await box(2).isChecked(), "需要升级的主机默认选中");
+  assert(await box(7).isDisabled());
+  await all.click();
+  await page.getByText("安装 / 更新（499）", { exact: true }).waitFor();
+  await page.getByText("卸载（498）", { exact: true }).waitFor();
+  await box(0).click();
+  await box(0).focus();
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  for (let i = 1; i <= 36; i++) {
+    if (i === 7) continue;
+    await page.keyboard.press(tab);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "选择 qa-" + i);
+  }
+  for (let i = 35; i > 16; i--) {
+    await page.keyboard.press("Shift+" + tab);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "选择 qa-" + i);
+  }
+  const viewport = page.locator("[data-table-viewport]");
+  await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[aria-label="选择 qa-499"]');
+    return el && el.getBoundingClientRect().top < innerHeight;
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const last = await box(499).locator("xpath=ancestor::tr").boundingBox();
+  const bounds = await viewport.boundingBox();
+  assert(last.y + last.height <= bounds.y + bounds.height + 1, "一次滚到底必须完整显示最后一行");
+  assert(await box(499).isChecked());
+  assert(await rows.count() < 60);
+  await box(499).focus();
+  await page.keyboard.press(tab);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "重新检查");
+  await all.click();
+  assert(await box(0).isChecked());
+  await all.click();
+  await page.getByRole("button", { name: "卸载", disabled: true }).waitFor();
+  await page.goto(url + "?fleetCheck&slow");
+  for (let i = 0; i < 5; i++) await checks.at(i);
+  await page.keyboard.press("Escape");
+  await table.waitFor({ state: "detached" });
+  for (let i = 0; i < 5; i++) (await checks.at(i)).resolve({ ok: true, binaryState: "installed", items: [] });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(checks.calls.length, 5, "关闭后不再启动队列里的检查");
+}

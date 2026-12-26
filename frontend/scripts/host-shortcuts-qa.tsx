@@ -1,12 +1,14 @@
 /** Dev-only: run the real App with isolated host data and no native/remote calls. */
-import React from "react";
 import { createRoot } from "react-dom/client";
+import { CancellablePromise } from "@wailsio/runtime";
 import { api } from "@/api";
+import { TooltipLayer } from "@/react/components/ui/tooltip";
 import "@/react/styles/globals.css";
 
 const params = new URLSearchParams(location.search);
 Object.defineProperty(navigator, "platform", { configurable: true, value: params.get("os") === "win" ? "Win32" : "MacIntel" });
-const names = ["dev-build", "app-main", "app-raven", "gateway", "docs", "staging", ...(params.has("many") ? Array.from({ length: 24 }, (_, i) => `demo-host-${i + 1}`) : [])];
+const extraHosts = params.has("fleet") ? 90 : params.has("many") ? 24 : 0;
+const names = ["dev-build", "app-main", "app-raven", "gateway", "docs", "staging", ...Array.from({ length: extraHosts }, (_, i) => `demo-host-${i + 1}`)];
 const systems = ["Ubuntu 22.04 LTS", "Debian 12", "Rocky Linux 9", "Alpine Linux", "CentOS Stream", "Fedora Linux"];
 const hosts = names.map((name) => ({ name, hostName: "example.invalid", user: "demo", port: "22", identityFile: "", proxyJump: "", proxyCommand: "", identityAgent: "", forwardAgent: false, hostKeyAlgos: "" }));
 const groups = [
@@ -14,43 +16,278 @@ const groups = [
   { id: "apps", name: "业务服务", order: 1, hosts: [names[1], names[2]] },
 ];
 const gb = 1024 ** 3;
+if (params.has("fleet")) groups[0].hosts.push(...names.slice(6));
 let diskReads = 0;
 let hostReads = 0;
+let fleetReads = 0;
 // Every unconfigured API is also replaced, so this fixture cannot reach a host.
 for (const key of Object.keys(api)) Object.assign(api, { [key]: async () => [] });
 Object.assign(api, {
-  listHosts: async () => { hostReads++; document.documentElement.dataset.hostReads = String(hostReads); return params.has("empty") ? [] : hosts; },
-  listGroups: async () => params.has("empty") ? [] : groups,
+  listHosts: async () => { hostReads++; document.documentElement.dataset.hostReads = String(hostReads); return params.has("empty") ? [] : structuredClone(hosts); },
+  listGroups: async () => params.has("empty") ? [] : structuredClone(groups),
+  agentLatestVersion: async () => "1.0.0",
+  checkAgent: async () => {
+    document.documentElement.dataset.fleetReads = String(++fleetReads);
+    return { ok: true, binaryState: "installed", agentVersion: "1.0.0", items: [] };
+  },
+  collectOverview: async () => ({
+    cpuPercent: 12, memPercent: 25, memTotal: 4 * gb, memUsed: gb,
+    swapPercent: 0, swapTotal: 0, swapUsed: 0, load1: 0.1, load5: 0.2, load15: 0.3,
+    uptime: 7200, kernel: "6.8", osRelease: systems[0], cpuCount: 4, cpuModel: "demo",
+    hostname: "demo", arch: "x86_64", ipAddress: "192.0.2.1", netRxBytes: 0, netTxBytes: 0,
+    diskReadBytes: 0, diskWriteBytes: 0, diskIOCount: 0,
+  }),
+  collectNetwork: async () => ({ interfaces: [], connections: [], publicIPs: [], privateIPs: [], dockerIPs: [] }),
   listHostIcons: async () => names.map((host, index) => ({ host, osRelease: systems[index % systems.length] })),
-  collectDisks: async () => {
+  collectDisks: async (host: string) => {
+    document.documentElement.dataset.diskTarget = host;
     diskReads++; document.documentElement.dataset.diskReads = String(diskReads);
     return [
       { kind: "disk", filesystem: "vda", total: 40 * gb, used: 10.4 * gb, avail: 29.6 * gb, percent: 26.1 },
       { kind: "mount", filesystem: "/dev/vda1", mount: "/", fsType: "ext4", total: 39.3 * gb, used: 10.4 * gb, avail: 28.9 * gb, percent: 28 },
     ];
   },
-  collectLargestFiles: async () => ({ files: Array.from({ length: 10 }, (_, i) => ({ name: `example-${i + 1}.bin`, dir: "/usr/local/share", size: (150 - i * 10) * 1024 ** 2 })), elapsedMs: 9300 }),
+  collectLargestFiles: async () => ({ files: Array.from({ length: 10 }, (_, i) => ({ name: `example-${i + 1}.bin`, dir: "/usr/local/share", path: `/usr/local/share/example-${i + 1}.bin`, size: (150 - i * 10) * 1024 ** 2 })), elapsedMs: 9300 }),
   getPanelConfigStatus: async () => ({ needsReview: false }),
   getMyEgress: async () => ({ ip: "203.0.113.8", location: "示例" }),
   getLaunchAtLoginState: async () => ({ enabled: false, supported: true, reason: "" }),
   getAppInfo: async () => ({ appName: "Andrew", description: "桌面运维工作台", version: "本地验证", os: "darwin", arch: "arm64", copyright: "Andrew", goVersion: "go1.25", commit: "fixture", agentVer: "1.0" }),
   listSystemFonts: async () => [],
-  checkUpdate: async () => ({ enabled: false, autoCheck: false, status: "idle" }),
+  getUpdateState: async () => ({ enabled: false, autoCheck: false, status: "idle", latest: "1.0.0" }),
+  checkUpdate: async () => ({ enabled: false, autoCheck: false, status: "idle", latest: "1.0.0" }),
   getApplicationData: async () => ({ preferences: {} }),
 });
+if (params.has("focus")) {
+  const now = Date.now();
+  const messages = names.slice(0, 3).map((host, index) => ({
+    id: "fx" + index, incidentId: "fx" + index, host, kind: "cpu", state: "down", title: "测试告警",
+    detail: "", level: "warn", stage: "fire", channels: ["inApp"], metric: "", value: "", threshold: "",
+    peak: "", service: "", read: true, at: now - index * 5000,
+  }));
+  let reads = 0;
+  Object.assign(api, {
+    listAlertHistory: async () => {
+      const request = ++reads;
+      document.documentElement.dataset.historyReads = String(request);
+      if (reads > 1) {
+        await (window as typeof window & { readAlerts: () => Promise<void> }).readAlerts();
+        const more = [...messages, { ...messages[0], id: "later", incidentId: "later", host: "cert-node", kind: "cert" }];
+        if (request === 4) more.push({ ...messages[0], id: "latest", incidentId: "latest", host: "latest-node" });
+        return more;
+      }
+      return messages;
+    },
+  });
+}
+if (params.has("dialogs")) {
+  const { remoteWrite } = window as typeof window & { remoteWrite: (...args: string[]) => Promise<void> };
+  Object.assign(api, {
+    agentGetWatch: async () => ({ yaml: "services: []" }),
+    agentPutWatch: (host: string) => remoteWrite("监视配置", host),
+    checkCertPair: async (paths: string[]) => {
+      await remoteWrite("校验", ...paths);
+      return { certPath: paths[0], keyPath: paths[1] };
+    },
+    uploadCertPair: (host: string, cert: string, key: string) => remoteWrite("上传", host, cert, key),
+  });
+}
+if (params.has("apps")) {
+  const points = [{ ts: 1700000000, heapUsed: 512, rss: 1024, cpuPercent: 2, gcPauseMs: 10 }];
+  let chartReads = 0;
+  Object.assign(api, {
+    agentWatchRange: async () => {
+      document.documentElement.dataset.chartReads = String(++chartReads);
+      return { points };
+    },
+    agentRange: async () => ({ points }),
+    agentWatchInstances: async () => [{ service: "test-ops", group: "std", healthUp: true, runtime: "java", pid: 42, port: 8123, processUp: true, deployVer: "261001_01", screen: "demo", startTime: 0 }],
+    collectRuntimeProcs: async () => [{ pid: 42, identity: "boot:42:1", cpu: 1, mem: 2, rss: 1234567, elapsed: 60, user: "demo", args: "demo-worker", ports: [8123], entry: "demo.jar", deploy: "fixture" }],
+    collectJavaDetail: async () => null,
+    agentAppShutdown: async () => ({ ok: false, msg: "模拟下架失败" }),
+    killProcess: (window as typeof window & { endProcess: typeof api.killProcess }).endProcess,
+  });
+}
+if (params.has("inspectApp")) {
+  const qa = window as typeof window & {
+    readAppRuntime: typeof api.collectRuntimeProcs;
+    readAppDetail: typeof api.collectJavaDetail;
+    readAppWatch: typeof api.agentGetWatch;
+    killAppProc: typeof api.killProcess;
+  };
+  Object.assign(api, {
+    collectRuntimeProcs: qa.readAppRuntime,
+    collectJavaDetail: qa.readAppDetail,
+    agentGetWatch: qa.readAppWatch,
+    killProcess: qa.killAppProc,
+  });
+}
+if (params.has("orders")) {
+  const { saveOrder } = window as typeof window & {
+    saveOrder: (id: string, order: string[]) => Promise<string | undefined>;
+  };
+  let isReadBlocked = false;
+  async function write(id: string, order: string[], apply: () => void) {
+    const result = await saveOrder(id, order);
+    if (result === "未知" || result === "已写入但超时") {
+      if (result === "已写入但超时") apply();
+      isReadBlocked = true;
+      throw new Error("模拟超时");
+    }
+    apply();
+    if (result === "已提交") throw new Error("旧存储同步失败");
+  }
+  Object.assign(api, {
+    listGroups: async () => {
+      if (isReadBlocked) {
+        isReadBlocked = false;
+        throw new Error("模拟回读失败");
+      }
+      return structuredClone(groups);
+    },
+    reorderGroupHosts: (id: string, order: string[]) => write(id, order, () => {
+      groups.find(group => group.id === id)!.hosts = order;
+    }),
+    getHostPassword: async () => "fixture",
+    updateHost: (host: { name: string }) => saveOrder("编辑", [host.name]),
+    assignHost: (host: string, id: string) => write("移动", [host, id], () => {
+      for (const group of groups) group.hosts = group.hosts.filter(name => name !== host);
+      groups.find(group => group.id === id)?.hosts.push(host);
+    }),
+    reorderGroups: (_parent: string, order: string[]) => write("分组", order, () => {
+      for (const group of groups) group.order = order.indexOf(group.id);
+    }),
+  });
+}
+if (params.has("deletion")) {
+  const { groupOperation } = window as typeof window & { groupOperation: (action: string, id: string) => Promise<string | void> };
+  let isAfterDeletion = false;
+  Object.assign(api, {
+    previewDeleteGroup: async (id: string) => {
+      await groupOperation("预览", id);
+      return { groupCount: 1, hostCount: 2 };
+    },
+    renameGroup: async (id: string, name: string) => {
+      await groupOperation("修改分组", name);
+      return id;
+    },
+    deleteGroup: async (id: string) => {
+      await groupOperation("删除", id);
+      const index = groups.findIndex(group => group.id === id);
+      if (index >= 0) groups.splice(index, 1);
+      isAfterDeletion = true;
+    },
+    listGroups: async () => {
+      if (isAfterDeletion) {
+        isAfterDeletion = false;
+        throw new Error("模拟列表刷新失败");
+      }
+      return structuredClone(groups);
+    },
+    deleteHost: async (name: string) => {
+      const result = await groupOperation("删除主机", name);
+      const index = hosts.findIndex((host) => host.name === name);
+      if (index >= 0) hosts.splice(index, 1);
+      if (result === "回读失败") isAfterDeletion = true;
+      if (result) throw new Error("模拟删除超时");
+    },
+  });
+}
+if (params.has("writes")) {
+  const { hostOperation } = window as typeof window & { hostOperation: (operation: string, name?: string) => Promise<string | void> };
+  function rename(name: string, newName: string) {
+    hosts.find(host => host.name === name)!.name = newName;
+    for (const item of groups) item.hosts = item.hosts.map(host => host === name ? newName : host);
+  }
+  Object.assign(api, {
+    upsertGroup: (group: { name: string }) => hostOperation("新建分组", group.name),
+    addHost: (host: { name: string }) => hostOperation("添加主机", host.name),
+    renameHost: async (name: string, newName: string) => {
+      await hostOperation("重命名", name + "/" + newName);
+      rename(name, newName);
+    },
+    updateHost: async ({ name, newName }: { name: string; newName: string }) => {
+      const message = await hostOperation("编辑主机", newName);
+      rename(name, newName);
+      return message;
+    },
+    getHostPassword: async () => "",
+    assignHost: async (host: string, group: string) => {
+      await hostOperation("设置分组", host + "/" + group);
+      for (const item of groups) item.hosts = item.hosts.filter(name => name !== host);
+      groups.find(item => item.id === group)?.hosts.push(host);
+    },
+    listGroups: async () => { await hostOperation("刷新"); return structuredClone(groups); },
+  });
+}
 const { updateSettings } = await import("@/react/state/settings");
+if (params.has("bands")) {
+  const lastRead = new Map<string, number>();
+  updateSettings({ hostResourceAlertBands: {
+    "dev-build": { warn: 30, danger: 40, diskAvailWarnGb: 10, diskAvailDangerGb: 5 },
+  } });
+  window.addEventListener("reset-bands", () => updateSettings({ hostResourceAlertBands: {} }));
+  Object.assign(api, {
+    getHostCardSnapshot: async (name: string, isDetails: boolean) => {
+      const now = Date.now();
+      const previous = lastRead.get(name);
+      if (previous && now - previous < 5000) document.documentElement.dataset.earlyRead = name;
+      lastRead.set(name, now);
+      return {
+        connection: "online", sampledAt: now / 1000, agentState: "running", agentVersion: "1.0.0",
+        overview: { ...await api.collectOverview(name), cpuPercent: 55 },
+        detailsIncluded: isDetails, disks: isDetails ? await api.collectDisks(name) : null,
+      };
+    },
+  });
+}
 updateSettings({ appearance: params.get("theme") === "dark" ? "dark" : "light", hostHomeRows: [["dev", "apps"]], hostHomeRacks: [{ id: "fixture", name: "", groups: ["dev", "apps"] }] });
+if (params.has("webhook")) {
+  updateSettings({ notifyEnabled: true, wecomWebhook: "" });
+  const { notifyOperation } = window as typeof window & { notifyOperation: (action: string, value: string) => Promise<void> };
+  Object.assign(api, {
+    previewHostAlertMarkdown: async () => "示例告警",
+    testWecomWebhook: (webhook: string) => notifyOperation("测试", webhook),
+    setNotifySubs: ({ wecomWebhook }: { wecomWebhook: string }) => notifyOperation("保存", wecomWebhook),
+  });
+}
+if (params.has("subscriptions")) {
+  const { subscriptionViews, useSubscriptionFocus } = await import("@/react/components/notify/view-state");
+  subscriptionViews.appSubs.setState({ groupFilter: "开发环境", scrollTop: 2400, scrollLeft: 32 });
+  useSubscriptionFocus.setState({
+    app: { host: "demo-host-85", field: "sapi-agent" },
+    metric: { host: "demo-host-52", field: "net" },
+  });
+  updateSettings({ javaSubscriptions: [{
+    host: "demo-host-85", key: "orders", name: "订单", minimum: 1, grace: 15,
+    offline: true, shortage: true, recover: true, restart: false, legacy: "std", cutover: 100,
+  }] });
+}
+if (params.has("remoteActions")) {
+  const actions = window as typeof window & Pick<typeof api, "listSftp" | "downloadSftpPathsAs" | "uploadPathsAs" | "deleteSftpPaths"
+    | "collectDocker" | "dockerAction" | "collectCerts" | "deletePaths">;
+  Object.assign(api, {
+    localHomeDir: async () => "/local",
+    listLocalDir: async () => [{ name: "upload.txt", path: "/local/upload.txt", size: 100, isDir: false, mode: "-rw-r--r--" }],
+    localConflicts: () => CancellablePromise.resolve([]), sftpConflicts: () => CancellablePromise.resolve([]),
+    uploadPathsAs: actions.uploadPathsAs,
+    sftpHomeDir: async () => "/remote", listSftp: actions.listSftp,
+    downloadSftpPathsAs: actions.downloadSftpPathsAs, deleteSftpPaths: actions.deleteSftpPaths,
+    collectProcesses: async () => [], collectDocker: actions.collectDocker, dockerAction: actions.dockerAction,
+    collectCerts: actions.collectCerts, deletePaths: actions.deletePaths,
+  });
+}
 const { writeMainScreen } = await import("@/utils/lastScreen");
 localStorage.removeItem("1pannel-react-nav");
+const tool = params.has("apps") ? "apps" : params.has("certs") ? "certs" : "disk";
 writeMainScreen({ workspace: "remote", settingsOpen: false, activeHostSessionId: names[1], activeTerminalId: "", desks: [],
-  hostSessions: params.has("empty") ? [] : names.slice(0, params.has("single") ? 1 : 6).map((name) => ({ id: name, host: name, role: "host", tool: "disk", title: name, titleCustom: false, terminals: [], activeTerminalId: "" })),
+  hostSessions: params.has("empty") ? [] : names.slice(0, params.has("single") ? 1 : params.has("all") ? names.length : 6).map((name) => ({ id: name, host: name, role: "host", tool, title: name, titleCustom: false, terminals: [], activeTerminalId: "" })),
 });
 const { setUpdateState } = await import("@/react/state/app-update");
-setUpdateState({ enabled: false, autoCheck: false, status: "idle" } as never);
+setUpdateState({ enabled: false, autoCheck: false, status: "idle", latest: "1.0.0" } as never);
 const { App } = await import("@/react/App");
 const root = createRoot(document.getElementById("app")!);
 import.meta.hot?.dispose(() => root.unmount());
-root.render(<App />);
+root.render(<><App /><TooltipLayer /></>);
 
 // A visible fixture control keeps Ctrl held for inspecting the switcher screenshot.
 const hold = document.createElement("button");
