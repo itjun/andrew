@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"andrew/internal/agentapi"
 	"andrew/internal/agentcli"
 	"andrew/internal/aptsource"
 	"andrew/internal/monitor"
@@ -197,12 +198,15 @@ func (s *Monitor) DeletePaths(host string, paths []string) (string, error) {
 	return monitorPostOutput(s, host, "/op/delete-paths", map[string]any{"paths": paths})
 }
 
-func (s *Monitor) KillProcess(host string, pid uint32, force bool) error {
+func (s *Monitor) KillProcess(host string, pid uint32, force bool, identity string) error {
+	if pid == 0 || identity == "" {
+		return fmt.Errorf("无法核对进程身份，请确认 Agent 已更新后重试")
+	}
 	cli, err := s.agentClient(host)
 	if err != nil {
 		return err
 	}
-	return cli.PostJSON(context.Background(), "/op/kill", map[string]any{"pid": pid, "force": force}, nil)
+	return cli.PostJSON(context.Background(), agentapi.ProcessSignalPath, agentapi.ProcessSignal{PID: pid, Force: force, Identity: identity}, nil)
 }
 
 func (s *Monitor) DockerAction(host string, action string, container string) (string, error) {

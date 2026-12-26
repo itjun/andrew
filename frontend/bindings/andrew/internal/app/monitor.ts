@@ -115,8 +115,8 @@ export function DockerAction(host: string, action: string, container: string): $
     return $Call.ByID(4122481456, host, action, container);
 }
 
-export function KillProcess(host: string, pid: number, force: boolean): $CancellablePromise<void> {
-    return $Call.ByID(1399069975, host, pid, force);
+export function KillProcess(host: string, pid: number, force: boolean, identity: string): $CancellablePromise<void> {
+    return $Call.ByID(1399069975, host, pid, force, identity);
 }
 
 export function ListDir(host: string, dir: string): $CancellablePromise<monitor$0.FileEntry[] | null> {

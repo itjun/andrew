@@ -318,8 +318,8 @@ const apiImpl = {
   deletePaths: (host: string, paths: string[]): Promise<string> =>
     str(Monitor.DeletePaths(host, paths)),
 
-  killProcess: async (host: string, pid: number, force: boolean): Promise<void> => {
-    await Monitor.KillProcess(host, pid, force);
+  killProcess: async (host: string, pid: number, force: boolean, identity: string): Promise<void> => {
+    await Monitor.KillProcess(host, pid, force, identity);
   },
 
   /** 本机应用扫描快照（macOS；不经 SSH） */

@@ -1,4 +1,11 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery, type ProcessRow } from "@/react/lib/process-queries";
+import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
+import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { SimpleRows } from "@/react/components/data-table";
+import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { overviewLayout } from "@/react/components/overview/overview-layout";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
@@ -12,11 +19,11 @@ import { OverviewStatus, overviewStatusSentence } from "@/react/components/overv
 import { HostOverviewProcesses } from "@/react/components/overview/host-overview-processes";
 import { useSession } from "@/react/state/session";
 import { readSettings } from "@/react/state/settings";
-import { copyText as copyToClipboard } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { HostConnectionFailure } from "@/react/components/host-connection-failure";
-import { hostConnectionError } from "@/react/lib/host-connection-error";
-import { readHostFocus, focusHost } from "@/react/components/workbench/state";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hostConnectionError, isTimeout } from "@/react/lib/host-connection-error";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
 import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
 import { useAgentInstall } from "@/react/state/agent-install";
 import type * as echarts from "echarts";
@@ -55,7 +62,7 @@ import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
 import { Badge } from "@/react/components/ui/badge";
-import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
+import { ActionMenu, MenuItem, type MenuPosition } from "@/react/components/ui/action-menu";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { usageBands } from "@/react/lib/usage-tone";
@@ -85,7 +92,7 @@ export function HostToolPage({ host, tool }: { host: string; tool: Tool }) {
   if (tool === "sunburst") return <SunburstPage host={host} />;
   if (tool === "apps") return <AppsPage host={host} />;
   if (tool === "certs") return <CertsPage host={host} />;
-  if (tool === "processes") return <ProcessesPage host={host} />;
+  if (tool === "processes") return <ProcessesPage key={host} host={host} />;
   if (tool === "network") return <NetworkPage host={host} />;
   if (tool === "services") return <ServicesPage host={host} />;
   if (tool === "cron") return <CronPage host={host} />;
@@ -94,69 +101,18 @@ export function HostToolPage({ host, tool }: { host: string; tool: Tool }) {
   return null;
 }
 
-type CtxItem = { label: string; danger?: boolean; onClick: () => void };
-type CtxMenu = { x: number; y: number; items: CtxItem[] };
+type CtxItem = { label: string; tip?: string; danger?: boolean; disabled?: boolean; onClick: () => void };
+type CtxMenu = MenuPosition & { items: CtxItem[] };
 
 function ContextMenu({ menu, onClose }: { menu: CtxMenu | null; onClose: () => void }) {
-  useEffect(() => {
-    if (!menu) return;
-    window.addEventListener("scroll", onClose, true);
-    return () => window.removeEventListener("scroll", onClose, true);
-  }, [menu, onClose]);
   if (!menu) return null;
   return (
-    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="min-w-[160px]">
-      {menu.items.map((item) => (
-        <MenuItem key={item.label} {...item} className="block h-auto py-2" />
+    <ActionMenu x={menu.x} y={menu.y} anchor={menu.anchor} onClose={onClose} dismissOn={["scroll"]} className="min-w-[160px]">
+      {menu.items.map((item, index) => (
+        <MenuItem autoFocus={!!menu.anchor && index === 0} key={item.label} {...item} className="block h-auto py-2" />
       ))}
     </ActionMenu>
   );
-}
-
-function ConfirmDialog({
-  open,
-  title,
-  description,
-  children,
-  confirmLabel,
-  danger,
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  open: boolean;
-  title: string;
-  description: string;
-  children?: ReactNode;
-  confirmLabel: string;
-  danger?: boolean;
-  busy?: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription className="whitespace-pre-wrap">{description}</DialogDescription>
-        {children}
-        <DialogFooter>
-          <Button onClick={onClose}>取消</Button>
-          <Button
-            variant={danger ? "danger" : "primary"}
-            disabled={busy}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function OpsRows(props: Omit<Parameters<typeof SimpleRows>[0], "indexed" | "progressive">) {
-  return <SimpleRows {...props} indexed progressive />;
 }
 
 function DetailPanel({
@@ -196,10 +152,6 @@ function DetailRow({ label, value }: { label: string; value: ReactNode }) {
       <span className="min-w-0 break-all font-mono text-sm">{value ?? "—"}</span>
     </div>
   );
-}
-
-async function copyText(text: string) {
-  await copyToClipboard(text);
 }
 
 function pad2(n: number) {
@@ -271,9 +223,7 @@ function OverviewPage({ host }: { host: string }) {
             .catch(error => flash.showError(formatErr(error)));
         } },
         { label: "复制信息", onClick: () => {
-          void api.formatHostInfo(host).then(copyToClipboard)
-            .then(() => flash.showToast("已复制主机信息"))
-            .catch(error => flash.showError(`复制失败：${formatErr(error)}`));
+          void copyWithFeedback(() => api.formatHostInfo(host), flash, "已复制主机信息");
         } },
       ],
     });
@@ -434,15 +384,64 @@ function downsampleBySec(
   return out;
 }
 
+const EMPTY_RANGE = { points: [] as agentapi.RangePoint[], hint: "" };
+
+async function loadMonitorRange(host: string, range: RangeMode, grain: GrainMode, start: number, end: number) {
+  // 相对时间按每次请求的发起时刻计算。实时曲线仍先回填最近 15 分钟的原始返回值。
+  const to = range === "custom" ? end : Math.floor(Date.now() / 1000);
+  if (range === "live") {
+    const result = await api.agentRange(host, to - 15 * 60, to, "auto");
+    const sec = grain === "auto" ? AGENT_DEFAULT_INTERVAL_SEC : GRAIN_SEC[grain];
+    return {
+      points: result.points || [],
+      hint: `实际：${formatGrainSec(sec)}${grain === "auto" ? "（agent 默认）" : ""}`,
+    };
+  }
+  const from = range === "custom" ? start : to - RANGE_SPAN[range];
+  const { src, everySec } = resolveGrainQuery(grain);
+  const result = await api.agentRange(host, from, to, src);
+  const source = result.points || [];
+  let points = everySec == null ? source : downsampleBySec(source, everySec);
+  let effective = everySec;
+  if (points.length > MAX_CHART_POINTS) {
+    effective = Math.max(everySec || 1, Math.ceil((to - from) / MAX_CHART_POINTS));
+    points = downsampleBySec(source, effective);
+  }
+  const label = result.src === "raw" ? "细采样" : result.src === "agg" ? "5 分钟聚合" : result.src;
+  let hint = `实际：${label}`;
+  if (everySec != null && effective != null) {
+    hint = effective > everySec
+      ? `已抽稀至 ${formatGrainSec(effective)}（${label}）`
+      : `实际：${formatGrainSec(effective)}，${label}`;
+  }
+  return { points, hint };
+}
+
 function MonitorPage({ host }: { host: string }) {
   const [range, setRange] = useState<RangeMode>("live");
   const [grain, setGrain] = useState<GrainMode>("auto");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [isAutoRefresh, setIsAutoRefresh] = useState(false);
-  const [history, setHistory] = useState<agentapi.RangePoint[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [grainHint, setGrainHint] = useState("");
+  const isLive = range === "live";
+  const start = range === "custom" ? Math.floor(Date.parse(customFrom) / 1000) : 0;
+  const end = range === "custom" ? Math.floor(Date.parse(customTo) / 1000) : 0;
+  const isValidRange = range !== "custom" || start < end;
+  const queryClient = useQueryClient();
+  const rangeKey = ["monitor-range", host, range, grain, start, end];
+  const rangeQuery = useQuery({
+    queryKey: rangeKey,
+    queryFn: () => loadMonitorRange(host, range, grain, start, end),
+    enabled: isValidRange,
+    refetchInterval: !isLive && isAutoRefresh ? HISTORY_POLL_MS : false,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+  });
+  const { points: history, hint: grainHint } = rangeQuery.data ?? EMPTY_RANGE;
 
   const [cpuSeries, setCpuSeries] = useState<SeriesPt[]>([]);
   const [memSeries, setMemSeries] = useState<SeriesPt[]>([]);
@@ -452,16 +451,7 @@ function MonitorPage({ host }: { host: string }) {
   const lastNet = useRef<{ rx: number; tx: number; ts: number } | null>(null);
   const lastDisk = useRef<{ read: number; write: number; ts: number } | null>(null);
   const lastLiveAt = useRef(0);
-  const grainRef = useRef(grain);
-  const rangeRef = useRef(range);
-  const customFromRef = useRef(customFrom);
-  const customToRef = useRef(customTo);
-  const isHistoryInFlight = useRef(false);
-  const historySeq = useRef(0);
-  grainRef.current = grain;
-  rangeRef.current = range;
-  customFromRef.current = customFrom;
-  customToRef.current = customTo;
+  const liveInterval = (grain === "auto" ? AGENT_DEFAULT_INTERVAL_SEC : GRAIN_SEC[grain]) * 1000;
 
   const connectGroup = `monitor-${host}`;
 
@@ -471,24 +461,9 @@ function MonitorPage({ host }: { host: string }) {
     refetchInterval: range === "live" ? 2000 : false,
   });
 
-  function liveGrainSec(): number {
-    if (grainRef.current === "auto") return AGENT_DEFAULT_INTERVAL_SEC;
-    return GRAIN_SEC[grainRef.current];
-  }
-
-  function updateLiveGrainHint() {
-    const sec = liveGrainSec();
-    if (grainRef.current === "auto") {
-      setGrainHint(`实际：${formatGrainSec(sec)}（agent 默认）`);
-    } else {
-      setGrainHint(`实际：${formatGrainSec(sec)}`);
-    }
-  }
-
   const pushLive = useCallback((data: monitor.Overview) => {
     const now = Date.now();
-    const need = liveGrainSec() * 1000;
-    const append = !(lastLiveAt.current > 0 && now - lastLiveAt.current < need);
+    const append = !(lastLiveAt.current > 0 && now - lastLiveAt.current < liveInterval);
     // 流量/IO 标签始终更新基准；曲线点按粒度节流
     const netPrev = lastNet.current;
     const diskPrev = lastDisk.current;
@@ -532,149 +507,33 @@ function MonitorPage({ host }: { host: string }) {
       write: data.diskWriteBytes,
       ts: now,
     };
-  }, []);
+  }, [liveInterval]);
 
   useEffect(() => {
-    if (range !== "live" || !overview.data) return;
-    pushLive(overview.data);
-  }, [overview.data, range, pushLive]);
-
-  async function seedLive(isManualRefresh = false) {
-    try {
-      const to = Math.floor(Date.now() / 1000);
-      const r = await api.agentRange(host, to - 15 * 60, to, "auto");
-      const pts = r.points || [];
-      setCpuSeries(pts.map((p) => ({ time: historyTimeLabel(p.ts), value: p.cpuPercent })));
-      setMemSeries(pts.map((p) => ({ time: historyTimeLabel(p.ts), value: p.memUsed })));
-      setLoadSeries(pts.map((p) => ({ time: historyTimeLabel(p.ts), value: p.load1 })));
-      setTraffic(
-        pts.map((p) => ({
-          time: historyTimeLabel(p.ts),
-          a: p.netTxKBps,
-          b: p.netRxKBps,
-        })),
-      );
-      setIoTraffic(
-        pts.map((p) => ({
-          time: historyTimeLabel(p.ts),
-          a: p.diskReadKBps,
-          b: p.diskWriteKBps,
-        })),
-      );
-      updateLiveGrainHint();
-    } catch (error) {
-      setGrainHint("");
-      if (isManualRefresh) throw error;
-    }
-  }
-
-  function historySpan(): { from: number; to: number } | null {
-    const mode = rangeRef.current;
-    if (mode === "live") return null;
-    if (mode === "custom") {
-      if (!customFromRef.current || !customToRef.current) return null;
-      const from = Math.floor(new Date(customFromRef.current).getTime() / 1000);
-      const to = Math.floor(new Date(customToRef.current).getTime() / 1000);
-      if (!(from < to)) return null;
-      return { from, to };
-    }
-    const span = RANGE_SPAN[mode];
-    if (!span) return null;
-    const to = Math.floor(Date.now() / 1000);
-    return { from: to - span, to };
-  }
-
-  async function loadHistory(from: number, to: number, isManualRefresh = false, isSilent = false) {
-    if (isSilent && isHistoryInFlight.current) return;
-    const seq = ++historySeq.current;
-    isHistoryInFlight.current = true;
-    if (!isSilent) setHistoryLoading(true);
-    const span = to - from;
-    const { src, everySec } = resolveGrainQuery(grainRef.current);
-    try {
-      const r = await api.agentRange(host, from, to, src);
-      if (seq !== historySeq.current) return;
-      let pts = r.points || [];
-      let effective = everySec;
-      if (effective != null) {
-        pts = downsampleBySec(pts, effective);
-      }
-      if (pts.length > MAX_CHART_POINTS) {
-        const forced = Math.max(effective || 1, Math.ceil(span / MAX_CHART_POINTS));
-        pts = downsampleBySec(r.points || [], forced);
-        effective = forced;
-      }
-      setHistory(pts);
-      const srcLabel = r.src === "raw" ? "细采样" : r.src === "agg" ? "5 分钟聚合" : r.src;
-      if (grainRef.current === "auto") {
-        setGrainHint(`实际：${srcLabel}`);
-      } else if (effective != null && everySec != null && effective > everySec) {
-        setGrainHint(`已抽稀至 ${formatGrainSec(effective)}（${srcLabel}）`);
-      } else if (effective != null) {
-        setGrainHint(`实际：${formatGrainSec(effective)} · ${srcLabel}`);
-      } else {
-        setGrainHint(`实际：${srcLabel}`);
-      }
-    } catch (error) {
-      if (seq !== historySeq.current) return;
-      if (!isSilent) {
-        setHistory([]);
-        setGrainHint("");
-      }
-      if (isManualRefresh) throw error;
-    } finally {
-      if (seq === historySeq.current) {
-        isHistoryInFlight.current = false;
-        if (!isSilent) setHistoryLoading(false);
-      }
-    }
-  }
+    if (!isLive) return;
+    lastLiveAt.current = 0;
+    lastNet.current = null;
+    lastDisk.current = null;
+  }, [host, isLive, grain]);
 
   useEffect(() => {
-    if (range === "live") {
-      lastLiveAt.current = 0;
-      void seedLive();
-      return;
-    }
-    if (range === "custom") {
-      if (!customFrom || !customTo) return;
-      const from = Math.floor(new Date(customFrom).getTime() / 1000);
-      const to = Math.floor(new Date(customTo).getTime() / 1000);
-      if (!(from < to)) return;
-      void loadHistory(from, to);
-      return;
-    }
-    const span = RANGE_SPAN[range];
-    if (!span) return;
-    const to = Math.floor(Date.now() / 1000);
-    void loadHistory(to - span, to);
-    // 故意不把 seed/load 放进 deps：只跟范围、粒度与自定义时间走
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [host, range, grain, customFrom, customTo]);
+    if (isLive && overview.data) pushLive(overview.data);
+  }, [overview.data, isLive, pushLive]);
 
   useEffect(() => {
-    if (!isAutoRefresh || range === "live") return;
-    const span = historySpan();
-    if (!span) return;
-    void loadHistory(span.from, span.to, false, true);
-    // 只在打开开关时立刻拉一轮；改范围仍由上面的 effect 负责
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAutoRefresh]);
-
-  useEffect(() => {
-    if (!isAutoRefresh || range === "live") return;
-    const timer = window.setInterval(() => {
-      const span = historySpan();
-      if (!span) return;
-      void loadHistory(span.from, span.to, false, true);
-    }, HISTORY_POLL_MS);
-    return () => window.clearInterval(timer);
-    // 范围或粒度变化时重置 5 秒计时，避免和上面的首次加载叠在一起
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAutoRefresh, range, grain, customFrom, customTo, host]);
+    if (!isLive || !rangeQuery.data) return;
+    const pts = rangeQuery.data.points;
+    setCpuSeries(pts.map(p => ({ time: historyTimeLabel(p.ts), value: p.cpuPercent })));
+    setMemSeries(pts.map(p => ({ time: historyTimeLabel(p.ts), value: p.memUsed })));
+    setLoadSeries(pts.map(p => ({ time: historyTimeLabel(p.ts), value: p.load1 })));
+    setTraffic(pts.map(p => ({ time: historyTimeLabel(p.ts), a: p.netTxKBps, b: p.netRxKBps })));
+    setIoTraffic(pts.map(p => ({ time: historyTimeLabel(p.ts), a: p.diskReadKBps, b: p.diskWriteKBps })));
+  }, [isLive, rangeQuery.data, rangeQuery.dataUpdatedAt]);
 
   async function refreshMonitor() {
-    if (range === "live") {
+    if (!isValidRange) throw new Error(customFrom && customTo ? "请选择有效的时间范围" : "请选择时间范围");
+    const options = { throwOnError: true, cancelRefetch: false };
+    if (isLive) {
       setCpuSeries([]);
       setMemSeries([]);
       setLoadSeries([]);
@@ -683,28 +542,20 @@ function MonitorPage({ host }: { host: string }) {
       lastNet.current = null;
       lastDisk.current = null;
       lastLiveAt.current = 0;
-      await Promise.all([seedLive(true), overview.refetch({ throwOnError: true })]);
-      return true;
-    }
-    if (range === "custom") {
-      if (customFrom && customTo) {
-        const from = Math.floor(new Date(customFrom).getTime() / 1000);
-        const to = Math.floor(new Date(customTo).getTime() / 1000);
-        if (!(from < to)) throw new Error("请选择有效的时间范围");
-        await loadHistory(from, to, true);
-      } else {
-        throw new Error("请选择时间范围");
+      await Promise.all([rangeQuery.refetch(options), overview.refetch(options)]);
+    } else {
+      try {
+        await rangeQuery.refetch(options);
+      } catch (error) {
+        // 自动刷新失败时继续显示上次的曲线，用户主动刷新失败才清空当前区间。
+        queryClient.setQueryData<typeof EMPTY_RANGE>(rangeKey, previous => previous && EMPTY_RANGE);
+        throw error;
       }
-      return true;
     }
-    const span = RANGE_SPAN[range];
-    const to = Math.floor(Date.now() / 1000);
-    await loadHistory(to - span, to, true);
     return true;
   }
 
-  const isLive = range === "live";
-  const historyEmpty = !isLive && !historyLoading && !history.length;
+  const historyEmpty = !isLive && !rangeQuery.isLoading && !history.length;
   const data = overview.data;
 
   const loadPct = data?.cpuCount ? (data.load1 / data.cpuCount) * 100 : 0;
@@ -946,7 +797,10 @@ function MonitorPage({ host }: { host: string }) {
             />
           </Label>
           {range !== "live" ? (
-            <Switch checked={isAutoRefresh} onChange={setIsAutoRefresh}>
+            <Switch checked={isAutoRefresh} onChange={next => {
+              setIsAutoRefresh(next);
+              if (next && isValidRange) void rangeQuery.refetch({ cancelRefetch: false });
+            }}>
               每 5 秒刷新
             </Switch>
           ) : null}
@@ -961,6 +815,7 @@ function MonitorPage({ host }: { host: string }) {
           宽屏时最后一行（磁盘 IO）吃掉剩余高度，窄屏单列按内容高度堆叠 */}
       <div className="grid grid-cols-1 gap-px bg-line lg:@min-[721px]/page-content:flex-1 lg:@min-[721px]/page-content:grid-cols-2 lg:@min-[721px]/page-content:grid-rows-[auto_auto_1fr] @max-[721px]/page-content:[&>section]:col-auto">
         <MonitorPanel
+          isLive={isLive}
           title="CPU"
           note={data ? `${data.cpuCount} 核` : undefined}
           readouts={[
@@ -974,6 +829,7 @@ function MonitorPage({ host }: { host: string }) {
           {chartBody(cpuOpt)}
         </MonitorPanel>
         <MonitorPanel
+          isLive={isLive}
           title="负载"
           note={isLive && data ? loadWord : undefined}
           readouts={loadReadouts}
@@ -981,6 +837,7 @@ function MonitorPage({ host }: { host: string }) {
           {chartBody(loadOpt)}
         </MonitorPanel>
         <MonitorPanel
+          isLive={isLive}
           title="内存"
           note={data ? `总量 ${formatMemCapacity(data.memTotal)}` : undefined}
           readouts={[
@@ -994,6 +851,7 @@ function MonitorPage({ host }: { host: string }) {
           {chartBody(memOpt)}
         </MonitorPanel>
         <MonitorPanel
+          isLive={isLive}
           title="流量"
           readouts={[
             {
@@ -1013,6 +871,7 @@ function MonitorPage({ host }: { host: string }) {
           {chartBody(netOpt)}
         </MonitorPanel>
         <MonitorPanel
+          isLive={isLive}
           title="磁盘 IO"
           className="lg:col-span-2"
           grow
@@ -1040,35 +899,43 @@ function MonitorPage({ host }: { host: string }) {
 
 type ProcView = "all" | "java" | "bun" | "go" | "node" | "python" | "docker";
 
+// 查询通知可能晚于缓存变更。提交前再核对一次，暂停、失效和回读中的旧列表都不可操作。
+function isCurrentList(client: QueryClient, key: string[], data: unknown) {
+  const state = client.getQueryState(key);
+  return state?.status === "success" && state.fetchStatus === "idle" && !state.isInvalidated && state.data === data;
+}
+
 function ProcessesPage({ host }: { host: string }) {
   const qc = useQueryClient();
   const [view, setView] = useState<ProcView>("all");
   const [filter, setFilter] = useState("");
-  const [sortKey, setSortKey] = useState<"cpu" | "rss" | "">(() => readHostFocus(host).processSort || "cpu");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [selectedPid, setSelectedPid] = useState<number | null>(null);
-  const [detail, setDetail] = useState<monitor.JavaProcDetail | null>(null);
-  const [menu, setMenu] = useState<CtxMenu | null>(null);
-  const [killTarget, setKillTarget] = useState<{ pid: number; cmd: string; force: boolean } | null>(
-    null,
-  );
-  const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState<(MenuPosition & { proc: ProcessRow }) | null>(null);
+  const [detailTarget, setDetailTarget] = useState<ProcessRow | null>(null);
+  const [killTarget, setKillTarget] = useState<(ProcessRow & { force: boolean }) | null>(null);
+  const processLock = useRef(false);
+  const dockerKey = ["docker", host];
+  const dockerLocks = [JSON.stringify(dockerKey)];
+  const isDockerBusy = useIsSubmitting(dockerLocks);
+  const killKeys = [JSON.stringify(["process-list", host]), ...processKeys(host, killTarget?.pid)];
+  const isKilling = useIsSubmitting(killKeys);
+  const isBusy = isDockerBusy || isKilling;
   const flash = useFlashMessage();
 
   const procs = useQuery({
     queryKey: ["procs", host],
     queryFn: () => api.collectProcesses(host, 200),
     enabled: view === "all",
+    retry: false,
     refetchInterval: 5000,
   });
   const runtime = useQuery({
-    queryKey: ["runtime", host, view],
-    queryFn: () => api.collectRuntimeProcs(host, view),
+    ...runtimeProcessesQuery(host, view),
     enabled: view !== "all" && view !== "docker",
     refetchInterval: 5000,
   });
   const docker = useQuery({
-    queryKey: ["docker", host],
+    queryKey: dockerKey,
+    retry: false,
     queryFn: () => api.collectDocker(host),
     enabled: view === "docker",
     refetchInterval: 5000,
@@ -1087,6 +954,7 @@ function ProcessesPage({ host }: { host: string }) {
       view === "all"
         ? (procs.data || []).map((p) => ({
             pid: p.pid,
+            identity: p.identity,
             user: p.user,
             cpu: p.cpu,
             mem: p.mem,
@@ -1103,66 +971,96 @@ function ProcessesPage({ host }: { host: string }) {
             image: "",
           }))
         : runtime.data || [];
-    let filtered = list.filter((p) =>
+    return list.filter((p) =>
       `${p.pid} ${p.args} ${p.user} ${p.entry || ""}`.toLowerCase().includes(keyword),
     );
-    if (sortKey) {
-      const dir = sortDir === "asc" ? 1 : -1;
-      filtered = [...filtered].sort((a, b) => dir * ((a[sortKey] || 0) - (b[sortKey] || 0)));
-    }
-    return filtered;
-  }, [view, procs.data, runtime.data, keyword, sortKey, sortDir]);
+  }, [view, procs.data, runtime.data, keyword]);
 
-  const selected = procRows.find((p) => p.pid === selectedPid) || null;
+  const table = useTable({
+    features: sortedTableFeatures, data: procRows, getRowId: (row) => String(row.pid),
+    enableMultiSort: false, enableSortingRemoval: false, sortDescFirst: true,
+    initialState: { sorting: [{ id: "cpu", desc: true }] },
+    columns: [
+      { id: "cpu", accessorFn: (row) => row.cpu || 0, sortFn: sortFn_basic },
+      { id: "rss", accessorFn: (row) => row.rss || 0, sortFn: sortFn_basic },
+    ],
+  });
+  const { rows: sortedRows, rowsById } = table.getRowModel();
+  const list = view === "all" ? procs : runtime;
+  const isKillDisabled = isBusy || !list.isSuccess || list.fetchStatus !== "idle";
+  const menuProc = menu && rowsById[menu.proc.pid]?.original;
+  const isTargetCurrent = !!killTarget && list.isSuccess && isSameProcess(killTarget, rowsById[killTarget.pid]?.original);
+  const current = detailTarget && rowsById[detailTarget.pid]?.original;
+  const selected = detailTarget && current && isSameProcess(detailTarget, current) ? current : undefined;
+  const { data: detail } = useQuery({
+    ...processDetailQuery(host, selected?.pid ?? 0),
+    enabled: !!selected,
+  });
 
   useEffect(() => {
-    const pid = view === "all" ? readHostFocus(host).pid : undefined;
-    setSelectedPid(pid ?? null);
-    setDetail(null);
+    setDetailTarget(null);
     setMenu(null);
-    focusHost(host, { pid: undefined });
-    let active = true;
-    if (pid) void api.collectJavaDetail(host, pid).then(result => { if (active) setDetail(result); }).catch(() => {});
-    return () => { active = false; };
+    setKillTarget(null);
   }, [view, host]);
 
-  async function openDetail(pid: number) {
-    setSelectedPid(pid);
-    try {
-      setDetail(await api.collectJavaDetail(host, pid));
-    } catch {
-      setDetail(null);
-    }
-  }
+  useEffect(() => {
+    if (detailTarget && !selected) setDetailTarget(null);
+    if (!isTargetCurrent) setKillTarget(null);
+    if (menu && (!menuProc || !isSameProcess(menu.proc, menuProc))) setMenu(null);
+  }, [detailTarget, selected, isTargetCurrent, menu, menuProc]);
 
-  async function doKill() {
-    if (!killTarget) return;
-    setBusy(true);
-    try {
-      await api.killProcess(host, killTarget.pid, killTarget.force);
+  const doKill = submitOnce(processLock, async () => {
+    if (!killTarget?.identity || !isTargetCurrent || isKillDisabled) return;
+    if (!isCurrentList(qc, view === "all" ? ["procs", host] : ["runtime", host, view], list.data)) {
       setKillTarget(null);
-      flash.showToast("已发送信号");
-      await qc.invalidateQueries({ queryKey: ["procs", host] });
-      await qc.invalidateQueries({ queryKey: ["runtime", host] });
-    } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setBusy(false);
+      return;
     }
-  }
+    try {
+      const { data } = await list.refetch({ throwOnError: true });
+      const row = data?.find(item => item.pid === killTarget.pid);
+      const current = row && "cmd" in row ? { ...row, args: row.cmd, entry: "", container: "" } : row;
+      if (!isSameProcess(killTarget, current)) {
+        setKillTarget(null);
+        flash.showError("进程已变化或已退出，请重新选择");
+        return;
+      }
+    } catch (error) {
+      setKillTarget(null);
+      flash.showError(formatErr(error));
+      return;
+    }
+    try {
+      await api.killProcess(host, killTarget.pid, killTarget.force, killTarget.identity);
+      flash.showToast("已发送信号");
+    } catch (e) {
+      const message = formatErr(e);
+      flash.showError(message);
+      if (!isTimeout(message)) return;
+    }
+    // 超时也可能已经发出信号。丢弃旧 PID，重新读取进程列表后才能再次选择。
+    setKillTarget(null);
+    await refreshProcesses(qc, host, killTarget.pid);
+  }, killKeys);
 
-  async function dockerAct(name: string, action: "start" | "stop" | "restart") {
-    setBusy(true);
+  const isDockerDisabled = isBusy || !docker.isSuccess || docker.isPaused || !docker.isFetchedAfterMount || !!qc.getQueryState(dockerKey)?.isInvalidated;
+  const dockerAct = (id: string, action: "start" | "stop" | "restart") => submitOnce(processLock, async () => {
+    if (!id || isDockerDisabled) return;
+    const current = qc.getQueryState<typeof docker.data>(dockerKey);
+    if (current?.status !== "success" || current.isInvalidated || current.fetchStatus === "paused" ||
+        !current.data?.containers?.some(container => container.id === id)) return;
     flash.clear();
     try {
-      await api.dockerAction(host, action, name);
-      await docker.refetch();
-    } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setBusy(false);
+      // 同名容器可能被重建，使用当前卡片的容器 ID。
+      await api.dockerAction(host, action, id);
+    } catch (error) {
+      const message = formatErr(error);
+      flash.showError(message);
+      if (!isTimeout(message)) return;
     }
-  }
+    // 只采信操作结束后发起的读取，跨页返回时也要刷新当前视图。
+    await qc.cancelQueries({ queryKey: dockerKey });
+    await qc.invalidateQueries({ queryKey: dockerKey });
+  }, dockerLocks);
 
   function tabLabel(key: ProcView, label: string) {
     if (key === "all") return label;
@@ -1192,32 +1090,14 @@ function ProcessesPage({ host }: { host: string }) {
             className="h-8 rounded-control px-3 text-ink"
           />
           {view !== "docker" ? (
-            <>
-              <Button
-                aria-pressed={sortKey === "cpu"}
-                onClick={() => {
-                  if (sortKey === "cpu") setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-                  else {
-                    setSortKey("cpu");
-                    setSortDir("desc");
-                  }
-                }}
-              >
-                CPU {sortKey === "cpu" ? (sortDir === "desc" ? "↓" : "↑") : ""}
-              </Button>
-              <Button
-                aria-pressed={sortKey === "rss"}
-                onClick={() => {
-                  if (sortKey === "rss") setSortDir((d) => (d === "asc" ? "desc" : "asc"));
-                  else {
-                    setSortKey("rss");
-                    setSortDir("desc");
-                  }
-                }}
-              >
-                内存 {sortKey === "rss" ? (sortDir === "desc" ? "↓" : "↑") : ""}
-              </Button>
-            </>
+            table.getAllLeafColumns().map((column) => {
+              const direction = column.getIsSorted();
+              return (
+                <Button key={column.id} aria-pressed={!!direction} onClick={column.getToggleSortingHandler()}>
+                  {column.id === "cpu" ? "CPU" : "内存"}{direction && (direction === "desc" ? " ↓" : " ↑")}
+                </Button>
+              );
+            })
           ) : null}
         </>
       }
@@ -1251,28 +1131,28 @@ function ProcessesPage({ host }: { host: string }) {
                   <div className="mt-1 truncate text-xs text-muted">{item.image}</div>
                   {st ? (
                     <div className="mt-2 text-xs text-muted">
-                      CPU {st.cpuPercent.toFixed(1)}% · 内存 {formatBytes(st.memUsage)}
+                      CPU {st.cpuPercent.toFixed(1)}%，内存 {formatBytes(st.memUsage)}
                     </div>
                   ) : null}
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button
                       className="bg-surface hover:bg-item-hover"
-                      disabled={busy}
-                      onClick={() => void dockerAct(item.name, "start")}
+                      disabled={isDockerDisabled || !item.id}
+                      onClick={dockerAct(item.id, "start")}
                     >
                       启动
                     </Button>
                     <Button
                       className="bg-surface hover:bg-item-hover"
-                      disabled={busy}
-                      onClick={() => void dockerAct(item.name, "stop")}
+                      disabled={isDockerDisabled || !item.id}
+                      onClick={dockerAct(item.id, "stop")}
                     >
                       停止
                     </Button>
                     <Button
                       className="bg-surface hover:bg-item-hover"
-                      disabled={busy}
-                      onClick={() => void dockerAct(item.name, "restart")}
+                      disabled={isDockerDisabled || !item.id}
+                      onClick={dockerAct(item.id, "restart")}
                     >
                       重启
                     </Button>
@@ -1286,7 +1166,7 @@ function ProcessesPage({ host }: { host: string }) {
         </div>
       ) : (
         <>
-          <OpsRows
+          <SimpleRows indexed
             headers={[
               { key: "pid", label: "PID" },
               { key: "user", label: "用户" },
@@ -1294,9 +1174,9 @@ function ProcessesPage({ host }: { host: string }) {
               { key: "mem", label: "内存" },
               { key: "cmd", label: view === "all" ? "命令" : "入口 / 命令" },
             ]}
-            selectedId={selectedPid != null ? String(selectedPid) : null}
-            rows={procRows.map((proc) => ({
-              id: String(proc.pid),
+            selectedId={selected && String(selected.pid)}
+            rows={sortedRows.map(({ id, original: proc }) => ({
+              id,
               cells: [
                 String(proc.pid),
                 proc.user || "—",
@@ -1305,45 +1185,24 @@ function ProcessesPage({ host }: { host: string }) {
                 view === "all" ? proc.args : proc.entry || proc.args,
               ],
             }))}
-            onRowClick={(id) => void openDetail(Number(id))}
-            onRowContextMenu={(id, event) => {
-              const proc = procRows.find((p) => p.pid === Number(id));
+            onRowClick={(id) => setDetailTarget(rowsById[id]?.original ?? null)}
+            onRowContextMenu={(id, position) => {
+              const proc = rowsById[id]?.original;
               if (!proc) return;
-              setMenu({
-                x: event.clientX,
-                y: event.clientY,
-                items: [
-                  { label: "查看详情", onClick: () => void openDetail(proc.pid) },
-                  { label: "复制命令行", onClick: () => void copyText(proc.args || "") },
-                  {
-                    label: "结束进程",
-                    danger: true,
-                    onClick: () => setKillTarget({ pid: proc.pid, cmd: proc.args, force: false }),
-                  },
-                  {
-                    label: "强制结束",
-                    danger: true,
-                    onClick: () => setKillTarget({ pid: proc.pid, cmd: proc.args, force: true }),
-                  },
-                ],
-              });
+              setMenu({ ...position, proc });
             }}
           />
           {selected ? (
             <DetailPanel
               title={`进程 PID ${selected.pid}`}
-              onClose={() => {
-                setSelectedPid(null);
-                setDetail(null);
-              }}
+              onClose={() => setDetailTarget(null)}
               actions={
                 <>
-                  <Button onClick={() => void copyText(selected.args || "")}>复制命令行</Button>
-                  <Button
-                    onClick={() =>
-                      setKillTarget({ pid: selected.pid, cmd: selected.args, force: false })
-                    }
-                  >
+                  <Button onClick={() => void copyWithFeedback(selected.args || "", flash)}>复制命令行</Button>
+                  <Button disabled={isKillDisabled || !selected.identity}
+                    data-tip={selected.identity ? undefined : processIdentityHint}
+                    className="disabled:data-tip:pointer-events-auto"
+                    onClick={() => setKillTarget({ ...selected, force: false })}>
                     结束
                   </Button>
                 </>
@@ -1410,22 +1269,32 @@ function ProcessesPage({ host }: { host: string }) {
           ) : null}
         </>
       )}
-      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      <ContextMenu menu={menu && menuProc && isSameProcess(menu.proc, menuProc) ? {
+        ...menu,
+        items: [
+          { label: "查看详情", onClick: () => rowsById[menuProc.pid]?.toggleSelected(true) },
+          { label: "复制命令行", onClick: () => void copyWithFeedback(menuProc.args || "", flash) },
+          { label: "结束进程", danger: true, disabled: isKillDisabled || !menuProc.identity,
+            tip: menuProc.identity ? undefined : processIdentityHint, onClick: () => setKillTarget({ ...menuProc, force: false }) },
+          { label: "强制结束", danger: true, disabled: isKillDisabled || !menuProc.identity,
+            tip: menuProc.identity ? undefined : processIdentityHint, onClick: () => setKillTarget({ ...menuProc, force: true }) },
+        ],
+      } : null} onClose={() => setMenu(null)} />
       <ConfirmDialog
-        open={!!killTarget}
+        open={isTargetCurrent}
         title={killTarget?.force ? "强制结束进程" : "结束进程"}
-        description={
+        body={
           killTarget
             ? `确定要${killTarget.force ? "强制结束（SIGKILL）" : "结束（SIGTERM）"}进程 ${killTarget.pid} 吗？\n${(
-                killTarget.cmd || ""
+                killTarget.args || ""
               ).slice(0, 120)}`
             : ""
         }
-        confirmLabel={killTarget?.force ? "强制结束" : "结束进程"}
-        danger
-        busy={busy}
-        onClose={() => setKillTarget(null)}
-        onConfirm={() => void doKill()}
+        confirmText={killTarget?.force ? "强制结束" : "结束进程"}
+        isBusy={isBusy}
+        isConfirmDisabled={isKillDisabled}
+        onClose={() => { if (!processLock.current) setKillTarget(null); }}
+        onConfirm={doKill}
       />
     </Page>
   );
@@ -1433,72 +1302,93 @@ function ProcessesPage({ host }: { host: string }) {
 
 /* ---------- 证书 ---------- */
 
+// 单个 PEM 也可能同时包含证书和私钥，由本机接口识别文件内容和顺序。
+const certPathsSchema = z.object({
+  certPath: z.string().trim(),
+  keyPath: z.string().trim(),
+}).refine(({ certPath, keyPath }) => !!(certPath || keyPath), {
+  message: "请填写证书或私钥路径", path: ["certPath"],
+});
+
 function CertsPage({ host }: { host: string }) {
   const [selected, setSelected] = useState<monitor.CertInfo | null>(null);
   const flash = useFlashMessage();
   const [uploadOpen, setUploadOpen] = useState(false);
-  const [certPath, setCertPath] = useState("");
-  const [keyPath, setKeyPath] = useState("");
+  const { register, handleSubmit, formState: { isSubmitting: isChecking } } = useForm({
+    resolver: zodResolver(certPathsSchema),
+    defaultValues: { certPath: "", keyPath: "" },
+  });
   const [pair, setPair] = useState<CertPairCheck | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [menu, setMenu] = useState<CtxMenu | null>(null);
+  const lock = useRef(false);
+  const client = useQueryClient();
+  const queryKey = ["certs", host];
+  const writeKeys = [JSON.stringify(queryKey)];
+  const isWriting = useIsSubmitting(writeKeys);
+  const isBusy = isChecking || isWriting;
+  const [menu, setMenu] = useState<(MenuPosition & { cert: monitor.CertInfo }) | null>(null);
   const [removeTarget, setRemoveTarget] = useState<monitor.CertInfo | null>(null);
 
   const query = useQuery({
-    queryKey: ["certs", host],
+    queryKey,
     queryFn: () => api.collectCerts(host),
+    retry: false,
   });
   const certs = query.data?.certs || [];
+  const isStale = !query.isSuccess || query.fetchStatus !== "idle";
+  const isCurrent = !!removeTarget && certs.includes(removeTarget);
 
-  async function checkPair() {
-    setBusy(true);
-    flash.clear();
-    try {
-      const r = await api.checkCertPair([certPath, keyPath].filter(Boolean));
-      setPair(r);
-      if (!r.certPath || !r.keyPath) flash.showError("未能识别证书与私钥路径");
-    } catch (e) {
-      flash.showError(formatErr(e));
-      setPair(null);
-    } finally {
-      setBusy(false);
-    }
+  async function refreshCerts() {
+    await client.cancelQueries({ queryKey });
+    await client.invalidateQueries({ queryKey });
   }
 
-  async function doUpload() {
-    if (!pair?.certPath || !pair?.keyPath) return;
-    setBusy(true);
+  const checkPair = submitOnce(lock, handleSubmit(async ({ certPath, keyPath }) => {
+    flash.clear();
+    setPair(null);
+    try {
+      const result = await api.checkCertPair([certPath, keyPath].filter(Boolean));
+      if (result.certPath && result.keyPath) setPair(result);
+      else flash.showError("未能识别证书与私钥路径");
+    } catch (e) {
+      flash.showError(formatErr(e));
+    }
+  }, (errors) => flash.showError(errors.certPath?.message || "请检查文件路径")));
+
+  const doUpload = submitOnce(lock, async () => {
+    if (!pair) return;
     try {
       await api.uploadCertPair(host, pair.certPath, pair.keyPath);
       setUploadOpen(false);
+      setPair(null);
       flash.showToast("证书已上传");
-      await query.refetch();
-    } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      const message = formatErr(error);
+      flash.showError(message);
+      if (!isTimeout(message)) return;
+      setPair(null);
     }
-  }
+    await refreshCerts();
+  }, writeKeys);
 
-  async function doRemove() {
-    if (!removeTarget) return;
-    setBusy(true);
+  const doRemove = submitOnce(lock, async () => {
+    if (!isCurrent || isStale || !isCurrentList(client, queryKey, query.data)) return;
+    const paths = [`/etc/nginx/cert/${removeTarget.name}`];
+    if (removeTarget.hasKey && removeTarget.keyName) paths.push(`/etc/nginx/cert/${removeTarget.keyName}`);
+    let isRetryable = false;
     try {
-      const paths = [`/etc/nginx/cert/${removeTarget.name}`];
-      if (removeTarget.hasKey && removeTarget.keyName) {
-        paths.push(`/etc/nginx/cert/${removeTarget.keyName}`);
-      }
       await api.deletePaths(host, paths);
-      setRemoveTarget(null);
-      setSelected(null);
       flash.showToast("已删除");
-      await query.refetch();
-    } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setBusy(false);
+    } catch (error) {
+      const message = formatErr(error);
+      flash.showError(message);
+      isRetryable = !isTimeout(message);
     }
-  }
+    if (!isRetryable) setRemoveTarget(null);
+    await refreshCerts();
+    if (isRetryable && isCurrentList(client, queryKey, query.data)) return;
+    setRemoveTarget(null);
+    setSelected(null);
+  }, writeKeys);
 
   function statusOf(cert: monitor.CertInfo): { text: string; tone: "ok" | "warn" | "danger" } {
     if (cert.daysLeft < 0) return { text: "已过期", tone: "danger" };
@@ -1510,7 +1400,7 @@ function CertsPage({ host }: { host: string }) {
     <Page
       title="证书"
       actions={
-        <Button variant="primary" onClick={() => setUploadOpen(true)}>
+        <Button variant="primary" disabled={isBusy} onClick={() => { setPair(null); setUploadOpen(true); }}>
           上传证书
         </Button>
       }
@@ -1523,7 +1413,7 @@ function CertsPage({ host }: { host: string }) {
       {query.data?.noOpenssl ? (
         <Notice text="远程缺少 openssl，无法解析证书内容" tone="warn" />
       ) : null}
-      <OpsRows
+      <SimpleRows indexed
         headers={[
           { key: "name", label: "名称" },
           { key: "domains", label: "域名" },
@@ -1550,17 +1440,9 @@ function CertsPage({ host }: { host: string }) {
           };
         })}
         onRowClick={(id) => setSelected(certs.find((c) => c.name === id) || null)}
-        onRowContextMenu={(id, event) => {
+        onRowContextMenu={(id, position) => {
           const cert = certs.find((c) => c.name === id);
-          if (!cert) return;
-          setMenu({
-            x: event.clientX,
-            y: event.clientY,
-            items: [
-              { label: "查看信息", onClick: () => setSelected(cert) },
-              { label: "删除", danger: true, onClick: () => setRemoveTarget(cert) },
-            ],
-          });
+          if (cert) setMenu({ ...position, cert });
         }}
       />
       {selected ? (
@@ -1574,58 +1456,66 @@ function CertsPage({ host }: { host: string }) {
           <DetailRow label="大小" value={formatBytes(selected.size)} />
         </DetailPanel>
       ) : null}
-      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
+      <ContextMenu menu={menu && certs.includes(menu.cert) ? {
+        ...menu,
+        items: [
+          { label: "查看信息", onClick: () => setSelected(menu.cert) },
+          { label: "删除", danger: true, disabled: isBusy || isStale, onClick: () => setRemoveTarget(menu.cert) },
+        ],
+      } : null} onClose={() => setMenu(null)} />
 
-      <Dialog open={uploadOpen} onOpenChange={(v) => !v && setUploadOpen(false)}>
-        <DialogContent>
+      <Dialog open={uploadOpen} onOpenChange={(v) => !v && !lock.current && setUploadOpen(false)}>
+        <DialogContent aria-busy={isBusy || undefined}>
           <DialogTitle>上传证书</DialogTitle>
           <DialogDescription>
             填写本机证书与私钥绝对路径，校验配对后上传到 /etc/nginx/cert
           </DialogDescription>
+          <form onSubmit={checkPair} onChange={() => setPair(null)}>
           <div className="mt-3 space-y-2">
             <Input
               className="h-8 w-full rounded-control px-3 text-sm text-ink"
               placeholder="证书路径 .crt / .pem"
-              value={certPath}
-              onChange={(e) => setCertPath(e.target.value)}
+              {...register("certPath")}
+              readOnly={isBusy}
             />
             <Input
               className="h-8 w-full rounded-control px-3 text-sm text-ink"
               placeholder="私钥路径 .key"
-              value={keyPath}
-              onChange={(e) => setKeyPath(e.target.value)}
+              {...register("keyPath")}
+              readOnly={isBusy}
             />
           </div>
           <DialogFooter>
-            <Button disabled={busy} onClick={() => void checkPair()}>
+            <Button type="submit" disabled={isBusy}>
               校验配对
             </Button>
             <Button
               variant="primary"
-              disabled={busy || !pair?.certPath || !pair?.keyPath}
-              onClick={() => void doUpload()}
+              disabled={isBusy || !pair}
+              onClick={doUpload}
             >
               上传
             </Button>
           </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       <ConfirmDialog
         open={!!removeTarget}
         title="删除证书"
-        description={
+        body={
           removeTarget
             ? `删除 /etc/nginx/cert/${removeTarget.name}${
                 removeTarget.hasKey ? ` 及其私钥 ${removeTarget.keyName}` : ""
               }？`
             : ""
         }
-        confirmLabel="删除"
-        danger
-        busy={busy}
-        onClose={() => setRemoveTarget(null)}
-        onConfirm={() => void doRemove()}
+        confirmText="删除"
+        isBusy={isBusy}
+        isConfirmDisabled={!isCurrent || isStale}
+        onClose={() => { if (!lock.current) setRemoveTarget(null); }}
+        onConfirm={doRemove}
       />
     </Page>
   );
@@ -1644,7 +1534,13 @@ function serviceActiveTone(active: string | undefined): "ok" | "danger" | "neutr
 function ServicesPage({ host }: { host: string }) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const [detail, setDetail] = useState<monitor.ServiceDetail | null>(null);
+  const detailQuery = useQuery({
+    queryKey: ["service-detail", host, selected],
+    queryFn: () => api.collectServiceDetail(host, selected!),
+    enabled: !!selected,
+    gcTime: 0, retry: false, refetchOnWindowFocus: false,
+  });
+  const detail = detailQuery.data;
   const query = useQuery({
     queryKey: ["services", host],
     queryFn: () => api.collectServices(host),
@@ -1653,15 +1549,6 @@ function ServicesPage({ host }: { host: string }) {
   const rows = (query.data || []).filter((item) =>
     `${item.name} ${item.description || ""}`.toLowerCase().includes(keyword),
   );
-
-  async function openDetail(name: string) {
-    setSelected(name);
-    try {
-      setDetail(await api.collectServiceDetail(host, name));
-    } catch {
-      setDetail(null);
-    }
-  }
 
   return (
     <Page
@@ -1677,7 +1564,7 @@ function ServicesPage({ host }: { host: string }) {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <OpsRows
+      <SimpleRows indexed
         headers={[
           { key: "name", label: "名称" },
           { key: "active", label: "状态" },
@@ -1696,8 +1583,12 @@ function ServicesPage({ host }: { host: string }) {
             item.description || "—",
           ],
         }))}
-        onRowClick={(id) => void openDetail(id)}
+        onRowClick={id => {
+          if (id !== selected) setSelected(id);
+          else void detailQuery.refetch({ cancelRefetch: false });
+        }}
       />
+      {detailQuery.error ? <Notice text={formatErr(detailQuery.error)} /> : null}
       {selected && detail ? (
         <DetailPanel title={selected} onClose={() => setSelected(null)}>
           <DetailRow label="描述" value={detail.description || "—"} />
@@ -1741,7 +1632,7 @@ export function CronPage({ host }: { host?: string }) {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <OpsRows
+      <SimpleRows indexed
         headers={[
           { key: "source", label: "来源" },
           { key: "user", label: "用户" },
@@ -1759,33 +1650,18 @@ export function CronPage({ host }: { host?: string }) {
             item.cmd || item.line || "—",
           ],
         }))}
-        onRowContextMenu={(id, event) => {
+        onRowContextMenu={(id, position) => {
           const row = rows.find((r) => r.id === id);
           if (!row) return;
           setMenu({
-            x: event.clientX,
-            y: event.clientY,
+            ...position,
             items: [
-              {
-                label: "复制来源",
-                onClick: () => {
-                  void copyText(row.source).then(() => flash.showToast("已复制"));
-                },
-              },
+              { label: "复制来源", onClick: () => void copyWithFeedback(row.source, flash, "已复制") },
               {
                 label: "复制计划+命令",
-                onClick: () => {
-                  void copyText([row.schedule, row.cmd].filter(Boolean).join(" ")).then(() =>
-                    flash.showToast("已复制"),
-                  );
-                },
+                onClick: () => void copyWithFeedback([row.schedule, row.cmd].filter(Boolean).join(" "), flash, "已复制"),
               },
-              {
-                label: "复制整行",
-                onClick: () => {
-                  void copyText(row.line || "").then(() => flash.showToast("已复制"));
-                },
-              },
+              { label: "复制整行", onClick: () => void copyWithFeedback(row.line || "", flash, "已复制") },
             ],
           });
         }}

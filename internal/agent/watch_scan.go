@@ -178,25 +178,29 @@ func readCPUTicks(statPath string) uint64 {
 	return ut + st
 }
 
-// readProcStartTime 用 /proc/stat 的 btime + /proc/<pid>/stat 的 starttime（字段 22，HZ=100）
-func readProcStartTime(procRoot, statPath string) time.Time {
+// /proc/<pid>/stat 中 comm 可能含括号和空格。最后一个右括号之后第 20 项为启动时刻。
+func readProcStartTicks(statPath string) (uint64, bool) {
 	b, err := os.ReadFile(statPath)
 	if err != nil {
-		return time.Time{}
+		return 0, false
 	}
 	s := string(b)
-	i := strings.LastIndex(s, ")")
-	if i < 0 || i+2 > len(s) {
-		return time.Time{}
+	i := strings.LastIndexByte(s, ')')
+	if i < 0 {
+		return 0, false
 	}
-	fields := strings.Fields(s[i+2:])
-	// after ")": state ... starttime is index 19 (man proc: field 22 overall = 22-3 = 19 after state at 1?)
-	// /proc/pid/stat: (comm) then fields[0]=state, [1]=ppid, ... [19]=starttime (22nd field)
-	if len(fields) < 20 {
-		return time.Time{}
+	fields := strings.Fields(s[i+1:])
+	if len(fields) < 20 || fields[0] == "Z" {
+		return 0, false
 	}
-	startTicks, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
+	ticks, err := strconv.ParseUint(fields[19], 10, 64)
+	return ticks, err == nil
+}
+
+// readProcStartTime 用 /proc/stat 的 btime + /proc/<pid>/stat 的 starttime（字段 22，HZ=100）
+func readProcStartTime(procRoot, statPath string) time.Time {
+	startTicks, isValid := readProcStartTicks(statPath)
+	if !isValid {
 		return time.Time{}
 	}
 	btime := readBootTime(procRoot + "/stat")

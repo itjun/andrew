@@ -15,6 +15,7 @@ import (
 
 // RuntimeProc 运行时进程（java/go/node/bun/python）的列表信息（进程页各运行时视图主列表）
 type RuntimeProc struct {
+	Identity  string   `json:"identity,omitempty"` // Agent 核实进程用，旧版采集结果可能没有
 	PID       uint32   `json:"pid"`
 	User      string   `json:"user"`
 	CPU       float64  `json:"cpu"`

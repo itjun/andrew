@@ -1,16 +1,25 @@
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { isTimeout } from "@/react/lib/host-connection-error";
+import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery } from "@/react/lib/process-queries";
+import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
+import { sortFn_basic, useTable } from "@tanstack/react-table";
+import { sortedTableFeatures } from "@/utils/tableFeatures";
+import { Table, TableHeader, TableRow, TableHead, TableBody, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { Textarea } from "@/react/components/ui/textarea";
-import { useQuery } from "@tanstack/react-query";
-import * as echarts from "echarts";
-import { useEffect, useMemo, useState } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import { useIsFetching, usePrefetchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { chartEngineQuery } from "@/react/lib/chart-query";
+import type * as echarts from "echarts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { api } from "@/api";
 import type { agentapi, agentcli, monitor } from "@/api";
 import { AppLogDialog } from "@/react/components/app-log-dialog";
 import { TextCopy } from "@/react/components/text-reader";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
-import { confirmDialog } from "@/react/components/ui/confirm-dialog";
+import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -23,11 +32,10 @@ import { Badge } from "@/react/components/ui/badge";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { ChartHost } from "@/react/components/monitor/charts";
 import { chartPalette, TREND_DOT, trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
-import { useProgressiveList } from "@/react/lib/use-progressive-list";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { readThemeColor } from "@/react/lib/utils";
 import { updateSettings, useSettings } from "@/react/state/settings";
-import { ActionMenu, MenuItem } from "@/react/components/ui/action-menu";
+import { ActionMenu, MenuItem, rowMenu, type MenuPosition } from "@/react/components/ui/action-menu";
 import {
   formatBytes,
   formatDurationLong,
@@ -44,6 +52,7 @@ import { patchWatchNotify } from "@/utils/watchYaml";
 
 type InstRow = agentapi.JavaAppInstance;
 type AppProcessCard = {
+  host: string;
   proc: monitor.RuntimeProc;
   detail: monitor.JavaProcDetail | null;
   runtime: string;
@@ -161,15 +170,6 @@ function latestDeployVerForRow(row: InstRow, byService: Map<string, string>): st
 function isLatestDeploy(deployVer: string, latest: string): boolean {
   if (!deployVer || !latest) return false;
   return compareDeployVer(deployVer.trim(), latest.trim()) === 0;
-}
-
-function sortInstances(rows: InstRow[]): InstRow[] {
-  return [...rows].sort((a, b) => {
-    const sa = watchServiceSortKey(a.service || "");
-    const sb = watchServiceSortKey(b.service || "");
-    if (sa !== sb) return sa - sb;
-    return (a.port || 0) - (b.port || 0);
-  });
 }
 
 function buildTableRows(
@@ -432,15 +432,18 @@ function AppsTable({
   migrated: (service: string) => boolean;
   subscribed: (service: string) => boolean;
   onToggleSubscribe: (service: string, on: boolean) => void;
-  onRowContextMenu: (row: InstRow, event: MouseEvent<HTMLTableRowElement>) => void;
+  onRowContextMenu: (row: InstRow, position: MenuPosition) => void;
   onShutdown: (row: InstRow) => void;
 }) {
   const onlineCount = rows.filter((r) => isOnline(r)).length;
-  // 分帧挂行：多段服务表一次挂满会堵死主线程
-  const visibleRows = useProgressiveList(
-    rows,
-    `${title}:${rows.length}:${rows[0]?.service || ""}:${rows[rows.length - 1]?.service || ""}`,
-  );
+  const table = useTable({
+    features: sortedTableFeatures, data: rows,
+    initialState: { sorting: [{ id: "service", desc: false }, { id: "port", desc: false }] },
+    columns: [
+      { id: "service", accessorFn: (row) => watchServiceSortKey(row.service || ""), sortFn: sortFn_basic },
+      { id: "port", accessorFn: (row) => row.port || 0, sortFn: sortFn_basic },
+    ],
+  });
 
   // 全部在线 ok，部分在线 warn，无在线 neutral
   let countTone: "ok" | "warn" | "neutral" = "neutral";
@@ -483,8 +486,8 @@ function AppsTable({
               ))}
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {visibleRows.map((row, idx) => {
+          <VirtualTableBody rows={table.getRowModel().rows} colSpan={11}>
+            {({ original: row }, idx, measure) => {
               const latest = latestDeployVerForRow(row, latestByService);
               const latestHit = isLatestDeploy(row.deployVer || "", latest);
               const chartsAvailable = canOpenCharts(row);
@@ -492,14 +495,14 @@ function AppsTable({
               const started = isAppStarted(row);
               const nameColor = nameColors.get(row.service) || "var(--color-ink)";
               return (
-                <TableRow
+                <TableRow {...measure}
                   key={`${row.service}-${row.pid}-${row.port}-${idx}`}
                   className={
                     chartsAvailable
                       ? "group h-table-row border-b border-line last:border-b-0 hover:bg-item-hover"
                       : "h-table-row border-b border-line text-muted last:border-b-0"
                   }
-                  onContextMenu={(event) => onRowContextMenu(row, event)}
+                  {...rowMenu(position => onRowContextMenu(row, position))}
                 >
                   <TableCell className="pl-4 pr-2 text-left align-middle font-mono text-xs tabular-nums text-muted">
                     {idx + 1}
@@ -610,8 +613,8 @@ function AppsTable({
                   </TableCell>
                 </TableRow>
               );
-            })}
-          </TableBody>
+            }}
+          </VirtualTableBody>
         </Table>
         </div>
       </div>
@@ -619,7 +622,7 @@ function AppsTable({
   );
 }
 
-type AppMenuTarget = { row: InstRow; x: number; y: number };
+type AppMenuTarget = MenuPosition & { row: InstRow };
 
 export function AppMenu({
   target,
@@ -631,28 +634,23 @@ export function AppMenu({
   extra,
 }: {
   extra?: ReactNode;
-  target: { x: number; y: number };
+  target: MenuPosition;
   name: string;
   onClose: () => void;
   onOpen?: () => void;
   onOpenProcess?: () => void;
   onOpenLogs?: () => void;
 }) {
-  useEffect(() => {
-    window.addEventListener("scroll", onClose, true);
-    window.addEventListener("resize", onClose);
-    return () => {
-      window.removeEventListener("scroll", onClose, true);
-      window.removeEventListener("resize", onClose);
-    };
-  }, [onClose]);
-
+  const client = useQueryClient();
+  const first = target.anchor ? [onOpenProcess, onOpenLogs, onOpen].findIndex(Boolean) : -1;
   return (
-    <ActionMenu x={target.x} y={target.y} label={`${name} 应用操作`} onClose={onClose}
+    <ActionMenu x={target.x} y={target.y} anchor={target.anchor} label={`${name} 应用操作`} onClose={onClose}
+      dismissOn={["scroll", "resize"]}
       className="[&_button]:h-9 [&_button:disabled]:opacity-40">
-      <MenuItem label="进程信息" disabled={!onOpenProcess} onClick={() => onOpenProcess?.()} />
-      <MenuItem label="应用日志" disabled={!onOpenLogs} onClick={() => onOpenLogs?.()} />
-      <MenuItem label="监控曲线" disabled={!onOpen} onClick={() => onOpen?.()} />
+      <MenuItem autoFocus={first === 0} label="进程信息" disabled={!onOpenProcess} onClick={() => onOpenProcess?.()} />
+      <MenuItem autoFocus={first === 1} label="应用日志" disabled={!onOpenLogs} onClick={() => onOpenLogs?.()} />
+      <MenuItem autoFocus={first === 2} label="监控曲线" disabled={!onOpen}
+        onFocus={() => { void client.prefetchQuery(chartEngineQuery); }} onClick={() => onOpen?.()} />
       {extra}
     </ActionMenu>
   );
@@ -674,20 +672,36 @@ function ProcessDetailRow({ label, value, copyText }: { label: string; value: Re
   );
 }
 
+const watchSchema = z.object({
+  yaml: z.string().refine((value) => !!value.trim(), "请填写监视配置"),
+});
+
 export function AppsPage({ host }: { host: string }) {
   const settings = useSettings(({ hostAppNotifySubs, javaSubscriptions }) => ({ hostAppNotifySubs, javaSubscriptions }));
   const flash = useFlashMessage();
   const [cfgOpen, setCfgOpen] = useState(false);
-  const [yamlText, setYamlText] = useState("");
-  const [saving, setSaving] = useState(false);
+  const configLock = useRef(false);
+  const client = useQueryClient();
+  const watchKey = ["app-watch-config", host];
+  const isLoadingConfig = useIsFetching({ queryKey: watchKey }) > 0;
+  const config = useForm({ resolver: zodResolver(watchSchema), defaultValues: { yaml: "" } });
+  const { isSubmitting: isSavingConfig } = config.formState;
   const [shutdownTarget, setShutdownTarget] = useState<InstRow | null>(null);
-  const [shutdownBusy, setShutdownBusy] = useState(false);
+  const shutdownLock = useRef(false);
+  const shutdownKeys = processKeys(host, shutdownTarget?.pid);
+  if (shutdownTarget) shutdownKeys.push(JSON.stringify(["shutdown", host, shutdownTarget.service, shutdownTarget.port, shutdownTarget.screen]));
+  const isShuttingDown = useIsSubmitting(shutdownKeys);
 
   const [chartMenu, setChartMenu] = useState<AppMenuTarget | null>(null);
   const [logTarget, setLogTarget] = useState<{ host: string; row: InstRow } | null>(null);
   const [processCard, setProcessCard] = useState<AppProcessCard | null>(null);
-  const [processBusy, setProcessBusy] = useState(false);
+  const [isConfirmingKill, setConfirmingKill] = useState(false);
+  const [killError, setKillError] = useState("");
+  const processLock = useRef(false);
+  const killKeys = processKeys(host, processCard?.proc.pid);
+  const isKilling = useIsSubmitting(killKeys);
   const [selectedService, setSelectedService] = useState("");
+  const [refreshVersion, setRefreshVersion] = useState(0);
 
   const instances = useQuery({
     queryKey: ["apps", host],
@@ -706,15 +720,15 @@ export function AppsPage({ host }: { host: string }) {
   );
 
   const stdInstances = useMemo(
-    () => sortInstances(tableRows.filter((r) => r.group === "std")),
+    () => tableRows.filter((r) => r.group === "std"),
     [tableRows],
   );
   const proInstances = useMemo(
-    () => sortInstances(tableRows.filter((r) => r.group === "pro")),
+    () => tableRows.filter((r) => r.group === "pro"),
     [tableRows],
   );
   const otherInstances = useMemo(
-    () => sortInstances(tableRows.filter((r) => r.group === "other")),
+    () => tableRows.filter((r) => r.group === "other"),
     [tableRows],
   );
 
@@ -752,92 +766,105 @@ export function AppsPage({ host }: { host: string }) {
     return st?.runtime === "bun";
   }, [tableRows, status.data, selectedService]);
 
-  async function openProcess(row: InstRow) {
-    if (!canOpenProcess(row) || processBusy) return;
-    setProcessBusy(true);
+  const openProcess = (row: InstRow) => submitOnce(processLock, async () => {
+    if (!canOpenProcess(row)) return;
     flash.clearError();
     try {
       const runtime = appRuntimeKey(row);
       const [procs, detail] = await Promise.all([
-        api.collectRuntimeProcs(host, runtime),
-        api.collectJavaDetail(host, row.pid).catch(() => null),
+        client.fetchQuery(runtimeProcessesQuery(host, runtime)),
+        client.fetchQuery(processDetailQuery(host, row.pid)).catch(() => null),
       ]);
-      const proc = (procs || []).find((p) => p.pid === row.pid);
+      const proc = procs.find((p) => p.pid === row.pid);
       if (!proc) {
         flash.showError("未找到对应进程，可能已退出");
         return;
       }
-      setProcessCard({ proc, detail, runtime });
+      setProcessCard({ host, proc, detail, runtime });
     } catch (e) {
       flash.showError(formatErr(e));
-    } finally {
-      setProcessBusy(false);
     }
-  }
+  });
 
-  async function killProcessFromCard() {
-    if (!processCard || processBusy) return;
-    const { proc } = processCard;
-    const ok = await confirmDialog({
-      title: "结束进程",
-      body: `确定要结束（SIGTERM）进程 ${proc.pid} 吗？\n${(proc.args || "").slice(0, 120)}`,
-      theme: "danger",
-      confirmText: "结束进程",
-    });
-    if (!ok) return;
-    setProcessBusy(true);
+  const killProcessFromCard = submitOnce(processLock, async () => {
+    if (!isConfirmingKill || processCard?.host !== host) return;
+    const { proc, runtime } = processCard;
+    if (!proc.identity) return;
+    setKillError("");
+    // 卡片可以长时间停留。发送信号前重新核对身份，读取失败时不提交。
     try {
-      await api.killProcess(host, proc.pid, false);
+      const current = await client.fetchQuery(runtimeProcessesQuery(host, runtime));
+      if (!isSameProcess(proc, current.find(item => item.pid === proc.pid))) {
+        setConfirmingKill(false);
+        setProcessCard(null);
+        flash.showError("进程已变化或已退出，请重新选择");
+        await refreshApps();
+        return;
+      }
+    } catch (error) {
+      setKillError(formatErr(error));
+      return;
+    }
+    try {
+      await api.killProcess(host, proc.pid, false, proc.identity);
+      setConfirmingKill(false);
       setProcessCard(null);
       flash.showToast("已发送信号");
-      setTimeout(() => {
-        void refreshAll();
-      }, 1500);
+      setRefreshVersion(version => version + 1);
     } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setProcessBusy(false);
+      const message = formatErr(e);
+      if (!isTimeout(message)) return setKillError(message);
+      setConfirmingKill(false);
+      setProcessCard(null);
+      flash.showError(message);
+      await refreshApps();
     }
-  }
+    await refreshProcesses(client, host, proc.pid);
+  }, killKeys);
 
-  async function refreshAll() {
-    // 只清错误：保存 / 下架后会调这里刷新，成功提示要留着自己淡出
-    flash.clearError();
-    await Promise.all([instances.refetch(), status.refetch()]);
-  }
+  // 信号发出后等进程退出。只刷新数据，不能清除用户后来遇到的错误。
+  const refreshInstances = instances.refetch;
+  const refreshStatus = status.refetch;
+  const refreshApps = useCallback((throwOnError = false) => Promise.all([
+    refreshInstances({ throwOnError }), refreshStatus({ throwOnError }),
+  ]), [refreshInstances, refreshStatus]);
+  useEffect(() => {
+    if (!refreshVersion) return;
+    const timer = window.setTimeout(() => { void refreshApps(); }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [refreshVersion, refreshApps]);
 
-  async function openCfg() {
+  const openCfg = submitOnce(configLock, async () => {
     flash.clear();
     try {
-      const w = await api.agentGetWatch(host);
-      setYamlText(w.yaml || "");
+      const w = await client.fetchQuery({
+        queryKey: watchKey, queryFn: () => api.agentGetWatch(host),
+        gcTime: 0, retry: false, networkMode: "always",
+      });
+      config.reset({ yaml: w.yaml || "" });
       setCfgOpen(true);
     } catch (e) {
       flash.showError(formatErr(e));
     }
-  }
+  });
 
-  async function saveCfg() {
-    setSaving(true);
+  const saveCfg = submitOnce(configLock, config.handleSubmit(async ({ yaml }) => {
     try {
-      const merged = patchWatchNotify(yamlText, {
+      const merged = patchWatchNotify(yaml, {
         wecomWebhook: settingsAccess().effectiveWecomWebhook(),
       });
-      setYamlText(merged);
+      config.setValue("yaml", merged);
       await api.agentPutWatch(host, merged);
       setCfgOpen(false);
       flash.showToast("监视配置已下发");
-      await refreshAll();
+      await refreshApps();
     } catch (e) {
       flash.showError(formatErr(e));
-    } finally {
-      setSaving(false);
     }
-  }
+  }, (errors) => flash.showError(errors.yaml?.message || "请检查监视配置")));
 
-  async function confirmShutdown() {
+  const confirmShutdown = submitOnce(shutdownLock, async () => {
     if (!shutdownTarget) return;
-    setShutdownBusy(true);
     try {
       const req: agentapi.AppShutdownReq = {
         service: shutdownTarget.service,
@@ -846,18 +873,22 @@ export function AppsPage({ host }: { host: string }) {
         screen: shutdownTarget.screen,
       };
       const r = await api.agentAppShutdown(host, req);
-      if (r.ok) flash.showToast(r.msg || "已发起下架");
-      else flash.showError(r.msg || "下架失败");
+      if (r.ok) {
+        flash.showToast(r.msg || "已发起下架");
+        setRefreshVersion(version => version + 1);
+      } else {
+        flash.showError(r.msg || "下架失败");
+      }
       setShutdownTarget(null);
-      setTimeout(() => {
-        void refreshAll();
-      }, 1500);
     } catch (e) {
-      flash.showError(formatErr(e));
-    } finally {
-      setShutdownBusy(false);
+      const message = formatErr(e);
+      flash.showError(message);
+      if (isTimeout(message)) {
+        setShutdownTarget(null);
+        await refreshApps();
+      }
     }
-  }
+  }, shutdownKeys);
 
   function isSubscribed(service: string) {
     return (settings.hostAppNotifySubs[host] || []).includes(service);
@@ -877,14 +908,15 @@ export function AppsPage({ host }: { host: string }) {
     setChartMenu(null);
     setLogTarget(null);
     setProcessCard(null);
+    setConfirmingKill(false);
   }, [host]);
 
   return (
     <Page
       title="应用"
-      onRefresh={async () => { await Promise.all([instances.refetch({ throwOnError: true }), status.refetch({ throwOnError: true })]); return true; }}
+      onRefresh={async () => { await refreshApps(true); return true; }}
       actions={
-        <Button variant="ghost" size="sm" onClick={() => void openCfg()}>
+        <Button variant="ghost" size="sm" disabled={isLoadingConfig || isSavingConfig} onClick={openCfg}>
           监视配置
         </Button>
       }
@@ -910,10 +942,7 @@ export function AppsPage({ host }: { host: string }) {
             subscribed={isSubscribed}
             migrated={(name) => settings.javaSubscriptions.some((r) => r.host === host && r.legacy === name)}
             onToggleSubscribe={toggleSubscribe}
-            onRowContextMenu={(row, event) => {
-              event.preventDefault();
-              setChartMenu({ row, x: event.clientX, y: event.clientY });
-            }}
+            onRowContextMenu={(row, position) => setChartMenu({ row, ...position })}
             onShutdown={setShutdownTarget}
           />
         ))}
@@ -926,7 +955,7 @@ export function AppsPage({ host }: { host: string }) {
           onClose={() => setChartMenu(null)}
           name={chartMenu.row.service}
           onOpen={canOpenCharts(chartMenu.row) ? () => setSelectedService(chartMenu.row.service) : undefined}
-          onOpenProcess={canOpenProcess(chartMenu.row) ? () => void openProcess(chartMenu.row) : undefined}
+          onOpenProcess={canOpenProcess(chartMenu.row) ? openProcess(chartMenu.row) : undefined}
           onOpenLogs={canOpenLogs(chartMenu.row) ? () => setLogTarget({ host, row: chartMenu.row }) : undefined}
         />
       ) : null}
@@ -940,11 +969,11 @@ export function AppsPage({ host }: { host: string }) {
         />
       ) : null}
 
-      {processCard ? (
+      {processCard?.host === host ? (
         <Dialog
           open
           onOpenChange={(open) => {
-            if (!open) setProcessCard(null);
+            if (!open && !processLock.current) setProcessCard(null);
           }}
         >
           <DialogContent aria-describedby={undefined} className="w-[min(640px,calc(100vw-32px))]">
@@ -1022,43 +1051,59 @@ export function AppsPage({ host }: { host: string }) {
             <DialogFooter>
               <Button
                 variant="danger"
-                disabled={processBusy}
-                onClick={() => void killProcessFromCard()}
+                disabled={isKilling || !processCard.proc.identity}
+                data-tip={processCard.proc.identity ? undefined : processIdentityHint}
+                className="disabled:data-tip:pointer-events-auto"
+                onClick={() => { setKillError(""); setConfirmingKill(true); }}
               >
                 结束
               </Button>
-              <Button onClick={() => setProcessCard(null)}>关闭</Button>
+              <Button disabled={isKilling} onClick={() => setProcessCard(null)}>关闭</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       ) : null}
 
+      <ConfirmDialog
+        open={isConfirmingKill && processCard?.host === host}
+        title="结束进程"
+        body={processCard && `确定要结束（SIGTERM）进程 ${processCard.proc.pid} 吗？\n${(processCard.proc.args || "").slice(0, 120)}`}
+        confirmText="结束进程"
+        isBusy={isKilling}
+        onClose={() => { if (!processLock.current) setConfirmingKill(false); }}
+        onConfirm={killProcessFromCard}
+      >
+        {killError && <Notice text={killError} />}
+      </ConfirmDialog>
+
       {selectedService && (
         <AppChartsDialog host={host} selectedService={selectedService} isBun={isBun} onClose={() => setSelectedService("")} />
       )}
 
-      <Dialog open={cfgOpen} onOpenChange={(v) => !v && setCfgOpen(false)}>
-        <DialogContent className="w-[min(720px,calc(100%-32px))]">
+      <Dialog open={cfgOpen} onOpenChange={(v) => !v && !configLock.current && setCfgOpen(false)}>
+        <DialogContent aria-busy={isSavingConfig || undefined} className="w-[min(720px,calc(100%-32px))]">
           <DialogTitle>下发 watch.yml</DialogTitle>
+          <form onSubmit={saveCfg}>
           <Textarea
             className="mt-3 h-64 w-full rounded-control p-3 font-mono text-xs text-ink"
-            value={yamlText}
-            onChange={(e) => setYamlText(e.target.value)}
+            {...config.register("yaml")}
+            readOnly={isSavingConfig}
           />
           <DialogFooter>
-            <Button onClick={() => setCfgOpen(false)}>取消</Button>
-            <Button variant="primary" disabled={saving} onClick={() => void saveCfg()}>
+            <Button disabled={isSavingConfig} onClick={() => setCfgOpen(false)}>取消</Button>
+            <Button type="submit" variant="primary" disabled={isSavingConfig}>
               下发
             </Button>
           </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 
       <Dialog
         open={!!shutdownTarget}
-        onOpenChange={(v) => !v && setShutdownTarget(null)}
+        onOpenChange={(v) => !v && !shutdownLock.current && setShutdownTarget(null)}
       >
-        <DialogContent className="w-[min(480px,calc(100%-32px))]">
+        <DialogContent aria-busy={isShuttingDown || undefined} className="w-[min(480px,calc(100%-32px))]">
           <DialogTitle>确认下架</DialogTitle>
           <DialogDescription>
             将直接终止进程并退出 screen 会话，此操作不可撤销。
@@ -1073,11 +1118,11 @@ export function AppsPage({ host }: { host: string }) {
             </div>
           ) : null}
           <DialogFooter>
-            <Button onClick={() => setShutdownTarget(null)}>取消</Button>
+            <Button disabled={isShuttingDown} onClick={() => setShutdownTarget(null)}>取消</Button>
             <Button
               variant="danger"
-              disabled={shutdownBusy}
-              onClick={() => void confirmShutdown()}
+              disabled={isShuttingDown}
+              onClick={confirmShutdown}
             >
               确认下架
             </Button>
@@ -1104,6 +1149,7 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }
   isBun: boolean;
   onClose: () => void;
 }) {
+  usePrefetchQuery(chartEngineQuery);
   const query = useQuery({
     queryKey: ["app-charts", host, selectedService, endAt],
     queryFn: async () => {

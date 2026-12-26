@@ -11,14 +11,15 @@ import (
 
 // FileEntry 目录中一个条目
 type FileEntry struct {
-	Name    string `json:"name"`
-	Path    string `json:"path"`     // 绝对路径
-	IsDir   bool   `json:"isDir"`
-	Size    uint64 `json:"size"`     // 字节，目录为 0
-	Mode    string `json:"mode"`     // 形如 "drwxr-xr-x"
-	ModTime string `json:"modTime"`  // 形如 "2025-01-01 12:34"
-	Owner   string `json:"owner"`    // 形如 "root"
-	Group   string `json:"group"`
+	Name     string `json:"name"`
+	Path     string `json:"path"` // 绝对路径
+	IsDir    bool   `json:"isDir"`
+	Size     uint64 `json:"size"`    // 字节，目录为 0
+	Mode     string `json:"mode"`    // 形如 "drwxr-xr-x"
+	ModTime  string `json:"modTime"` // 形如 "2025-01-01 12:34"
+	Owner    string `json:"owner"`   // 形如 "root"
+	Group    string `json:"group"`
+	Revision string `json:"revision,omitempty"` // SFTP 操作前复核用，不在界面展示
 }
 
 // ListDir 列出远程主机某目录下的内容

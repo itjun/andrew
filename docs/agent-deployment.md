@@ -99,6 +99,10 @@ echo 'box ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/box
 
 引入 `spanel-agent-ctl` 之前装的主机没有控制脚本。面板在没有 ctl 时自动退回 `systemctl` 命令；在面板里点一次「更新 Agent」即可补上控制脚本。
 
+从 Agent `0.2.74` 起，进程列表提供系统启动标识、PID 和进程启动时刻组成的身份信息。面板先重新读取列表，再请求 `POST /op/signal-process`。Agent 取得 Linux 进程句柄后再次核对身份，匹配才发送信号。若内核不提供可用的 pidfd 或进程已经变化，本次操作停止。新版本不再接受仅凭 PID 的结束请求。
+
+旧版 Agent 仍可查看进程。面板禁用结束操作，悬浮时提示升级。查看或刷新列表不会自动升级远端。
+
 ### 不支持的情况
 
 - 非 Linux 系统（探测到 `uname -s` 不是 Linux 时阻止安装）。

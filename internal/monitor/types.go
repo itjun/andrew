@@ -56,14 +56,15 @@ type DiskInfo struct {
 }
 
 type ProcInfo struct {
-	PID     uint32  `json:"pid"`
-	PPID    uint32  `json:"ppid"`
-	User    string  `json:"user"`
-	CPU     float64 `json:"cpu"`
-	Mem     float64 `json:"mem"`
-	RSS     uint64  `json:"rss"`     // 物理内存 bytes
-	Elapsed uint64  `json:"elapsed"` // 启动至今秒数
-	Cmd     string  `json:"cmd"`
+	Identity string  `json:"identity,omitempty"` // Agent 核实进程用，旧版采集结果可能没有
+	PID      uint32  `json:"pid"`
+	PPID     uint32  `json:"ppid"`
+	User     string  `json:"user"`
+	CPU      float64 `json:"cpu"`
+	Mem      float64 `json:"mem"`
+	RSS      uint64  `json:"rss"`     // 物理内存 bytes
+	Elapsed  uint64  `json:"elapsed"` // 启动至今秒数
+	Cmd      string  `json:"cmd"`
 }
 
 type DockerInfo struct {

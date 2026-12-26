@@ -219,6 +219,11 @@ export interface FileEntry {
      */
     "owner": string;
     "group": string;
+
+    /**
+     * SFTP 操作前复核用，不在界面展示
+     */
+    "revision"?: string;
 }
 
 /**
@@ -500,6 +505,10 @@ export interface Overview {
 }
 
 export interface ProcInfo {
+    /**
+     * Agent 核实进程用，旧版采集结果可能没有
+     */
+    "identity"?: string;
     "pid": number;
     "ppid": number;
     "user": string;
@@ -538,6 +547,10 @@ export interface RuntimeCounts {
  * RuntimeProc 运行时进程（java/go/node/bun/python）的列表信息（进程页各运行时视图主列表）
  */
 export interface RuntimeProc {
+    /**
+     * Agent 核实进程用，旧版采集结果可能没有
+     */
+    "identity"?: string;
     "pid": number;
     "user": string;
     "cpu": number;

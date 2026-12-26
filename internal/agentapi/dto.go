@@ -162,6 +162,15 @@ type JavaAppInstance struct {
 	Group           string `json:"group"`  // std / pro / other
 }
 
+// 使用独立路由，避免旧版 Agent 忽略身份字段后按 PID 执行。
+const ProcessSignalPath = "/op/signal-process"
+
+type ProcessSignal struct {
+	PID      uint32 `json:"pid"`
+	Force    bool   `json:"force"`
+	Identity string `json:"identity"`
+}
+
 // AppShutdownReq POST /op/app-shutdown
 type AppShutdownReq struct {
 	Service string `json:"service"`

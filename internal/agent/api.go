@@ -187,7 +187,12 @@ func (s *Server) Handler() http.Handler {
 		return c.CollectDisks("local", local)
 	}))
 	mux.HandleFunc("GET /collect/processes", s.collect(func(c *monitor.Collector, q url.Values) (any, error) {
-		return c.CollectProcesses("local", local, queryInt(q, "limit", 30))
+		snapshot := s.processSnapshot()
+		rows, err := c.CollectProcesses("local", local, queryInt(q, "limit", 30))
+		for i := range rows {
+			rows[i].Identity = snapshot.identity(rows[i].PID)
+		}
+		return rows, err
 	}))
 	mux.HandleFunc("GET /collect/network", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
 		return c.CollectNetwork("local", local)
@@ -217,7 +222,12 @@ func (s *Server) Handler() http.Handler {
 		return c.CollectRuntimes("local", local)
 	}))
 	mux.HandleFunc("GET /collect/runtime-procs", s.collect(func(c *monitor.Collector, q url.Values) (any, error) {
-		return c.CollectRuntimeProcs("local", q.Get("runtime"), local)
+		snapshot := s.processSnapshot()
+		rows, err := c.CollectRuntimeProcs("local", q.Get("runtime"), local)
+		for i := range rows {
+			rows[i].Identity = snapshot.identity(rows[i].PID)
+		}
+		return rows, err
 	}))
 	mux.HandleFunc("GET /collect/runtime-counts", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
 		return c.CollectRuntimeCounts("local", local)
@@ -254,7 +264,7 @@ func (s *Server) Handler() http.Handler {
 	}))
 
 	// 操作类
-	mux.HandleFunc("POST /op/kill", s.handleKill)
+	mux.HandleFunc("POST "+agentapi.ProcessSignalPath, s.handleKill)
 	mux.HandleFunc("POST /op/app-shutdown", s.handleAppShutdown)
 	mux.HandleFunc("POST /op/docker", s.handleDockerAction)
 	mux.HandleFunc("POST /op/delete-paths", s.handleDeletePaths)
@@ -493,24 +503,77 @@ func queryInt(q url.Values, key string, def int) int {
 
 // ============ 操作端点（校验逻辑与面板时期一致） ============
 
-type killReq struct {
-	PID   uint32 `json:"pid"`
-	Force bool   `json:"force"`
+type processSnapshot struct {
+	root   string
+	boot   string
+	before uint64
+}
+
+// 在调用 ps 之前记录启动时钟。采集期间新建或复用的 PID 不能绑定到旧列表的行。
+func (s *Server) processSnapshot() processSnapshot {
+	root := s.mc.procRoot
+	uptime, err := os.ReadFile(root + "/uptime")
+	if err != nil {
+		return processSnapshot{}
+	}
+	// Linux /proc/uptime 的秒数有两位小数，与 /proc/<pid>/stat 的 100 Hz 启动时刻一致。
+	seconds, _, _ := strings.Cut(string(uptime), " ")
+	whole, fraction, _ := strings.Cut(seconds, ".")
+	if len(fraction) != 2 {
+		return processSnapshot{}
+	}
+	before, err := strconv.ParseUint(whole+fraction, 10, 64)
+	if err != nil {
+		return processSnapshot{}
+	}
+	boot, err := os.ReadFile(root + "/sys/kernel/random/boot_id")
+	if err != nil {
+		return processSnapshot{}
+	}
+	return processSnapshot{root: root, boot: strings.TrimSpace(string(boot)), before: before}
+}
+
+func (p processSnapshot) identity(pid uint32) string {
+	if p.boot == "" || pid == 0 {
+		return ""
+	}
+	id := strconv.FormatUint(uint64(pid), 10)
+	start, isValid := readProcStartTicks(p.root + "/" + id + "/stat")
+	if !isValid || start >= p.before {
+		return ""
+	}
+	return p.boot + ":" + id + ":" + strconv.FormatUint(start, 10)
 }
 
 func (s *Server) handleKill(w http.ResponseWriter, r *http.Request) {
-	var req killReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.PID == 0 {
-		writeErr(w, http.StatusBadRequest, "参数无效")
+	var req agentapi.ProcessSignal
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.PID == 0 || req.PID > 1<<31-1 || req.Identity == "" {
+		writeErr(w, http.StatusBadRequest, "缺少有效的进程标识")
 		return
 	}
-	sig := "TERM"
-	if req.Force {
-		sig = "KILL"
+	proc, err := os.FindProcess(int(req.PID))
+	if err != nil {
+		writeErr(w, http.StatusConflict, "无法定位进程，请刷新后重试")
+		return
 	}
-	if _, err := (localRunner{}).Run("", sshd.ConnectOption{},
-		fmt.Sprintf("kill -%s %d 2>&1 || true", sig, req.PID)); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+	defer proc.Release()
+	if s.processSnapshot().identity(req.PID) != req.Identity {
+		writeErr(w, http.StatusConflict, "进程已变化或已退出，请重新选择")
+		return
+	}
+	sig := syscall.SIGTERM
+	if req.Force {
+		sig = syscall.SIGKILL
+	}
+	// 先取得 Linux pidfd，再核对启动标识。即使这期间 PID 被复用，信号也只能交给原进程。
+	var signalErr error
+	err = proc.WithHandle(func(_ uintptr) { signalErr = proc.Signal(sig) })
+	if err != nil {
+		writeErr(w, http.StatusConflict, "系统无法锁定该进程，已取消操作")
+		return
+	}
+	if signalErr != nil {
+		writeErr(w, http.StatusInternalServerError, "发送信号失败: "+signalErr.Error())
 		return
 	}
 	s.store.WriteEvent("info", fmt.Sprintf("面板请求结束进程 pid=%d sig=%s", req.PID, sig))
