@@ -28,7 +28,7 @@ export type RunLogDay = {
   totalMs: number;
 };
 
-function startOfDay(at: number): number {
+export function startOfDay(at: number): number {
   const d = new Date(at);
   d.setHours(0, 0, 0, 0);
   return d.getTime();
@@ -112,6 +112,34 @@ export function dailyBreakdown(entries: RunLogEntry[], from: number): RunLogDay[
     }
   }
   return [...map.values()].sort((a, b) => b.day - a.day);
+}
+
+// 历史记录只在数据、筛选范围或自然日变化时计算。每秒只累加仍在运行的部分。
+export function buildRunLog(sessions: appsession.Session[], range: RunLogRange, today: number) {
+  const entries = toEntries(sessions, today);
+  const from = rangeStart(range, today);
+  const inRange = filterByRange(entries, from);
+  const base = summarize(inRange);
+  const days = dailyBreakdown(inRange, from);
+  const current = entries.find(entry => entry.status === "running");
+  const running = inRange.filter(entry => entry.status === "running");
+  const withToday = running.length && days[0]?.day !== today
+    ? [{ day: today, launches: 0, totalMs: 0 }, ...days] : days;
+
+  function at(now: number) {
+    let extraMs = 0;
+    let maxMs = base.maxMs;
+    for (const entry of running) {
+      const elapsed = Math.max(0, now - entry.startAt);
+      extraMs += elapsed - entry.durationMs;
+      maxMs = Math.max(maxMs, elapsed);
+    }
+    const totalMs = base.totalMs + extraMs;
+    const summary = { ...base, totalMs, maxMs, avgMs: base.launches ? totalMs / base.launches : 0 };
+    return { summary, extraMs, days: extraMs > 0 ? withToday : days };
+  }
+
+  return { inRange, current, at };
 }
 
 function pad(n: number): string {
