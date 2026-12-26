@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api";
-import { FlashNotices, Notice } from "@/react/components/page";
+import { Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import {
   Dialog,
@@ -132,7 +132,6 @@ function HostSetupDialog({ host }: { host: string }) {
       }}
     >
       <DialogContent aria-describedby={undefined} className="w-[min(600px,calc(100vw-32px))]">
-        <FlashNotices flash={flash} />
         <DialogTitle>初始化主机 · {host}</DialogTitle>
         <div className="mt-4 space-y-4 text-sm">
           <div className="text-xs text-muted" aria-live="polite">

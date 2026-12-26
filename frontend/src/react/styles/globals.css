@@ -908,6 +908,16 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   animation: motion-notice-in var(--duration-slow) var(--ease-out) both;
 }
 
+/* 外层只负责淡出，入场由 Notice 自己播放。 */
+[data-sonner-toaster] [data-sonner-toast][data-styled="false"] {
+  transform: none;
+  transition: opacity var(--duration-base) var(--ease-in);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-removed="true"] {
+  pointer-events: none;
+}
+
 @utility motion-colors {
   @apply transition-[color,background-color,border-color,opacity] duration-(--duration-base) ease-standard motion-reduce:transition-none;
 }

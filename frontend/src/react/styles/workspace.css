@@ -61,6 +61,10 @@ html .workspace-sidebar .glass-chrome [data-moving] button[aria-current="page"] 
 }
 /* 内容面及挂载到 body 的浮层共用工作区画布。 */
 .glass-chrome-main, body > :not(#app) { --color-canvas: var(--color-surface); }
+/* 提示挂在 body 下，随远程主机的工具标签行一起让出顶部空间。 */
+body:has(.shell-content[data-workspace-toolbar]) {
+  --workspace-content-top: --spacing(10);
+}
 /* Windows/Linux 窗控固定在右上角，只横向占位，不增加页面高度。 */
 .react-root:is([data-os="win"], [data-os="linux"]) {
   --window-controls-inset: 124px;

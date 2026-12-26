@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { api } from "@/api";
 import { Button } from "@/react/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/react/components/ui/dialog";
-import { FlashNotices, Notice } from "@/react/components/page";
+import { Notice } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { formatErr } from "@/utils/format";
 
@@ -159,7 +159,6 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
 
   return (
     <>
-      <FlashNotices flash={flash} />
       <Button size="sm" disabled={open || busy} aria-haspopup="dialog" aria-expanded={open} onClick={showDialog}>
         <Download className="size-4" />导出日志
       </Button>

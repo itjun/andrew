@@ -157,7 +157,7 @@ export function useLocalStorageScan(
   }
 
   return {
-    statusQuery, isPending, needsAccess, accessHint, warning, error, setError, flow, dialog, flash, trigger,
+    statusQuery, isPending, needsAccess, accessHint, warning, error, setError, flow, dialog, trigger,
     start: (event?: MouseEvent<HTMLButtonElement>) => request("scan", event),
     stop: () => execute("stop"),
     manage: (event?: MouseEvent<HTMLButtonElement>) => request("settings", event),

@@ -7,7 +7,7 @@ import {
 } from "@/react/components/notify/channel-preview";
 import { NotifyPageHeader } from "@/react/components/notify/page-header";
 import { NotifyPreviewNavigation } from "@/react/components/notify/preview-navigation";
-import { FlashNotices, Page } from "@/react/components/page";
+import { Page } from "@/react/components/page";
 import { Input } from "@/react/components/ui/input";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
@@ -328,7 +328,6 @@ export function SetupPage() {
   const selectedRows = previewRows.filter((row) => row.state === previewState && (previewCategory === "app" ? row.kind.startsWith("app:") : row.kind === previewCategory));
   return (
     <Page heading={false} flush scrollLabel="发送渠道内容">
-      <FlashNotices flash={flash} />
       <div className="@container/settings w-full min-w-0 flex-none p-6">
         <NotifyPageHeader title="发送渠道" isInset />
         <ChannelSectionBlock id="channels">

@@ -2,7 +2,7 @@ import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/shee
 import { WorkspaceLayout } from "@/react/components/workspace-layout";
 import { HostNavigator } from "@/react/components/host-navigator";
 import { DialogHost } from "@/react/components/ui/confirm-dialog";
-import { FlashNotices, FlashToaster } from "@/react/components/page";
+import { FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { AgentInstallDialogHost } from "@/react/components/agent-install-dialog";
 import { HostSetupDialogHost } from "@/react/components/host-setup-dialog";
@@ -197,7 +197,6 @@ function Shell() {
           refreshFlash.showError("刷新失败，请重试");
         }).finally(() => { isReloading.current = false; });
       }} />
-      <FlashNotices flash={refreshFlash} />
       <WorkspaceLayout isEditing={dockMounted}>
           <div className="relative min-h-0 min-w-0 flex-1">
             {session.settingsOpen ? (

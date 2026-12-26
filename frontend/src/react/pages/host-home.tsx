@@ -52,7 +52,6 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { FlashNotices } from "@/react/components/page";
 import { isPrimaryModifier, shortcutLabel } from "@/react/lib/platform";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { readSettings, updateSettings, useSettings } from "@/react/state/settings";
@@ -1083,7 +1082,6 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       }}
     >
       <div className="content-float relative flex min-w-0 flex-1 flex-col pt-4">
-      <FlashNotices flash={flash} />
       <header className="uiux-page-tools drag-region mx-4 mb-3 flex min-h-8 shrink-0 flex-wrap items-center gap-3 border-b border-line pb-3">
         <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">全部主机</h1>
       <div className="host-home-toolbar ml-auto flex w-[min(20rem,100%)] min-w-0 items-center gap-2">

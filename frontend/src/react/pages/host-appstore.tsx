@@ -13,7 +13,7 @@ import { TextCopy } from "@/react/components/text-reader";
 import { AppStoreIcon } from "@/react/components/appstore-icon";
 import { Button } from "@/react/components/ui/button";
 import { Tag } from "@/react/components/ui/tag";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog";
 import { AppChartsDialog, AppMenu, serviceNameColors } from "@/react/pages/host-apps";
 import { useProgressiveList } from "@/react/lib/use-progressive-list";
@@ -431,7 +431,6 @@ function HostComponents({ host }: { host: string }) {
         </div>
       }
     >
-      <FlashNotices flash={flash} />
       {problem && <Notice text={formatErr(problem)} />}
       {data && !data.supported && <Notice tone="warn" text={data.unsupported || "当前主机不受支持"} />}
       {warnings.length > 0 && <Notice tone="warn" text={warnings.join("。")} />}

@@ -16,7 +16,7 @@ import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Slider } from "@/react/components/ui/slider";
 import { Switch } from "@/react/components/ui/switch";
-import { FlashNotices, Page } from "@/react/components/page";
+import { Page } from "@/react/components/page";
 import { FontListPanel } from "@/react/components/font-picker";
 import {
   customFontName,
@@ -108,7 +108,6 @@ export function SettingsPage() {
   return (
     <Page key={session.settingsSection} title="设置" heading={false} flush scrollLabel="设置内容" onRefresh={async () => { await queryClient.refetchQueries({ type: "active" }, { throwOnError: true }); return true; }}>
       <div className="settings-page @container/settings w-full min-w-0 flex-none p-6">
-        <FlashNotices flash={flash} />
         <HostBackupRestoreDialog
           path={restorePath}
           onClose={() => setRestorePath(null)}

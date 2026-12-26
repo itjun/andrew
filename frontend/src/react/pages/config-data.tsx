@@ -10,7 +10,7 @@ import { CodeSurface } from "@/react/components/code-surface";
 import { TextCopy, TextFileList, TextPage, TextReader, TextViewTabs, textReaderStyles } from "@/react/components/text-reader";
 import { SshConfigDiff } from "@/react/components/ssh-config-diff";
 import { TH_STICKY_LINE } from "@/react/components/data-table";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { Button } from "@/react/components/ui/button";
@@ -310,7 +310,6 @@ export function ConfigDataPage() {
     return (
       <TextPage title={isJson ? "应用 JSON" : "SSH 配置"} onRefresh={refresh}
         isRefreshing={busy || overview.isFetching || activeFetching}>
-        <FlashNotices flash={flash} />
         {overview.error ? <Notice text={isJson ? formatErr(overview.error)
           : `无法读取 SSH 配置。请检查错误中提到的本机路径和文件权限，修正后刷新。${formatErr(overview.error)}`} /> : null}
         {isJson ? <>
@@ -377,7 +376,6 @@ export function ConfigDataPage() {
       onRefresh={refresh}
       refreshing={busy || overview.isFetching || activeFetching}
     >
-      <FlashNotices flash={flash} />
 
       {section === "backups" ? (
         <div className="@container/config-data min-h-full w-full min-w-0 p-6 text-sm">

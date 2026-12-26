@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { TH_STICKY_LINE } from "@/react/components/data-table";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { RadioGroup } from "@/react/components/ui/radio-group";
@@ -94,7 +94,6 @@ export function RunLogPage() {
       onRefresh={async () => { await refetch({ throwOnError: true }); return true; }}
       refreshing={query.isFetching}
     >
-      <FlashNotices flash={flash} />
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       <div className="flex flex-col gap-section">
         <section className="run-log-summary grid grid-cols-2 gap-x-5 gap-y-4 border-b border-line pb-5 @min-[900px]:grid-cols-3 @min-[1240px]:grid-cols-6">

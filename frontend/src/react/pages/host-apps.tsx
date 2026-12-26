@@ -18,7 +18,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { Tag } from "@/react/components/ui/tag";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { ChartHost } from "@/react/components/monitor/charts";
@@ -891,7 +891,6 @@ export function AppsPage({ host }: { host: string }) {
     >
       {instances.error ? <Notice text={formatErr(instances.error)} /> : null}
       {status.error ? <Notice text={formatErr(status.error)} /> : null}
-      <FlashNotices flash={flash} />
 
       {instances.isLoading ? (
         <div className="py-8 text-center text-sm text-muted" role="status">

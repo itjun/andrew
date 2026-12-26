@@ -50,7 +50,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Select } from "@/react/components/ui/select";
 import { Switch } from "@/react/components/ui/switch";
@@ -360,7 +360,6 @@ function OverviewPage({ host }: { host: string }) {
       </div>
 
       <ContextMenu menu={menu} onClose={() => setMenu(null)} />
-      <FlashNotices flash={flash} />
       <AgentCheckDialog host={checkHost} onClose={() => setCheckHost("")} />
     </Page>
   );
@@ -1231,7 +1230,6 @@ function ProcessesPage({ host }: { host: string }) {
         return true;
       }}
     >
-      <FlashNotices flash={flash} />
       {view === "docker" ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-card">
           {(docker.data?.containers || [])
@@ -1519,7 +1517,6 @@ function CertsPage({ host }: { host: string }) {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <FlashNotices flash={flash} />
       {query.data && !query.data.installed ? (
         <Notice text="远程 /etc/nginx/cert 目录不存在" tone="warn" />
       ) : null}
@@ -1744,7 +1741,6 @@ export function CronPage({ host }: { host?: string }) {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <FlashNotices flash={flash} />
       <OpsRows
         headers={[
           { key: "source", label: "来源" },

@@ -8,7 +8,7 @@ import { Button } from "@/react/components/ui/button";
 import { Card } from "@/react/components/ui/card";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { Tag, type TagTone } from "@/react/components/ui/tag";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage, type FlashMessage } from "@/react/lib/use-flash-message";
 import { readThemeColor } from "@/react/lib/utils";
 import { ChartHost, RX_TIP, TX_TIP } from "@/react/components/monitor/charts";
@@ -853,7 +853,6 @@ export function NetworkPage({ host }: { host: string }) {
       refreshing={query.isFetching}
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
-      <FlashNotices flash={flash} />
 
       {!snap && query.isLoading ? <p className="text-sm text-muted">加载中…</p> : null}
 

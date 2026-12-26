@@ -1,7 +1,7 @@
 import { ArrowUpRight, ChevronRight, Clock3, FolderOpen, RefreshCw, Shield, X } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import appIcon from "@/react/assets/appicon.png";
-import { FlashNotices, Notice } from "@/react/components/page";
+import { Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
 import {
   Dialog,
@@ -67,7 +67,7 @@ function SettingsSteps({ scan }: Props) {
 }
 
 export function FullDiskAccessDialog({ scan }: Props) {
-  const { flow, flash, statusQuery, trigger } = scan;
+  const { flow, statusQuery, trigger } = scan;
   // 退出动画结束前保留原来的内容和位置。
   const lastOpen = useRef(scan.dialog);
   const isOpen = scan.dialog.phase !== "closed";
@@ -98,8 +98,6 @@ export function FullDiskAccessDialog({ scan }: Props) {
   );
 
   return (
-    <>
-      <FlashNotices flash={flash} />
       <Dialog open={isOpen} onOpenChange={(open) => { if (!open) cancel(); }}>
         <DialogContent
           className={cn(
@@ -227,6 +225,5 @@ export function FullDiskAccessDialog({ scan }: Props) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
   );
 }

@@ -32,7 +32,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
 import {
@@ -591,7 +591,6 @@ export function GroupPage({
     >
       {/* 内容区四周 16px 安全边距：白色平面上直接放扁平表格 */}
       <div className="workbench-group @container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">
-        <FlashNotices flash={ipFlash} />
         <div className="workbench-group-heading flex flex-wrap items-center justify-between gap-4 pb-1">
           <div className="min-w-0"><h1 className="text-[20px] font-semibold wrap-anywhere">{groupLabel}</h1><p className="mt-1 text-[12px] text-muted">{summaryText}</p></div>
         </div>

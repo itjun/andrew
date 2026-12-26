@@ -10,7 +10,7 @@ import {
   type MouseEvent,
 } from "react";
 import { api } from "@/api";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import {
   IncidentDetail,
   LevelTag,
@@ -409,7 +409,6 @@ export function MessagesPage({
         return true;
       }}
     >
-      <FlashNotices flash={flash} />
       <NotifyWorkspace title={info.title}>
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-6 py-3 @max-[761px]/notify-content:items-start @max-[641px]/notify-content:px-4">
           <div className="flex min-w-0 flex-wrap items-center gap-3 @max-[761px]/notify-content:w-full">

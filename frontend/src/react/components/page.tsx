@@ -2,10 +2,8 @@ import { Toaster } from "sonner";
 import { Alert, AlertDescription } from "@/react/components/ui/alert";
 import { Button } from "@/react/components/ui/button";
 import { X } from "lucide-react";
-import { useLayoutEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useIsHostWorkspace } from "@/react/components/host-tool-tabs";
-import type { FlashMessage } from "@/react/lib/use-flash-message";
 import { cn } from "@/react/lib/utils";
 import { useRegisterPageRefresh } from "@/react/state/page-refresh";
 import { useSession } from "@/react/state/session";
@@ -45,8 +43,8 @@ export function Page({
   // 模块由侧栏高亮标识，标题只在内容区显示，不挂到 C 顶壳层带。
   // 操作留在页内工具行；无主机标签时直接从 C 顶开始，与窗控横向避让。
   const session = useSession();
-  const hostWorkspace = useIsHostWorkspace();
   const isLocalWorkspace = !session.settingsOpen && session.workspace === "local";
+  const isHostWorkspace = isLocalWorkspace || (!session.settingsOpen && session.workspace === "remote" && !!session.activeHost);
   const padded = !flush && !dark;
   // 本机 B 区已标明当前项，C 区默认不重复标题；远程 / 设置仍显示。
   const inlineTitle =
@@ -71,21 +69,22 @@ export function Page({
         )}
         data-divider={toolsDivider ? undefined : "false"}
       >
-        {inlineTitle ? <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">{inlineTitle}</h1> : null}
-        <div className={cn("uiux-page-actions flex min-w-0 flex-1 flex-wrap items-center gap-2", inlineTitle && "justify-end @max-[641px]/page-content:basis-full @max-[641px]/page-content:justify-start")}>{toolbar}{actions}</div>
+        {inlineTitle ? <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">{inlineTitle}</h1> : null}
+        <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-2", inlineTitle && "justify-end @max-[641px]/page-content:basis-full @max-[641px]/page-content:justify-start")}>{toolbar}{actions}</div>
       </div>
     );
   }
 
   return (
-    <div className="uiux-page flex h-full data-device:[&_th]:whitespace-nowrap min-h-0 min-w-0 flex-col text-ink" data-device={hostWorkspace || undefined}>
+    <div className="flex h-full data-device:[&_th]:whitespace-nowrap min-h-0 min-w-0 flex-col text-ink" data-device={isHostWorkspace || undefined}>
       {padded ? null : inlineToolbar}
       <div
+        data-table-viewport=""
         role={scrollLabel ? "region" : undefined}
         aria-label={scrollLabel}
         tabIndex={scrollLabel ? 0 : undefined}
         className={cn(
-          "uiux-page-content @container/page-content content-float flex min-w-0 flex-1 flex-col",
+          "@container/page-content content-float flex min-w-0 flex-1 flex-col",
           dark && "bg-graphite text-graphite-text",
           /* 默认内容区四周 16px 安全边距，子元素间隙走 --gap-card；区块分段由页面用 gap-section（docs/design/specification.md §4.1 / §4.2） */
           padded && "gap-card p-4",
@@ -137,7 +136,7 @@ function NoticeIcon({ tone }: { tone: NoticeTone }) {
 }
 
 /** 页面提示条，视觉按 TDesign Alert（docs/design/specification.md §8.2）。
- *  warning 只用于常驻的状态说明（如「未检测到…」）或需用户处理的事项；操作结果用 FlashNotices。 */
+ *  warning 只用于常驻的状态说明（如「未检测到…」）或需用户处理的事项；操作结果用 useFlashMessage。 */
 export function Notice({
   text,
   tone = "error",
@@ -161,7 +160,11 @@ export function Notice({
       {onClose ? (
         <Button variant="icon"
           aria-label="关闭提示"
-          onClick={onClose}
+          onClick={event => {
+            // 在卸载前让 Sonner 立即归还焦点，避免退场结束时抢走下个控件的焦点。
+            event.currentTarget.blur();
+            onClose();
+          }}
           size="icon-sm" className="-mr-1 focus-visible:text-ink focus-visible:outline-accent"
         >
           <X size={16} strokeWidth={1.5} aria-hidden />
@@ -171,58 +174,12 @@ export function Notice({
   );
 }
 
-/** 提示条锚定 C 区内容起点，不依赖已移除的全局导航栏。 */
-function useContentTop(): number {
-  const [bottom, setBottom] = useState(0);
-  useLayoutEffect(() => {
-    const toolbar = document.querySelector(".glass-chrome-main");
-    if (!toolbar) return;
-    const measure = () => setBottom(toolbar.getBoundingClientRect().top);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(toolbar);
-    window.addEventListener("resize", measure);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, []);
-  return bottom;
-}
-
 export function FlashToaster() {
-  const top = useContentTop();
+  const offset = { top: "calc(var(--workspace-content-top, 0px) + 16px)" };
   return createPortal(
-    <Toaster position="top-center" offset={{ top: top + 16 }} visibleToasts={1}
+    <Toaster position="top-center" offset={offset} mobileOffset={offset}
+      visibleToasts={1} style={{ zIndex: 100 }} className="pointer-events-none"
       toastOptions={{ className: "pointer-events-auto left-1/2 -translate-x-1/2 w-max max-w-[min(560px,calc(100vw-32px))]" }} />,
-    document.body,
-  );
-}
-
-export function FlashNotices({ flash }: { flash: FlashMessage }) {
-  const top = useContentTop();
-
-  let notice: ReactNode = null;
-  if (flash.error) {
-    notice = <Notice text={flash.error} onClose={flash.clearError} />;
-  } else if (flash.warn) {
-    notice = <Notice text={flash.warn} tone="warning" onClose={flash.clearWarn} />;
-  }
-  if (!notice) return null;
-
-  return createPortal(
-    <div
-      className="pointer-events-none fixed inset-x-0 z-[100] flex justify-center px-4 pt-4"
-      style={{ top }}
-    >
-      {/* 阻止冒泡：点提示条（如关闭）不被对话框当作外部点击而关掉 */}
-      <div
-        className="pointer-events-auto w-fit max-w-[min(560px,100%)]"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        {notice}
-      </div>
-    </div>,
     document.body,
   );
 }

@@ -14,17 +14,20 @@ mock.module("../src/react/components/ui/dialog", () => ({
     return props.children;
   },
 }));
-mock.module("../src/react/components/page", () => ({ FlashNotices: () => null, Notice: () => null }));
+mock.module("../src/react/components/page", () => ({ Notice: () => null }));
 const { FullDiskAccessDialog } = await import("../src/react/components/local/full-disk-access-dialog");
 
 function render(dialog: DiskAccessState) {
-  const check = mock(async () => {});
+  const check = mock(async (_source: "focus" | "manual" | "timer") => {});
   const scan = {
     dialog, flow: { check }, trigger: { current: null },
     statusQuery: { data: { appBundlePath: "/Applications/Andrew.app" } },
   } as unknown as ComponentProps<typeof FullDiskAccessDialog>["scan"];
   const html = renderToStaticMarkup(<FullDiskAccessDialog scan={scan} />);
-  const outside = new CustomEvent("dismissableLayer.pointerDownOutside", { cancelable: true });
+  const outside = new CustomEvent("dismissableLayer.pointerDownOutside", {
+    cancelable: true,
+    detail: { originalEvent: new Event("pointerdown") as PointerEvent },
+  });
   onOutside?.(outside);
   return { html, check, outside };
 }

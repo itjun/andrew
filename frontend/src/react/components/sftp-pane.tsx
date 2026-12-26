@@ -8,7 +8,6 @@ import { formatBytes, formatErr } from "@/utils/format";
 import { copyText } from "@/utils/clipboard";
 import { isPreviewableFileName } from "@/utils/textFile";
 import { FileTypeIcon } from "@/react/components/file-type-icon";
-import { FlashNotices } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 
 const DRAG_TYPE = "application/x-1pannel-sftp";
@@ -381,7 +380,6 @@ export function SftpPane(props: Props) {
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col outline-none" tabIndex={0} onKeyDown={onKey}>
       {titleBar}
-      <FlashNotices flash={copyFlash} />
 
       <div className="flex shrink-0 items-center gap-0.5 border-b border-line px-2 pb-2 pt-0.5">
         <IconButton label="后退" disabled={!props.canBack} onClick={props.onBack}>

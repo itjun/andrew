@@ -12,7 +12,7 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { FlashNotices, Notice, Page } from "@/react/components/page";
+import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { copyText } from "@/utils/clipboard";
 import { formatErr } from "@/utils/format";
@@ -266,7 +266,6 @@ export function PackagesPage({ host }: { host: string }) {
             {rDepCountShown}
           </DialogDescription>
           {depError ? <Notice text={depError} /> : null}
-          <FlashNotices flash={copyFlash} />
           {depLoading ? (
             <p className="mt-3 text-sm text-muted">加载依赖中…</p>
           ) : (
