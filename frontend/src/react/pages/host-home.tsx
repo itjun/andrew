@@ -1,15 +1,18 @@
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useSensor, useSensors, type Modifier, type PointerSensorProps } from "@dnd-kit/core";
+import { arrayMove } from "@dnd-kit/sortable";
+import { Slot } from "@radix-ui/react-slot";
+import { createPortal, flushSync } from "react-dom";
 import { Card } from "@/react/components/ui/card";
-import { Separator } from "@/react/components/ui/separator";
-/**
- * 主机首页（分组列表 + 拖拽 + 右键 + 快捷键）。
- *
- * INTEGRATION:
- * - 需要 entry 改为使用本文件的 HostHomePage
- * - 新建表单改用 host-form.tsx 的 HostCreateForm（若已有就 import；没有就先用回调 props，不要空等）
- */
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ActionMenu, MenuItem, menuNavigation } from "@/react/components/ui/action-menu";
+import { CancelDragOnBlur } from "@/react/components/ui/cancel-drag-on-blur";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
 import {
+  lazy,
+  startTransition,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -33,46 +36,47 @@ import { captureHostRackRefresh } from "@/react/lib/host-rack-reveal";
 import { useHostRackMotion } from "@/react/lib/use-host-rack-motion";
 import { useHostRackColumns } from "@/react/lib/use-host-rack-columns";
 import { hostRackGroupColumns } from "@/utils/hostRackLayout";
-import { usePointerDrag } from "@/react/lib/use-pointer-drag";
-import { HostDragPreview, positionHostDragPreview, type HostDragItem } from "@/react/components/host-drag-preview";
 import { HostCardContent, hostCardVariants } from "@/react/components/host-card";
+import { HostRackGrid, HOST_GRID_THRESHOLD } from "@/react/components/host-rack-grid";
 import { HostScrollHint } from "@/react/components/host-scroll-hint";
 import { HostSshConfigNotice } from "@/react/components/host-ssh-config-notice";
 import { useHostCards } from "@/react/lib/use-host-cards";
 import { hostCardSurfaceState, summarizeHostAgents, summarizeHostCards, type HostCardHighlight } from "@/utils/hostCardModel";
-import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
-import { AgentFleetCheckDialog } from "@/react/components/agent-fleet-check-dialog";
+import { AgentCheckDialog, AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
 import { openHostSetup } from "@/react/components/host-setup-dialog";
-import { openHostRename } from "@/react/components/host-rename-dialog";
 import { Button } from "@/react/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
+import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
+import { Notice } from "@/react/components/page";
 import { isPrimaryModifier, shortcutLabel } from "@/react/lib/platform";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { readSettings, updateSettings, useSettings } from "@/react/state/settings";
+import { selectAlertBands, updateSettings, useSettings } from "@/react/state/settings";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
 import { useRegisterPageRefresh } from "@/react/state/page-refresh";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr } from "@/utils/format";
 
-const PINNED_SECTION = "pinned";
-const GROUP_NAME_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
+const HostRenameDialog = lazy(() => import("@/react/components/host-rename-dialog"));
+const GroupSettingsDialog = lazy(() => import("@/react/components/group-settings-dialog")
+  .then(module => ({ default: module.GroupSettingsDialog })));
 
-export type HostHomePageProps = {
+type RackEditor = { kind: "host"; name: string } | { kind: "group"; id: string; name: string };
+
+const PINNED_SECTION = "pinned";
+
+type HostHomePageProps = {
   /** 打开新建主机表单；groupId 空字符串表示未分组 / 不预选。 */
-  onCreateHost?: (groupId?: string) => void;
-  /** 打开新建分组（若未提供则用本页内置对话框）。 */
-  onCreateGroup?: () => void;
+  onCreateHost: (groupId?: string) => void;
+  onCreateGroup: () => void;
 };
 
 type HostMenuState = {
   host: string;
-  hosts: string[];
   x: number;
   y: number;
 };
@@ -84,20 +88,47 @@ type GroupMenuState = {
   y: number;
 };
 
+type DeleteTarget =
+  | { kind: "hosts"; names: string[] }
+  | { kind: "group"; id: string; name: string; detail: string };
+
 type BlankMenuState = { x: number; y: number };
 
-type InsertMark = {
-  sectionId: string;
-  target: string;
-  after: boolean;
-};
+type RackItem = { name: string; sectionId: string; kind: "host" | "group" };
+type RackTarget = RackDropMark
+  | { kind: "sortHost"; sectionId: string; target: string; after: boolean }
+  | { kind: "moveHost"; sectionId: string };
 
-/** 分组拖拽：位移超过该值才算拖动，否则按点击处理 */
-const GROUP_DRAG_THRESHOLD = 4;
-/** 拖拽（分组 / 主机）贴近主内容区上下边缘多少像素时自动纵向滚动 */
-const DRAG_SCROLL_EDGE = 48;
-/** 自动纵向滚动每帧像素 */
-const DRAG_SCROLL_STEP = 12;
+class RackPointerSensor extends PointerSensor {
+  constructor(props: PointerSensorProps) {
+    const isGroup = props.activeNode.data.current?.kind === "group";
+    super({
+      ...props,
+      options: { activationConstraint: { distance: isGroup ? 4 : 6 } },
+      onStart(point) {
+        // 指针移出卡片后仍能读到松手位置，快速拖放时以该位置为准。
+        props.activeNode.node.current?.setPointerCapture((props.event as PointerEvent).pointerId);
+        // 移动和松手可能在同一帧到达。先让 dnd kit 记录 active，避免漏掉这次松手。
+        flushSync(() => props.onStart(point));
+      },
+    });
+  }
+}
+
+function RackHandle({ item, disabled, children }: { item: RackItem; disabled?: boolean; children: ReactNode }) {
+  const { setNodeRef, listeners, attributes } = useDraggable({
+    id: JSON.stringify([item.kind, item.sectionId, item.name]), data: item, disabled,
+  });
+  return (
+    <Slot ref={setNodeRef} aria-describedby={disabled ? undefined : attributes["aria-describedby"]}
+      onPointerDown={(event) => {
+        if (item.kind === "host" && (isAdditiveSelect(event) || event.shiftKey)) return;
+        listeners?.onPointerDown(event);
+      }}>
+      {children}
+    </Slot>
+  );
+}
 
 type Section = {
   id: string;
@@ -115,44 +146,9 @@ function isAdditiveSelect(event: {
   return isPrimaryModifier(event);
 }
 
-function clampMenuPos(x: number, y: number, w: number, h: number) {
-  const maxX = window.innerWidth - w - 8;
-  const maxY = window.innerHeight - h - 8;
-  return {
-    x: Math.max(8, Math.min(x, maxX)),
-    y: Math.max(8, Math.min(y, maxY)),
-  };
-}
+const rackMenuClass = "[&_button]:h-auto [&_button]:py-2";
 
-function MenuItem({
-  label,
-  onClick,
-  danger = false,
-  kbd,
-}: {
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-  kbd?: string;
-}) {
-  return (
-    <Button variant="menu"
-      className={`h-auto justify-start py-2 ${
-        danger ? "text-danger" : "text-ink"
-      }`}
-      onClick={onClick}
-    >
-      <span>{label}</span>
-      {kbd ? <span className="text-xs text-muted">{kbd}</span> : null}
-    </Button>
-  );
-}
-
-function MenuDivider() {
-  return <Separator className="my-1" />;
-}
-
-export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps = {}) {
+export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps) {
   const session = useSession();
   const queryClient = useQueryClient();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -180,71 +176,69 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
   }, isRefreshing);
   const settings = useSettings(({ hostHomeRacks, terminalOpenMode, terminalApp }) =>
     ({ hostHomeRacks, terminalOpenMode, terminalApp }));
+  const alertSettings = useSettings(selectAlertBands);
+  const editHost = useCallback((name: string) => session.openHostForm({ kind: "edit", name }), [session.openHostForm]);
   const [visibleHosts, setVisibleHosts] = useState<string[]>([]);
-  const hostCards = useHostCards(session.hosts.map(host => host.name), visibleHosts);
+  const allNames = useMemo(() => [...session.hostsByName.keys()], [session.hostsByName]);
+  const hostCards = useHostCards(allNames, visibleHosts);
   const latestAgentVersion = useQuery({
     queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion(), staleTime: Infinity,
   });
   const latestVersion = latestAgentVersion.data?.trim().replace(/^v/, "");
   const searchRef = useRef<HTMLInputElement>(null);
   const suppressClick = useRef(false);
-  const insertMarkRef = useRef<InsertMark | null>(null);
-  const dropTargetRef = useRef<string | null>(null);
   const rackRef = useRef<HTMLDivElement>(null);
   const rackColumns = useHostRackColumns(rackRef);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const groupInsertRef = useRef<RackDropMark | null>(null);
-  const previewRef = useRef<HTMLDivElement>(null);
-  const previewPointRef = useRef({ x: 0, y: 0 });
-  const { startDrag } = usePointerDrag();
-  const [dragItem, setDragItem] = useState<HostDragItem | null>(null);
+  const sensors = useSensors(useSensor(RackPointerSensor));
+  const pointer = useRef({ x: 0, y: 0 });
+  const [dragItem, setDragItem] = useState<RackItem | null>(null);
+  const [target, setTarget] = useState<RackTarget | null>(null);
+  const isDraggingHost = dragItem?.kind === "host";
+  const draggingGroupId = dragItem?.kind === "group" ? dragItem.sectionId : null;
+  const insertMark = target?.kind === "sortHost" ? target : null;
+  const dropTargetId = target?.kind === "moveHost" ? target.sectionId : null;
+  const groupInsert = target?.kind === "block" || target?.kind === "newRow" || target?.kind === "rack" ? target : null;
 
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState<HostCardHighlight | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [selectionSection, setSelectionSection] = useState<string | null>(null);
   const [preferredGroupId, setPreferredGroupId] = useState<string>("");
-  const [insertMark, setInsertMark] = useState<InsertMark | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [draggingGroupId, setDraggingGroupId] = useState<string | null>(null);
-  const [groupInsert, setGroupInsert] = useState<RackDropMark | null>(null);
-
   const [hostMenu, setHostMenu] = useState<HostMenuState | null>(null);
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null);
   const [blankMenu, setBlankMenu] = useState<BlankMenuState | null>(null);
-  const [moveSubOpen, setMoveSubOpen] = useState(false);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const [isCreateMenuOpen, setCreateMenuOpen] = useState(false);
 
-  const [deletingHosts, setDeletingHosts] = useState<string[] | null>(null);
-  const [deletingBusy, setDeletingBusy] = useState(false);
-  const deletingBusyRef = useRef(false);
-  const [groupSettings, setGroupSettings] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
+  const groupPreview = useRef<{ id: string } | null>(null);
+  const deleteLock = useRef(false);
+  const [deleteTarget, setDeleteTarget] = useState<(DeleteTarget & { recheck?: string }) | null>(null);
+  const deleteKeys = deleteTarget?.kind === "group"
+    ? ["group:" + deleteTarget.id]
+    : (deleteTarget?.names ?? []).map(name => "host:" + name);
+  const isDeleting = useIsSubmitting(deleteKeys);
+  const [deleteError, setDeleteError] = useState("");
+  const [editor, setEditor] = useState<RackEditor | null>(null);
+  const loadedEditors = useRef({ host: false, group: false });
   const [rackSettings, setRackSettings] = useState<{ id: string; name: string } | null>(null);
-  const [groupSettingsBusy, setGroupSettingsBusy] = useState(false);
-  const [deleteGroupConfirm, setDeleteGroupConfirm] = useState<{
-    id: string;
-    name: string;
-    detail: string;
-  } | null>(null);
   const [checkHost, setCheckHost] = useState("");
-  const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false);
   const flash = useFlashMessage();
   const { showToast, showError } = flash;
 
   const keyword = query.trim().toLowerCase();
 
+  const migrateGroups = useMemo(
+    () => [...session.groups].sort((a, b) => a.order - b.order),
+    [session.groups],
+  );
   const sections = useMemo(() => {
-    const pinnedNames = session.pinned;
-    const pinnedHosts = pinnedNames
-      .map((name) => session.hosts.find((host) => host.name === name))
+    const pinnedHosts = session.pinned
+      .map(name => session.hostsByName.get(name))
       .filter((host): host is sshconfig.HostConfig => !!host);
-    const groups = [...session.groups].sort((a, b) => a.order - b.order);
     const list: Section[] = [
       { id: PINNED_SECTION, name: "置顶", isPinned: true, hosts: pinnedHosts },
-      ...groups.map((group) => ({
+      ...migrateGroups.map((group) => ({
         id: group.id,
         name: group.name,
         isPinned: false,
@@ -262,7 +256,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         if (section.hosts.length > 0) return true;
         if (section.id === PINNED_SECTION) return false;
         // 空的「未分组」只在拖拽中作为移出分组的落点出现
-        if (section.id === UNGROUPED_ID) return dragging;
+        if (section.id === UNGROUPED_ID) return isDraggingHost;
         return true;
       });
     }
@@ -275,44 +269,59 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       }))
       .filter((section) => {
         if (section.hosts.length > 0) return true;
-        return section.id === UNGROUPED_ID && dragging;
+        return section.id === UNGROUPED_ID && isDraggingHost;
       });
-  }, [keyword, session, dragging]);
+  }, [keyword, migrateGroups, session.hostsOf, session.hostsByName, session.pinned, isDraggingHost]);
 
-  const migrateGroups = useMemo(
-    () => [...session.groups].sort((a, b) => a.order - b.order),
-    [session.groups],
-  );
+  // 移动插入线不改变采样、筛选和阈值，避免在每个落点重新汇总整批主机。
+  const sectionStatus = useMemo(() => new Map(sections.map(section => [
+    section.id, summarizeHostCards(section.hosts.map(host => host.name), hostCards.entries, hostCards.now, alertSettings),
+  ])), [sections, hostCards, alertSettings]);
+  const fleetNames = useMemo(() => {
+    if (!keyword) return allNames;
+    return [...new Set(sections.filter(section => !section.isPinned).flatMap(section => section.hosts.map(host => host.name)))];
+  }, [keyword, sections, allNames]);
+  // 保留跨搜索的选择，但所有批量操作只取当前筛选结果。虚拟列表未挂载的匹配项也要算上。
+  const menuHosts = useMemo(() => {
+    if (!hostMenu) return [];
+    const matches = new Set(fleetNames);
+    return matches.has(hostMenu.host) ? selected.filter(name => matches.has(name)) : [];
+  }, [hostMenu, selected, fleetNames]);
+  const fleetStatus = useMemo(() => summarizeHostCards(fleetNames, hostCards.entries, hostCards.now, alertSettings),
+    [fleetNames, hostCards, alertSettings]);
+  const agentStatus = useMemo(() => summarizeHostAgents(fleetNames, hostCards.entries, hostCards.now, latestAgentVersion.data),
+    [fleetNames, hostCards, latestAgentVersion.data]);
 
+  const isOrderUncertain = session.rackOrder === "unknown";
+  const pendingOrder = session.rackOrder === "unknown" ? null : session.rackOrder;
+  const { isOrderLocked } = session;
+  const layout = pendingOrder?.kind === "groups" ? pendingOrder.racks : settings.hostHomeRacks;
   const groupRacks = useMemo(
-    () => reconcileHostRacks(settings.hostHomeRacks, migrateGroups.map((group) => group.id)),
-    [settings.hostHomeRacks, migrateGroups],
+    () => reconcileHostRacks(layout, migrateGroups.map((group) => group.id)),
+    [layout, migrateGroups],
   );
+
+  function openEditor(target: RackEditor) {
+    // 仅首次加载模块需要过渡。之后和关闭菜单一起更新，避免重复渲染整个机柜。
+    if (loadedEditors.current[target.kind]) setEditor(target);
+    else startTransition(() => setEditor(target));
+  }
+
+  function closeEditor() {
+    if (editor) loadedEditors.current[editor.kind] = true;
+    setEditor(null);
+  }
 
   function closeAllMenus() {
     setHostMenu(null);
     setGroupMenu(null);
     setBlankMenu(null);
-    setMoveSubOpen(false);
   }
 
   function requestCreateHost(groupId?: string) {
     closeAllMenus();
     const gid = groupId === undefined ? preferredGroupId : groupId;
-    if (onCreateHost) {
-      onCreateHost(gid || undefined);
-      return;
-    }
-    showToast("请在 entry 接入 HostCreateForm（见文件顶部 INTEGRATION）");
-  }
-
-  function requestCreateGroup() {
-    closeAllMenus();
-    if (onCreateGroup) {
-      onCreateGroup();
-      return;
-    }
-    showToast("请在 App 接入新建分组抽屉（见文件顶部 INTEGRATION）");
+    onCreateHost(gid || undefined);
   }
 
   const selectHost = useCallback(
@@ -353,33 +362,21 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     target: string,
     after: boolean,
   ) {
-    if (dragged === target) return;
-    if (sectionId === PINNED_SECTION) {
-      const names = session.pinned.filter(Boolean);
-      if (!names.includes(dragged) || !names.includes(target)) return;
-      const next = names.filter((name) => name !== dragged);
-      let index = next.indexOf(target);
-      if (index < 0) return;
-      if (after) index += 1;
-      next.splice(index, 0, dragged);
+    if (dragged === target || sectionId === UNGROUPED_ID) return;
+    const isPinned = sectionId === PINNED_SECTION;
+    const group = session.groups.find((item) => item.id === sectionId);
+    const names = (isPinned ? session.pinned : group?.hosts || []).filter(Boolean);
+    const from = names.indexOf(dragged);
+    const near = names.indexOf(target);
+    if (from < 0 || near < 0) return;
+    const to = near + Number(after) - Number(from < near);
+    if (from === to) return;
+    const next = arrayMove(names, from, to);
+    if (isPinned) {
       session.reorderPinned(next);
       return;
     }
-    if (sectionId === UNGROUPED_ID) return;
-    const group = session.groups.find((item) => item.id === sectionId);
-    if (!group) return;
-    const names = (group.hosts || []).filter(Boolean);
-    if (!names.includes(dragged) || !names.includes(target)) return;
-    const next = names.filter((name) => name !== dragged);
-    let index = next.indexOf(target);
-    if (index < 0) return;
-    if (after) index += 1;
-    next.splice(index, 0, dragged);
-    const same =
-      next.length === names.length && next.every((name, i) => name === names[i]);
-    if (same) return;
-    await api.reorderGroupHosts(sectionId, next);
-    await session.refresh();
+    await session.saveRackOrder({ kind: "hosts", groupId: sectionId, names: next });
   }
 
   async function moveHostToGroup(host: string, groupId: string) {
@@ -400,14 +397,13 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       }
     }
     try {
-      await api.assignHost(host, target);
-      await session.refresh();
+      await session.saveRackOrder({ kind: "move", host, groupId: target });
       const label = target
         ? session.groups.find((g) => g.id === target)?.name || "分组"
         : "未分组";
       showToast(`已将 ${host} 移至「${label}」`);
     } catch (err) {
-      showError(`移动失败: ${formatErr(err)}`);
+      showError(formatErr(err));
     }
   }
 
@@ -420,133 +416,59 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     showToast(`已置顶 ${host}`);
   }
 
-  /**
-   * 拖拽贴近主内容区上下边缘时纵向自动滚动（分组拖拽、主机拖拽共用）。
-   * getY 返回最新指针纵坐标；真正滚动后调用 onScrolled 重算落点。返回停止函数。
-   */
-  function startEdgeAutoScroll(getY: () => number, onScrolled: () => void) {
-    const scroller = scrollRef.current;
-    let frame = 0;
-    function tick() {
-      if (scroller) {
-        const rect = scroller.getBoundingClientRect();
-        const y = getY();
-        let delta = 0;
-        if (y < rect.top + DRAG_SCROLL_EDGE) {
-          delta = -DRAG_SCROLL_STEP;
-        } else if (y > rect.bottom - DRAG_SCROLL_EDGE) {
-          delta = DRAG_SCROLL_STEP;
-        }
-        if (delta !== 0) {
-          const before = scroller.scrollTop;
-          scroller.scrollTop += delta;
-          if (scroller.scrollTop !== before) onScrolled();
-        }
-      }
-      frame = requestAnimationFrame(tick);
+  function getDropTarget(item: RackItem): RackTarget | null {
+    const { x, y } = pointer.current;
+    if (item.kind === "group") {
+      const mark = groupDropAt(x, y);
+      return mark?.kind === "block" && mark.target === item.sectionId ? null : mark;
     }
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    const node = document.elementFromPoint(x, y);
+    const sectionId = node?.closest<HTMLElement>("[data-drop-group]")?.dataset.dropGroup;
+    if (!sectionId) return null;
+    if (sectionId !== item.sectionId) return { kind: "moveHost", sectionId };
+    const card = node?.closest<HTMLElement>("[data-host-sort]");
+    const name = card?.dataset.hostSort;
+    if (!card || !name || name === item.name || sectionId === UNGROUPED_ID) return null;
+    const rect = card.getBoundingClientRect();
+    return { kind: "sortHost", sectionId, target: name, after: x > rect.left + rect.width / 2 };
   }
 
-  function onHostPointerDown(
-    event: ReactPointerEvent<HTMLDivElement>,
-    sectionId: string,
-    hostName: string,
-  ) {
-    if (event.button !== 0) return;
-    if (isAdditiveSelect(event) || event.shiftKey) return;
-    let lastX = event.clientX;
-    let lastY = event.clientY;
-    let stopAutoScroll: (() => void) | null = null;
-
-    function updateHostTarget(clientX: number, clientY: number) {
-      // 同组排序线
-      const sortNode = document
-        .elementFromPoint(clientX, clientY)
-        ?.closest("[data-host-sort]") as HTMLElement | null;
-      if (sortNode) {
-        const groupId = sortNode.dataset.hostGroup || "";
-        const target = sortNode.dataset.hostSort || "";
-        if (groupId && target && groupId === sectionId && target !== hostName) {
-          // 未分组不支持组内排序
-          if (groupId !== UNGROUPED_ID) {
-            const rect = sortNode.getBoundingClientRect();
-            const after = clientX > rect.left + rect.width / 2;
-            const next = { sectionId: groupId, target, after };
-            insertMarkRef.current = next;
-            setInsertMark((previous) => previous?.sectionId === next.sectionId && previous.target === next.target && previous.after === next.after ? previous : next);
-            dropTargetRef.current = null;
-            setDropTargetId(null);
-            return;
-          }
-        }
-      }
-
-      insertMarkRef.current = null;
-      setInsertMark(null);
-
-      // 跨组 / 置顶投放
-      const dropNode = document
-        .elementFromPoint(clientX, clientY)
-        ?.closest("[data-drop-group]") as HTMLElement | null;
-      const dropId = dropNode?.dataset.dropGroup || null;
-      if (dropId && dropId !== sectionId) {
-        dropTargetRef.current = dropId;
-        setDropTargetId(dropId);
-        return;
-      }
-      dropTargetRef.current = null;
-      setDropTargetId(null);
-    }
-
-    startDrag(event, {
-      threshold: 6,
-      onStart() {
-        closeAllMenus();
-        previewPointRef.current = { x: lastX, y: lastY };
-        suppressClick.current = true;
-        setDragging(true);
-        setDragItem({ kind: "host", name: hostName, sectionId });
-        stopAutoScroll = startEdgeAutoScroll(() => lastY, () => updateHostTarget(lastX, lastY));
-        return () => stopAutoScroll?.();
-      },
-      onMove(x, y) {
-        lastX = x;
-        lastY = y;
-        previewPointRef.current = { x, y };
-        positionHostDragPreview(previewRef.current, previewPointRef.current);
-        updateHostTarget(x, y);
-      },
-      onFinish(cancelled) {
-        stopAutoScroll?.();
-        const mark = insertMarkRef.current;
-        const dropId = dropTargetRef.current;
-        insertMarkRef.current = null;
-        dropTargetRef.current = null;
-        setInsertMark(null);
-        setDropTargetId(null);
-        setDragging(false);
-        setDragItem(null);
-        // Release click suppression independently of backend response time.
-        setTimeout(() => { suppressClick.current = false; }, 0);
-        if (cancelled) return;
-        void (async () => {
-          try {
-            if (mark && mark.sectionId === sectionId) {
-              await reorderNear(sectionId, hostName, mark.target, mark.after);
-            } else if (dropId === PINNED_SECTION) {
-              await pinHostByDrop(hostName);
-            } else if (dropId && dropId !== sectionId) {
-              await moveHostToGroup(hostName, dropId);
-            }
-          } catch (err) {
-            showError(formatErr(err));
-          }
-        })();
-      },
-    });
+  function rememberPointer(event: ReactPointerEvent) {
+    if (event.isPrimary) pointer.current = { x: event.clientX, y: event.clientY };
   }
+
+  function updateDropTarget(item: RackItem) {
+    const next = getDropTarget(item);
+    setTarget((prev) => JSON.stringify(prev) === JSON.stringify(next) ? prev : next);
+  }
+
+  async function drop(item: RackItem) {
+    const mark = getDropTarget(item);
+    setDragItem(null);
+    setTarget(null);
+    if (!mark) return;
+    try {
+      if (mark.kind === "sortHost") await reorderNear(item.sectionId, item.name, mark.target, mark.after);
+      else if (mark.kind === "moveHost") {
+        if (mark.sectionId === PINNED_SECTION) await pinHostByDrop(item.name);
+        else await moveHostToGroup(item.name, mark.sectionId);
+      } else await moveGroupTo(item.sectionId, mark);
+    } catch (err) {
+      showError(formatErr(err));
+    }
+  }
+
+
+  const followPointer: Modifier = ({ transform, overlayNodeRect, windowRect }) => {
+    const { x, y } = pointer.current;
+    const width = overlayNodeRect?.width ?? 0;
+    const height = overlayNodeRect?.height ?? 0;
+    return {
+      ...transform,
+      x: Math.max(8, windowRect && x + width + 20 >= windowRect.width ? x - width - 16 : x + 16),
+      y: Math.max(8, windowRect && y + height + 20 >= windowRect.height ? y - height - 16 : y + 16),
+    };
+  };
 
   function isSortableGroup(section: Section) {
     if (section.id === PINNED_SECTION) return false;
@@ -556,14 +478,11 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
 
   /** 布局落地：写 UI 偏好，并按「从上到下、从左到右」展开同步分组 order */
   async function persistGroupRows(nextRacks: HostRack[]) {
-    updateSettings({ hostHomeRacks: nextRacks });
     const flat = nextRacks.flatMap((rack) => rack.groups);
     const current = migrateGroups.map((group) => group.id);
     const same = flat.length === current.length && flat.every((id, i) => id === current[i]);
-    if (same) return;
-    // 分组不允许嵌套（groups.MaxDepth=1），全部是顶层，父级传空
-    await api.reorderGroups("", flat);
-    await session.refresh();
+    if (same) updateSettings({ hostHomeRacks: nextRacks });
+    else await session.saveRackOrder({ kind: "groups", racks: nextRacks, ids: flat });
   }
 
   async function moveGroupTo(dragged: string, mark: RackDropMark) {
@@ -572,222 +491,157 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     await persistGroupRows(nextRacks);
   }
 
-  function onGroupHeadPointerDown(
-    event: ReactPointerEvent<HTMLButtonElement>,
-    section: Section,
-  ) {
-    if (event.button !== 0) return;
-    if (!isSortableGroup(section)) return;
-    // 筛选时只看到部分分组，禁止排序
-    if (keyword) return;
+  // 落点判定：
+  // 1. 指针在「新建一排」落区内或其下方 → 追加新排
+  // 2. 固定置顶机柜隐藏时，允许在第一个可见普通机柜前插入新排
+  // 3. 否则找指针所在的排：最后一个顶部在指针上方的排（排下方空白到下一排之前都算该排）
+  // 4. 指针在该排底部与下一排顶部之间的间隙 → 在两排之间插入新排
+  // 5. 否则在该排内：先按块顶部分子行（排内折行），再按 x 与块中线比较求插入点
+  // 排号取 data-rack-row（groupRacks 下标）；筛选和隐藏空机柜不会改变身份
+  function groupDropAt(clientX: number, clientY: number): RackDropMark | null {
     const rack = rackRef.current;
-    if (!rack) return;
-    const draggedId = section.id;
-    let lastX = event.clientX;
-    let lastY = event.clientY;
-    let stopAutoScroll: (() => void) | null = null;
-
-    function setMark(next: RackDropMark | null) {
-      if (next?.kind === "block" && next.target === draggedId) next = null;
-      groupInsertRef.current = next;
-      setGroupInsert((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    if (!rack) return null;
+    const bounds = scrollRef.current?.getBoundingClientRect();
+    if (!bounds || clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) {
+      return null;
+    }
+    const rowEls = Array.from(rack.querySelectorAll<HTMLElement>("[data-rack-row]"));
+    const newRowEl = rack.querySelector<HTMLElement>("[data-rack-new-row]");
+    if (newRowEl && clientY >= newRowEl.getBoundingClientRect().top) {
+      return { kind: "newRow", beforeRow: groupRacks.length - 1 };
+    }
+    if (rowEls.length === 0) {
+      return null;
+    }
+    if (Number(rowEls[0]!.dataset.rackRow) > 0 && clientY < rowEls[0]!.getBoundingClientRect().top) {
+      return { kind: "newRow", beforeRow: Number(rowEls[0]!.dataset.rackRow) };
     }
 
-    // 落点判定：
-    // 1. 指针在「新建一排」落区内或其下方 → 追加新排
-    // 2. 固定置顶机柜隐藏时，允许在第一个可见普通机柜前插入新排
-    // 3. 否则找指针所在的排：最后一个顶部在指针上方的排（排下方空白到下一排之前都算该排）
-    // 4. 指针在该排底部与下一排顶部之间的间隙 → 在两排之间插入新排
-    // 5. 否则在该排内：先按块顶部分子行（排内折行），再按 x 与块中线比较求插入点
-    // 排号取 data-rack-row（groupRacks 下标）；筛选和隐藏空机柜不会改变身份
-    function updateInsert(clientX: number, clientY: number) {
-      const bounds = scrollRef.current?.getBoundingClientRect();
-      if (!bounds || clientX < bounds.left || clientX > bounds.right || clientY < bounds.top || clientY > bounds.bottom) {
-        setMark(null);
-        return;
-      }
-      const rowEls = Array.from(rack!.querySelectorAll<HTMLElement>("[data-rack-row]"));
-      const newRowEl = rack!.querySelector<HTMLElement>("[data-rack-new-row]");
-      if (newRowEl && clientY >= newRowEl.getBoundingClientRect().top) {
-        setMark({ kind: "newRow", beforeRow: groupRacks.length - 1 });
-        return;
-      }
-      if (rowEls.length === 0) {
-        setMark(null);
-        return;
-      }
-      if (Number(rowEls[0]!.dataset.rackRow) > 0 && clientY < rowEls[0]!.getBoundingClientRect().top) {
-        setMark({ kind: "newRow", beforeRow: Number(rowEls[0]!.dataset.rackRow) });
-        return;
-      }
-
-      let rowIndex = 0;
-      for (let i = 0; i < rowEls.length; i++) {
-        if (clientY >= rowEls[i]!.getBoundingClientRect().top) rowIndex = i;
-      }
-      const rowEl = rowEls[rowIndex]!;
-      const rowRect = rowEl.getBoundingClientRect();
-      const hasNextRow = rowIndex < rowEls.length - 1;
-      if (clientY > rowRect.bottom && hasNextRow) {
-        setMark({ kind: "newRow", beforeRow: Number(rowEls[rowIndex + 1]!.dataset.rackRow) });
-        return;
-      }
-
-      const lines: { top: number; blocks: { el: HTMLElement; rect: DOMRect }[] }[] = [];
-      for (const el of Array.from(rowEl.querySelectorAll<HTMLElement>("[data-group-sortable]"))) {
-        const rect = el.getBoundingClientRect();
-        const top = Math.round(rect.top);
-        let line = lines.find((item) => item.top === top);
-        if (!line) {
-          line = { top, blocks: [] };
-          lines.push(line);
-        }
-        line.blocks.push({ el, rect });
-      }
-      lines.sort((a, b) => a.top - b.top);
-      let targetLine = lines[0];
-      for (const line of lines) {
-        if (clientY >= line.top) targetLine = line;
-      }
-      if (!targetLine) {
-        setMark({ kind: "rack", rackId: groupRacks[Number(rowEl.dataset.rackRow)]!.id });
-        return;
-      }
-      for (const block of targetLine.blocks) {
-        if (clientX < block.rect.left + block.rect.width / 2) {
-          setMark({ kind: "block", target: block.el.dataset.groupSortable || "", after: false });
-          return;
-        }
-      }
-      const last = targetLine.blocks[targetLine.blocks.length - 1]!;
-      setMark({ kind: "block", target: last.el.dataset.groupSortable || "", after: true });
+    let rowIndex = 0;
+    for (let i = 0; i < rowEls.length; i++) {
+      if (clientY >= rowEls[i]!.getBoundingClientRect().top) rowIndex = i;
+    }
+    const rowEl = rowEls[rowIndex]!;
+    const rowRect = rowEl.getBoundingClientRect();
+    const hasNextRow = rowIndex < rowEls.length - 1;
+    if (clientY > rowRect.bottom && hasNextRow) {
+      return { kind: "newRow", beforeRow: Number(rowEls[rowIndex + 1]!.dataset.rackRow) };
     }
 
-    startDrag(event, {
-      threshold: GROUP_DRAG_THRESHOLD,
-      onStart() {
-        closeAllMenus();
-        previewPointRef.current = { x: lastX, y: lastY };
-        suppressClick.current = true;
-        setDraggingGroupId(draggedId);
-        setDragItem({ kind: "group", name: section.name, sectionId: section.id });
-        stopAutoScroll = startEdgeAutoScroll(() => lastY, () => updateInsert(lastX, lastY));
-        return () => stopAutoScroll?.();
-      },
-      onMove(x, y) {
-        lastX = x;
-        lastY = y;
-        previewPointRef.current = { x, y };
-        positionHostDragPreview(previewRef.current, previewPointRef.current);
-        updateInsert(x, y);
-      },
-      onFinish(cancelled) {
-        stopAutoScroll?.();
-        const mark = groupInsertRef.current;
-        setMark(null);
-        setDraggingGroupId(null);
-        setDragItem(null);
-        setTimeout(() => { suppressClick.current = false; }, 0);
-        if (!cancelled && mark) {
-          void moveGroupTo(draggedId, mark).catch((err) => showError(`调整分组顺序失败: ${formatErr(err)}`));
-        }
-      },
-    });
-  }
-
-  async function confirmDeleteHosts() {
-    if (!deletingHosts?.length || deletingBusyRef.current) return;
-    deletingBusyRef.current = true;
-    setDeletingBusy(true);
-    const remaining = [...deletingHosts];
-    try {
-      while (remaining.length) {
-        await api.deleteHost(remaining[0]!);
-        remaining.shift();
+    const lines: { top: number; blocks: { el: HTMLElement; rect: DOMRect }[] }[] = [];
+    for (const el of Array.from(rowEl.querySelectorAll<HTMLElement>("[data-group-sortable]"))) {
+      const rect = el.getBoundingClientRect();
+      const top = Math.round(rect.top);
+      let line = lines.find((item) => item.top === top);
+      if (!line) {
+        line = { top, blocks: [] };
+        lines.push(line);
       }
-      setDeletingHosts(null);
-      setSelected([]);
-      await session.refresh();
-      showToast("已删除");
-    } catch (err) {
-      setDeletingHosts(remaining);
-      await session.refresh().catch(() => {});
-      showError(`删除失败: ${formatErr(err)}`);
-    } finally {
-      deletingBusyRef.current = false;
-      setDeletingBusy(false);
+      line.blocks.push({ el, rect });
     }
-  }
-
-  async function saveGroupSettings() {
-    if (!groupSettings || groupSettingsBusy) return;
-    const id = groupSettings.id.trim();
-    if (!id || id === UNGROUPED_ID) return;
-    const nextName = groupSettings.name.trim();
-    if (!nextName) {
-      showError("分组名称不能为空");
-      return;
+    lines.sort((a, b) => a.top - b.top);
+    let targetLine = lines[0];
+    for (const line of lines) {
+      if (clientY >= line.top) targetLine = line;
     }
-    if (!GROUP_NAME_RE.test(nextName)) {
-      showError("只允许英文字母、数字和短横线，例如 cdcp-main 或 01-cdcp-main");
-      return;
+    if (!targetLine) {
+      return { kind: "rack", rackId: groupRacks[Number(rowEl.dataset.rackRow)]!.id };
     }
-    setGroupSettingsBusy(true);
-    try {
-      const g = session.groups.find((item) => item.id === id);
-      let effectiveID = id;
-      if (!g || g.name !== nextName) {
-        effectiveID = await api.renameGroup(id, nextName);
+    for (const block of targetLine.blocks) {
+      if (clientX < block.rect.left + block.rect.width / 2) {
+        return { kind: "block", target: block.el.dataset.groupSortable || "", after: false };
       }
-      // 改名会换 id：首页排布里同步替换，分组留在原位
-      if (effectiveID !== id) {
-        const racks = readSettings().hostHomeRacks.map((rack) => ({
-          ...rack, groups: rack.groups.map((item) => item === id ? effectiveID : item),
-        }));
-        updateSettings({ hostHomeRacks: racks });
-      }
-      setGroupSettings(null);
-      await session.refresh();
-      showToast("已保存");
-    } catch (err) {
-      showError(`保存失败: ${formatErr(err)}`);
-    } finally {
-      setGroupSettingsBusy(false);
     }
+    const last = targetLine.blocks[targetLine.blocks.length - 1]!;
+    return { kind: "block", target: last.el.dataset.groupSortable || "", after: true };
   }
 
   async function openDeleteGroup(id: string, name: string) {
-    let detail = `确定删除分组「${name}」及其全部子分组？子树内主机将回到未分组，主机本身不会被删除。`;
+    if (groupPreview.current?.id === id || deleteLock.current) return;
+    const request = { id };
+    groupPreview.current = request;
     try {
       const stats = await api.previewDeleteGroup(id);
-      detail = `确定删除分组「${name}」？\n将删除 ${stats.groupCount} 个分组（含自身与子分组），${stats.hostCount} 台主机回到未分组。主机本身不会被删除。`;
-    } catch {
-      /* 预览失败仍允许确认删除 */
+      if (groupPreview.current !== request) return;
+      setDeleteError("");
+      setDeleteTarget({
+        kind: "group", id, name,
+        detail: `确定删除分组「${name}」？\n将删除 ${stats.groupCount} 个分组（含自身与子分组），${stats.hostCount} 台主机回到未分组。主机本身不会被删除。`,
+      });
+    } catch (error) {
+      if (groupPreview.current === request) showError(`删除分组预览失败：${formatErr(error)}`);
+    } finally {
+      if (groupPreview.current === request) groupPreview.current = null;
     }
-    setDeleteGroupConfirm({ id, name, detail });
   }
 
-  async function confirmDeleteGroup() {
-    if (!deleteGroupConfirm) return;
-    const { id, name } = deleteGroupConfirm;
+  function clearSelection(names: string[]) {
+    if (!names.length) return;
+    const removed = new Set(names);
+    setSelected(current => current.filter(name => !removed.has(name)));
+  }
+
+  // 删除报错时，本地配置可能已经生效。先读回列表，不能再按旧名单重发删除。
+  async function checkDeletion(target: DeleteTarget, failure: string) {
     try {
-      await api.deleteGroup(id);
-      setDeleteGroupConfirm(null);
-      await session.refresh();
-      showToast(`已删除分组 ${name}`);
-    } catch (err) {
-      showError(`删除失败: ${formatErr(err)}`);
+      const current = await session.refresh();
+      if (!current) throw new Error("主机列表正在更新");
+      let pending: DeleteTarget | null = null;
+      if (target.kind === "hosts") {
+        const existing = new Set(current.hosts.map(host => host.name));
+        const names = target.names.filter(name => existing.has(name));
+        clearSelection(target.names.filter(name => !existing.has(name)));
+        if (names.length) pending = { kind: "hosts", names };
+      } else if (current.groups.some(group => group.id === target.id)) {
+        pending = target;
+      }
+      setDeleteTarget(pending);
+      if (pending) setDeleteError(`删除失败：${failure}`);
+      else showError(`列表中已移除，删除时报告错误：${failure}`);
+    } catch (error) {
+      setDeleteTarget({ ...target, recheck: failure });
+      setDeleteError(`${failure}。刷新列表失败：${formatErr(error)}。重试时会先核对列表。`);
     }
   }
+
+  const confirmDelete = submitOnce(deleteLock, async () => {
+    if (!deleteTarget) return;
+    setDeleteError("");
+    const { recheck, ...target } = deleteTarget;
+    if (recheck) return checkDeletion(target, recheck);
+    if (isOrderLocked) {
+      setDeleteError("请等主机列表更新后再删除");
+      return;
+    }
+    let completed = 0;
+    try {
+      if (deleteTarget.kind === "group") {
+        await api.deleteGroup(deleteTarget.id);
+      } else {
+        for (const name of deleteTarget.names) {
+          await api.deleteHost(name);
+          completed++;
+        }
+        clearSelection(deleteTarget.names);
+      }
+      setDeleteTarget(null);
+    } catch (error) {
+      if (deleteTarget.kind === "group") return checkDeletion(deleteTarget, formatErr(error));
+      clearSelection(deleteTarget.names.slice(0, completed));
+      return checkDeletion({ kind: "hosts", names: deleteTarget.names.slice(completed) }, formatErr(error));
+    }
+    try {
+      await session.refresh();
+      showToast(deleteTarget.kind === "group" ? `已删除分组 ${deleteTarget.name}` : "已删除");
+    } catch (error) {
+      showError(`已删除，刷新列表失败：${formatErr(error)}`);
+    }
+  }, deleteKeys);
 
   // 快捷键：⌘F 筛选
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        if (hostMenu || groupMenu || blankMenu) {
-          closeAllMenus();
-          return;
-        }
         if (
           e.defaultPrevented ||
           e.target === searchRef.current ||
@@ -808,8 +662,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blankMenu, groupMenu, highlight, hostMenu]);
+  }, [highlight]);
 
   // 置顶归属固定机柜；筛选和拖空都不会改变机柜身份。
   const sectionById = new Map(sections.map((section) => [section.id, section]));
@@ -831,33 +684,56 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     showToast("机柜名称已保存");
   }
 
-  const rackLayoutKey = JSON.stringify([rackColumns, groupRacks, sections.map((section) => [section.id, section.hosts.map((host) => host.name)])]);
+  const isLarge = session.hosts.length > HOST_GRID_THRESHOLD;
+  const rackLayoutKey = useMemo(() => JSON.stringify([rackColumns, groupRacks, sections.map(section => [
+    section.id, isLarge ? section.hosts.length : section.hosts.map(host => host.name),
+  ])]), [rackColumns, groupRacks, sections, isLarge]);
   useHostRackMotion({
     root: rackRef,
     viewport: scrollRef,
     layoutKey: rackLayoutKey,
-    isEnabled: !dragItem && !isRefreshing,
+    isEnabled: !isLarge && !isRefreshing,
+    isDragging: !!dragItem,
     revealKey: JSON.stringify([rackColumns, keyword]),
   });
+
+  const cardObserver = useRef<IntersectionObserver | null>(null);
+  const visibleCards = useRef(new Set<HTMLElement>());
+  const updateVisible = useCallback(() => {
+    setVisibleHosts([...new Set([...visibleCards.current].map(card => card.dataset.hostSort!))]);
+  }, []);
+  const observeCard = useCallback((card: HTMLDivElement | null) => {
+    if (!card) return;
+    cardObserver.current?.observe(card);
+    return () => {
+      cardObserver.current?.unobserve(card);
+      if (visibleCards.current.delete(card)) updateVisible();
+    };
+  }, [updateVisible]);
 
   useEffect(() => {
     const scroller = scrollRef.current;
     const rack = rackRef.current;
     if (!scroller || !rack) return;
-    const shown = new Set<HTMLElement>();
+    const shown = visibleCards.current;
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (entry.isIntersecting) shown.add(entry.target as HTMLElement);
         else shown.delete(entry.target as HTMLElement);
       }
-      setVisibleHosts([...new Set([...shown].map((card) => card.dataset.hostSort!))]);
+      updateVisible();
     }, { root: scroller, rootMargin: "200px 0px" });
+    cardObserver.current = observer;
     rack.querySelectorAll<HTMLElement>("[data-host-sort]").forEach((card) => observer.observe(card));
-    return () => observer.disconnect();
-  }, [rackLayoutKey]);
+    return () => {
+      observer.disconnect();
+      cardObserver.current = null;
+      shown.clear();
+    };
+  }, [updateVisible]);
 
   function renderSection(section: Section) {
-    const status = summarizeHostCards(section.hosts.map(host => host.name), hostCards.entries, hostCards.now);
+    const status = sectionStatus.get(section.id)!;
     const columns = hostRackGroupColumns(section.hosts.length, rackColumns);
     const isDrop = dropTargetId === section.id;
     const sortable = !keyword && isSortableGroup(section);
@@ -880,61 +756,63 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         data-group-sortable={sortable ? section.id : undefined}
       >
         {insertSide ? (
-          <div className="host-rack-insert absolute top-0 bottom-0 w-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)] data-[side=before]:left-[calc(var(--gap-card)/-2-1.5px)] data-[side=after]:right-[calc(var(--gap-card)/-2-1.5px)]" data-side={insertSide} />
+          <div className="absolute top-0 bottom-0 w-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)] data-[side=before]:left-[calc(var(--gap-card)/-2-1.5px)] data-[side=after]:right-[calc(var(--gap-card)/-2-1.5px)]" data-side={insertSide} />
         ) : null}
-        <Button variant="row"
-          data-group-head
-          className={`h-9 min-w-0 touch-none gap-2 rounded-control px-3 hover:bg-item-hover hover:text-ink ${sortable ? "cursor-grab" : ""}`}
-          onPointerDown={(event) => onGroupHeadPointerDown(event, section)}
-          onContextMenu={(event) => {
-            if (section.isPinned) return;
-            event.preventDefault();
-            event.stopPropagation();
-            closeAllMenus();
-            const next = clampMenuPos(event.clientX, event.clientY, 180, 220);
-            setGroupMenu({
-              id: section.id,
-              name: section.name,
-              x: next.x,
-              y: next.y,
-            });
-          }}
-          onClick={() => {
-            if (suppressClick.current) return;
-            if (section.isPinned) return;
-            setPreferredGroupId(
-              section.id === UNGROUPED_ID ? "" : section.id,
-            );
-            setSelected([]);
-            setSelectionSection(null);
-          }}
-        >
-          <span className="truncate text-sm font-semibold text-ink" data-tip={section.name} data-tip-overflow="">
-            {section.name}
-          </span>
-          <span className="host-group-count shrink-0 text-xs tabular-nums text-muted">
-            {section.hosts.length} 台
-          </span>
-          {status.attention > 0 ? (
-            <span className="host-group-attention ml-auto shrink-0 text-[12px] font-normal text-warn data-[tone=danger]:text-danger" data-tone={status.danger > 0 ? "danger" : undefined}>
-              {status.attention} 异常
+        <RackHandle item={{ kind: "group", sectionId: section.id, name: section.name }} disabled={!sortable || isOrderLocked}>
+          <Button variant="row"
+            data-group-head
+            className={`h-9 min-w-0 touch-none gap-2 rounded-control px-3 hover:bg-item-hover hover:text-ink ${sortable ? "cursor-grab" : ""}`}
+            onContextMenu={(event) => {
+              if (section.isPinned) return;
+              event.preventDefault();
+              event.stopPropagation();
+              closeAllMenus();
+              setGroupMenu({
+                id: section.id,
+                name: section.name,
+                x: event.clientX,
+                y: event.clientY,
+              });
+            }}
+            onClick={(event) => {
+              if (suppressClick.current && event.detail > 0) return;
+              if (section.isPinned) return;
+              setPreferredGroupId(
+                section.id === UNGROUPED_ID ? "" : section.id,
+              );
+              setSelected([]);
+              setSelectionSection(null);
+            }}
+          >
+            <span className="truncate text-sm font-semibold text-ink" data-tip={section.name} data-tip-overflow="">
+              {section.name}
             </span>
-          ) : null}
-        </Button>
+            <span className="shrink-0 text-xs tabular-nums text-muted">
+              {section.hosts.length} 台
+            </span>
+            {status.attention > 0 ? (
+              <span className="ml-auto shrink-0 text-[12px] font-normal text-warn data-[tone=danger]:text-danger" data-tone={status.danger > 0 ? "danger" : undefined}>
+                {status.attention} 异常
+              </span>
+            ) : null}
+          </Button>
+        </RackHandle>
 
-        <div className="host-card-stack grid gap-(--gap-card)" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-          {section.hosts.length === 0 && !keyword ? (
+        <HostRackGrid hosts={section.hosts} columns={columns} viewport={scrollRef} isLarge={isLarge}
+          layoutKey={rackLayoutKey} dragName={dragItem?.sectionId === section.id ? dragItem.name : undefined}
+          empty={!keyword && (
             <p className="m-0 flex h-10 items-center px-2 text-muted">
-              {dragging ? (isDrop ? "松开鼠标，移入此分组" : "拖拽主机到这里") : "没有主机"}
+              {isDraggingHost ? (isDrop ? "松开鼠标，移入此分组" : "拖拽主机到这里") : "没有主机"}
             </p>
-          ) : null}
-          {section.hosts.map((host) => {
+          )}>
+          {(host, gridRow) => {
             const selectedRow = selected.includes(host.name);
             const surface = hostCardSurfaceState(
               hostCards.entries[host.name],
               hostCards.now,
               highlight,
               latestAgentVersion.data,
+              host.name,
             );
             const mark =
               insertMark?.sectionId === section.id &&
@@ -944,75 +822,62 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                   : "before"
                 : null;
             return (
-              <Card variant="plain"
-                key={`${section.id}-${host.name}`}
-                data-host-row
-                data-drag-source={dragItem?.kind === "host" && dragItem.name === host.name && dragItem.sectionId === section.id || undefined}
-                data-host-sort={host.name}
-                data-host-group={section.id}
-                data-pin-host={section.isPinned ? host.name : undefined}
-                data-host-axis="x"
-                data-host-tone={surface.tone}
-                data-host-dimmed={surface.isDimmed || undefined}
-                tabIndex={0}
-                role="group"
-                aria-label={`${host.name} 主机${selectedRow ? "，已选中" : ""}`}
-                className={hostCardVariants({ tone: surface.tone, isSelected: selectedRow, isDimmed: surface.isDimmed })}
-                onPointerDown={(event) =>
-                  onHostPointerDown(event, section.id, host.name)
-                }
-                onClick={(event) => {
-                  if (suppressClick.current) return;
-                  selectHost(section.id, host.name, event);
-                }}
-                onDoubleClick={() => {
-                  if (suppressClick.current) return;
-                  session.openHost(host.name);
-                }}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  if (event.key === "Enter") {
+              <RackHandle key={host.name} item={{ kind: "host", name: host.name, sectionId: section.id }} disabled={isOrderLocked}>
+                <Card variant="plain"
+                  ref={observeCard} style={{ gridRow }}
+                  data-host-row
+                  data-drag-source={(dragItem?.kind === "host" && dragItem.name === host.name && dragItem.sectionId === section.id) || undefined}
+                  data-host-sort={host.name}
+                  data-host-group={section.id}
+                  data-host-tone={surface.tone}
+                  data-host-dimmed={surface.isDimmed || undefined}
+                  tabIndex={0}
+                  role="group"
+                  aria-label={`${host.name} 主机${selectedRow ? "，已选中" : ""}`}
+                  className={hostCardVariants({ tone: surface.tone, isSelected: selectedRow, isDimmed: surface.isDimmed })}
+                  onClick={(event) => {
+                    if (suppressClick.current && event.detail > 0) return;
+                    selectHost(section.id, host.name, event);
+                  }}
+                  onDoubleClick={() => {
+                    if (suppressClick.current) return;
                     session.openHost(host.name);
-                  }
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const hosts = selected.includes(host.name)
-                    ? selected.slice()
-                    : [host.name];
-                  if (!selected.includes(host.name)) {
-                    setSelected([host.name]);
-                    setSelectionSection(section.id);
-                  }
-                  closeAllMenus();
-                  const next = clampMenuPos(
-                    event.clientX,
-                    event.clientY,
-                    200,
-                    hosts.length > 1 ? 260 : 520,
-                  );
-                  setHostMenu({
-                    host: host.name,
-                    hosts,
-                    x: next.x,
-                    y: next.y,
-                  });
-                }}
-              >
-                {mark === "before" ? (
-                  <div className="host-rack-host-insert pointer-events-none absolute inset-y-2 left-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="before" />
-                ) : null}
-                {mark === "after" ? (
-                  <div className="host-rack-host-insert pointer-events-none absolute inset-y-2 right-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="after" />
-                ) : null}
-                <HostCardContent name={host.name} entry={hostCards.entries[host.name]} now={hostCards.now}
-                  latestAgentVersion={latestAgentVersion.data}
-                  osRelease={session.osRelease[host.name]} onEdit={() => session.openHostForm({ kind: "edit", name: host.name })} />
-              </Card>
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter") {
+                      session.openHost(host.name);
+                    }
+                  }}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (!selectedRow) {
+                      setSelected([host.name]);
+                      setSelectionSection(section.id);
+                    }
+                    closeAllMenus();
+                    setHostMenu({
+                      host: host.name,
+                      x: event.clientX,
+                      y: event.clientY,
+                    });
+                  }}
+                >
+                  {mark === "before" ? (
+                    <div className="pointer-events-none absolute inset-y-2 left-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="before" />
+                  ) : null}
+                  {mark === "after" ? (
+                    <div className="pointer-events-none absolute inset-y-2 right-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="after" />
+                  ) : null}
+                  <HostCardContent name={host.name} entry={hostCards.entries[host.name]} now={hostCards.now}
+                    latestAgentVersion={latestAgentVersion.data}
+                    osRelease={session.osRelease[host.name]} alertSettings={alertSettings} onEdit={editHost} />
+                </Card>
+              </RackHandle>
             );
-          })}
-        </div>
+          }}
+        </HostRackGrid>
       </section>
     );
   }
@@ -1025,33 +890,28 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
       <section key={row.rack.id} className="relative flex flex-col gap-2"
         data-rack-row={row.rack.id === UNGROUPED_RACK ? undefined : row.index}
         aria-label={rackName}>
-        {showGapLine ? <div className="host-rack-lane-insert absolute left-0 right-0 top-[calc(var(--gap-section)_/_-2_-_1.5px)] h-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)]" /> : null}
+        {showGapLine ? <div className="absolute left-0 right-0 top-[calc(var(--gap-section)_/_-2_-_1.5px)] h-[3px] bg-accent [box-shadow:0_0_0_2px_var(--color-accent-soft)]" /> : null}
         <Button variant="plain"
           className="group/rack-name flex h-6 w-fit max-w-full items-center gap-2 rounded-control px-1 text-xs text-muted hover:bg-item-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent-focus"
           aria-label={`设置机柜名称：${rackName}`} data-tip="设置机柜名称"
+          disabled={isOrderLocked}
           onClick={() => setRackSettings({ id: row.rack.id, name: row.rack.name })}>
           <span className="truncate">{rackName}</span><Pencil size={12} className="shrink-0 opacity-0 group-hover/rack-name:opacity-100 group-focus-visible/rack-name:opacity-100" />
         </Button>
         <div className="host-rack-lane relative grid items-start gap-(--gap-card) data-[rack-active=true]:rounded-panel data-[rack-active=true]:outline-2 data-[rack-active=true]:outline-offset-2 data-[rack-active=true]:outline-accent" style={{ gridTemplateColumns: `repeat(${rackColumns}, minmax(0, 1fr))` }}
           data-rack-active={groupInsert?.kind === "rack" && groupInsert.rackId === row.rack.id || undefined}>
           {row.sections.map((section) => renderSection(section))}
-          {!row.sections.length ? <div className="host-rack-empty flex items-center justify-center w-(--host-rack-column) max-w-full min-h-14 border border-dashed border-line-strong rounded-panel text-muted">拖动分组到此机柜</div> : null}
+          {!row.sections.length ? <div className="flex items-center justify-center w-(--host-rack-column) max-w-full min-h-14 border border-dashed border-line-strong rounded-panel text-muted">拖动分组到此机柜</div> : null}
         </div>
       </section>
     );
   }
 
-  const fleetNames = [...new Set(keyword
-    ? sections.filter(section => !section.isPinned).flatMap(section => section.hosts.map(host => host.name))
-    : session.hosts.map(host => host.name))];
-  const fleetStatus = summarizeHostCards(fleetNames, hostCards.entries, hostCards.now);
-  const agentStatus = summarizeHostAgents(fleetNames, hostCards.entries, hostCards.now, latestAgentVersion.data);
-
   const summaryValues = "host-home-summary-values flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] leading-5 text-muted tabular-nums [&_span]:whitespace-nowrap [&_strong]:text-[14px] [&_strong]:font-semibold [&_span:not([data-tone])_strong]:text-ink";
 
   function renderHighlightCount(id: HostCardHighlight, label: string, count: number, tone: "warn" | "danger" | "info") {
     const isActive = highlight === id;
-    return <Button variant="unstyled" className="host-home-summary-toggle -my-[3px] -mx-1.5 py-[3px] px-1.5 rounded-control whitespace-nowrap cursor-pointer enabled:not-aria-pressed:hover:bg-item-hover aria-pressed:bg-item-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default data-[tone=empty]:text-muted data-[tone=warn]:text-warn data-[tone=danger]:text-danger data-[tone=info]:text-info"
+    return <Button variant="unstyled" className="-my-[3px] -mx-1.5 py-[3px] px-1.5 rounded-control whitespace-nowrap cursor-pointer enabled:not-aria-pressed:hover:bg-item-hover aria-pressed:bg-item-selected focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default data-[tone=empty]:text-muted data-[tone=warn]:text-warn data-[tone=danger]:text-danger data-[tone=info]:text-info"
       data-tone={count > 0 ? tone : "empty"} aria-pressed={isActive} disabled={count === 0 && !isActive}
       aria-label={`${id.startsWith("host-") ? "主机状态" : "Agent"}：${label} ${count} 台`}
       data-tip={isActive ? "取消高亮" : "高亮对应主机"}
@@ -1068,9 +928,16 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
     dragHint = dropTargetId === PINNED_SECTION ? "松手后置顶显示" : `移至「${sectionById.get(dropTargetId)?.name || "未分组"}」`;
   }
 
+  const createActions = (
+    <>
+      <MenuItem label="添加主机" onClick={() => requestCreateHost()} />
+      <MenuItem label="新建分组" onClick={onCreateGroup} />
+    </>
+  );
+
   return (
     <div
-      className={`host-home-page [--gap-card:12px] [--gap-section:12px] [--spacing-section:12px] flex h-full min-h-0 flex-col ${dragItem ? "host-home-dragging select-none" : ""}`}
+      className={`host-home-page [--gap-card:12px] [--gap-section:12px] [--spacing-section:12px] flex h-full min-h-0 flex-col ${dragItem ? "select-none cursor-grabbing! **:cursor-grabbing!" : ""}`}
       onContextMenu={(event) => {
         const el = (event.target as HTMLElement).closest(
           "[data-group-head], [data-host-row], .host-home-toolbar, button, input, textarea",
@@ -1078,13 +945,16 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         if (el) return;
         event.preventDefault();
         closeAllMenus();
-        const next = clampMenuPos(event.clientX, event.clientY, 220, 100);
-        setBlankMenu(next);
+        setBlankMenu({ x: event.clientX, y: event.clientY });
       }}
     >
       <div className="content-float relative flex min-w-0 flex-1 flex-col pt-4">
       <header className="uiux-page-tools drag-region mx-4 mb-3 flex min-h-8 shrink-0 flex-wrap items-center gap-3 border-b border-line pb-3">
-        <h1 className="uiux-page-title shrink-0 text-[20px] leading-[1.4] font-semibold">全部主机</h1>
+        <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">全部主机</h1>
+        {pendingOrder && <span role="status" className="min-w-0 flex-1 truncate text-xs text-muted">
+          {pendingOrder.kind === "move" ? "正在移动主机…" : "正在保存顺序…"}
+        </span>}
+        {isOrderUncertain && <span role="status" className="min-w-0 flex-1 truncate text-xs text-warn">分组及顺序尚未确认，请刷新主机列表</span>}
       <div className="host-home-toolbar ml-auto flex w-[min(20rem,100%)] min-w-0 items-center gap-2">
         <Label data-tip={`搜索主机（${shortcutLabel("F")}）`} className="motion-field box-border flex h-8 min-w-0 flex-1 cursor-text items-center gap-1.5 rounded-control pl-2 pr-1.5">
           <Search size={14} className="shrink-0 text-muted" aria-hidden="true" />
@@ -1119,36 +989,37 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
             </Button>
           ) : null}
         </Label>
-        <Button
-          variant="secondary"
-          aria-label="新建"
-          data-tip="新建"
-          aria-haspopup="menu"
-          aria-expanded={!!blankMenu}
-          className="w-8 shrink-0 p-0"
-          onClick={(event) => {
-            event.stopPropagation();
-            const rect = event.currentTarget.getBoundingClientRect();
-            closeAllMenus();
-            setBlankMenu({ x: Math.max(8, rect.right - 180), y: rect.bottom + 4 });
-          }}
-        >
-          <Plus size={18} aria-hidden="true" />
-        </Button>
+        <Menu.Root open={isCreateMenuOpen} onOpenChange={setCreateMenuOpen} modal={false}>
+          <Menu.Trigger asChild>
+            <Button ref={createButton} variant="secondary" aria-label="新建" data-tip="新建" className="w-8 shrink-0 p-0">
+              <Plus size={18} aria-hidden="true" />
+            </Button>
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Content loop align="end" sideOffset={4} collisionPadding={8}
+              {...menuNavigation(createButton, setCreateMenuOpen)} inert={!isCreateMenuOpen}
+              onCloseAutoFocus={event => {
+                if (document.activeElement?.closest('[data-slot="sheet"]')) event.preventDefault();
+              }}
+              className={`react-popup motion-menu-panel z-[61] min-w-[180px] rounded-panel border border-line bg-surface py-1 text-sm outline-none ${rackMenuClass}`}>
+              {createActions}
+            </Menu.Content>
+          </Menu.Portal>
+        </Menu.Root>
       </div>
       </header>
 
       <HostSshConfigNotice onOpen={() => session.setConfigSection("ssh")} />
-      <div className="host-home-summary grid grid-cols-3 shrink-0 gap-3 my-0 mx-4" aria-label={keyword ? "匹配主机概况" : "全部主机概况"}>
-        <Card variant="plain" className="host-home-summary-group min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机数量">
-          <span className="host-home-summary-title block mb-1.5 text-muted text-[12px] leading-4.5">{keyword ? "匹配主机" : "主机"}</span>
+      <div className="grid grid-cols-3 shrink-0 gap-3 my-0 mx-4" aria-label={keyword ? "匹配主机概况" : "全部主机概况"}>
+        <Card variant="plain" className="min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机数量">
+          <span className="block mb-1.5 text-muted text-[12px] leading-4.5">{keyword ? "匹配主机" : "主机"}</span>
           <div className={summaryValues}>
             <span><strong>{fleetNames.length}</strong> 台</span>
             {!keyword ? <span><strong>{session.groups.length}</strong> 个分组</span> : null}
           </div>
         </Card>
-        <Card variant="plain" className="host-home-summary-group min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机状态">
-          <span className="host-home-summary-title block mb-1.5 text-muted text-[12px] leading-4.5">主机状态</span>
+        <Card variant="plain" className="min-w-0 rounded-control bg-raised px-4 py-3" role="group" aria-label="主机状态">
+          <span className="block mb-1.5 text-muted text-[12px] leading-4.5">主机状态</span>
           <div className={summaryValues}>
             <span className="data-[tone=ok]:text-success-text" data-tone={fleetStatus.normal > 0 ? "ok" : "empty"}>正常 <strong>{fleetStatus.normal}</strong></span>
             {renderHighlightCount("host-attention", "需关注", fleetStatus.attention, fleetStatus.danger > 0 ? "danger" : "warn")}
@@ -1157,9 +1028,9 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
               ? renderHighlightCount("host-unmonitored", "未监控", fleetStatus.unmonitored, "info") : null}
           </div>
         </Card>
-        <Card variant="plain" className="host-home-summary-group host-home-summary-agent flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-control bg-raised px-4 py-3 [&>div]:min-w-0" role="group" aria-label="Agent">
+        <Card variant="plain" className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-control bg-raised px-4 py-3 [&>div]:min-w-0" role="group" aria-label="Agent">
           <div>
-            <span className="host-home-summary-title host-home-summary-agent-title mb-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] leading-4.5 text-muted">
+            <span className="mb-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12px] leading-4.5 text-muted">
               <span>Agent</span>
               <span>最新版本 <strong className="font-semibold text-ink">{latestVersion ? `v${latestVersion}` : latestAgentVersion.isPending ? "获取中…" : "暂不可用"}</strong></span>
             </span>
@@ -1171,97 +1042,114 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 ? renderHighlightCount("agent-outdated", "需处理", agentStatus.outdated, "warn") : null}
             </div>
           </div>
-          <Button className="bg-surface" onClick={() => setIsAgentPickerOpen(true)} disabled={fleetNames.length === 0}>检查 Agent</Button>
+          <AgentFleetCheckButton className="bg-surface" hosts={fleetNames} latestVersion={latestAgentVersion.data || ""} />
         </Card>
       </div>
 
       {/* 内容区左右下 16px 安全边距（顶部由工具行下内边距承担）；分组为机柜式块，按用户自定义的排纵向堆叠（docs/design/specification.md §9）。
           整块禁选：拖动超过阈值前浏览器已开始划选文字，事后再禁选清不掉选区 */}
       <div className="relative flex min-h-0 flex-1">
-      <div
-        ref={scrollRef}
-        className="host-home-scroll focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 relative flex min-h-0 flex-1 select-none flex-col gap-card overflow-auto px-4 pb-4 pt-3"
-        role="region"
-        aria-label="主机列表"
-        tabIndex={0}
-      >
-        {keyword && sections.length === 0 ? (
-          <p className="m-0 text-sm text-muted">无匹配主机</p>
-        ) : null}
-        {!keyword && sections.length === 0 ? (
-          <p className="m-0 text-sm text-muted">暂无主机</p>
-        ) : null}
-
-        <div ref={rackRef} className="flex flex-col gap-section">
-          {visibleRows.filter((row) => row.rack.id !== UNGROUPED_RACK).map(renderRack)}
-          {draggingGroupId ? (
-            <div
-              className="host-rack-new-row flex items-center justify-center h-14 border border-dashed border-line-strong rounded-panel text-muted transition-[color,background-color,border-color] duration-(--duration-base) ease-standard data-[active=true]:border-accent data-[active=true]:bg-accent-soft data-[active=true]:text-accent motion-reduce:transition-none"
-              data-rack-new-row
-              data-active={
-                groupInsert?.kind === "newRow" && groupInsert.beforeRow === groupRacks.length - 1
-                  ? "true"
-                  : undefined
-              }
-            >
-              拖到这里新建一排
-            </div>
+        <div
+          ref={scrollRef}
+          onPointerDownCapture={() => { suppressClick.current = false; }}
+          onPointerMoveCapture={rememberPointer}
+          onPointerUpCapture={rememberPointer}
+          className="host-home-scroll [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2 relative flex min-h-0 flex-1 select-none flex-col gap-card overflow-auto px-4 pb-4 pt-3"
+          role="region"
+          aria-label="主机列表"
+          aria-busy={!!pendingOrder}
+          tabIndex={0}
+        >
+          {keyword && sections.length === 0 ? (
+            <p className="m-0 text-sm text-muted">无匹配主机</p>
           ) : null}
-          {visibleRows.filter((row) => row.rack.id === UNGROUPED_RACK).map(renderRack)}
+          {!keyword && sections.length === 0 ? (
+            <p className="m-0 text-sm text-muted">暂无主机</p>
+          ) : null}
+
+          <DndContext sensors={sensors}
+            accessibility={{
+              screenReaderInstructions: { draggable: "拖动调整位置，按 Escape 取消" },
+              announcements: {
+                onDragStart: () => undefined, onDragOver: () => undefined,
+                onDragCancel: () => "已取消拖动", onDragEnd: () => "拖动结束",
+              },
+            }}
+            autoScroll={{
+              // 拖动分组时会展开空机柜，保持滚动位置以便放入。
+              layoutShiftCompensation: false,
+              threshold: { x: 0, y: 48 / (scrollRef.current?.clientHeight || 600) },
+              interval: 16, acceleration: 12, canScroll: (element) => element === scrollRef.current,
+            }}
+            onDragStart={({ active }) => {
+              closeAllMenus();
+              suppressClick.current = true;
+              const item = active.data.current as RackItem;
+              setDragItem(item);
+              updateDropTarget(item);
+            }}
+            onDragMove={({ active }) => updateDropTarget(active.data.current as RackItem)}
+            onDragEnd={({ active }) => void drop(active.data.current as RackItem)}
+            onDragCancel={() => { setDragItem(null); setTarget(null); }}
+          >
+            <CancelDragOnBlur />
+            <div ref={rackRef} className="flex flex-col gap-section">
+              {visibleRows.filter((row) => row.rack.id !== UNGROUPED_RACK).map(renderRack)}
+              {draggingGroupId ? (
+                <div
+                  className="host-rack-new-row flex items-center justify-center h-14 border border-dashed border-line-strong rounded-panel text-muted transition-[color,background-color,border-color] duration-(--duration-base) ease-standard data-[active=true]:border-accent data-[active=true]:bg-accent-soft data-[active=true]:text-accent motion-reduce:transition-none"
+                  data-rack-new-row
+                  data-active={
+                    groupInsert?.kind === "newRow" && groupInsert.beforeRow === groupRacks.length - 1
+                      ? "true"
+                      : undefined
+                  }
+                >
+                  拖到这里新建一排
+                </div>
+              ) : null}
+              {visibleRows.filter((row) => row.rack.id === UNGROUPED_RACK).map(renderRack)}
+            </div>
+            {createPortal(
+              <DragOverlay modifiers={[followPointer]} dropAnimation={null} zIndex={110}
+                className="pointer-events-none max-w-[min(var(--host-rack-column),calc(100vw_-_16px))] select-none"
+                style={{ top: 0, left: 0, width: "max-content", height: "auto" }}>
+                {dragItem && <div aria-hidden className="truncate rounded-control bg-accent-soft px-3 leading-10 text-ink opacity-75">{dragItem.name}</div>}
+              </DragOverlay>, document.body,
+            )}
+          </DndContext>
         </div>
-
-      </div>
-      <HostScrollHint viewport={scrollRef} content={rackRef} isDragging={!!dragItem} />
+        <HostScrollHint viewport={scrollRef} content={rackRef} isDragging={!!dragItem} />
       </div>
       </div>
 
-      {dragItem ? <HostDragPreview item={dragItem} elementRef={previewRef} pointRef={previewPointRef} /> : null}
       <span className="sr-only" role="status" aria-live="polite">{dragItem ? `${dragItem.name}，${dragHint}，按 Escape 取消` : ""}</span>
 
       {/* 空白 / 新建快捷菜单 */}
       {blankMenu ? (
-        <CtxPortal x={blankMenu.x} y={blankMenu.y} onClose={closeAllMenus}>
-          <MenuItem
-            label="添加主机"
-            onClick={() => requestCreateHost()}
-          />
-          <MenuItem
-            label="新建分组"
-            onClick={() => requestCreateGroup()}
-          />
-        </CtxPortal>
+        <ActionMenu {...blankMenu} label="新建" onClose={closeAllMenus} className={rackMenuClass}>
+          {createActions}
+        </ActionMenu>
       ) : null}
 
       {/* 分组右键 */}
       {groupMenu ? (
-        <CtxPortal x={groupMenu.x} y={groupMenu.y} onClose={closeAllMenus}>
+        <ActionMenu x={groupMenu.x} y={groupMenu.y} label="分组操作" onClose={closeAllMenus} className={rackMenuClass}>
           <MenuItem
             label="打开列表"
-            onClick={() => {
-              const id = groupMenu.id;
-              closeAllMenus();
-              session.openGroup(id);
-            }}
+            onClick={() => session.openGroup(groupMenu.id)}
           />
           {groupMenu.id !== UNGROUPED_ID ? (
             <>
-              <MenuDivider />
+              <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="分组设置…"
-                onClick={() => {
-                  const id = groupMenu.id;
-                  const name = groupMenu.name;
-                  const g = session.groups.find((item) => item.id === id);
-                  closeAllMenus();
-                  setGroupSettings({
-                    id,
-                    name,
-                  });
-                }}
+                disabled={isOrderLocked}
+                onClick={() => openEditor({ kind: "group", id: groupMenu.id, name: groupMenu.name })}
               />
             </>
           ) : null}
-          <MenuDivider />
+          <Menu.Separator className="my-1 h-px bg-line" />
           <MenuItem
             label="添加主机"
             onClick={() => {
@@ -1271,114 +1159,89 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
           />
           {groupMenu.id !== UNGROUPED_ID ? (
             <>
-              <MenuDivider />
+              <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="删除分组…"
+                disabled={isOrderLocked}
                 danger
                 onClick={() => {
                   const { id, name } = groupMenu;
-                  closeAllMenus();
                   void openDeleteGroup(id, name);
                 }}
               />
             </>
           ) : null}
-        </CtxPortal>
+        </ActionMenu>
       ) : null}
 
       {/* 主机右键 */}
-      {hostMenu ? (
-        <CtxPortal
-          x={hostMenu.x}
-          y={hostMenu.y}
-          onClose={closeAllMenus}
-          wide
-        >
-          {hostMenu.hosts.length > 1 ? (
+      {hostMenu && menuHosts.length > 0 ? (
+        <ActionMenu x={hostMenu.x} y={hostMenu.y} label="主机操作" onClose={closeAllMenus}
+          className={`min-w-[200px] ${rackMenuClass}`}>
+          {menuHosts.length > 1 ? (
             <div className="px-3 py-1.5 text-xs text-muted">
-              已选 {hostMenu.hosts.length} 台
+              已选 {menuHosts.length} 台
             </div>
           ) : null}
           <MenuItem
             label="打开面板"
             onClick={() => {
-              const hosts = hostMenu.hosts.slice();
-              closeAllMenus();
-              for (const name of hosts) session.openHost(name);
+              for (const name of menuHosts) session.openHost(name);
             }}
           />
           {/* 「打开」沿用当前横向标签（docs/design/specification.md §4.6 功能维度全局），文件 / 监控为指定标签的快捷入口 */}
           <MenuItem
             label="打开文件"
             onClick={() => {
-              const hosts = hostMenu.hosts.slice();
-              closeAllMenus();
-              for (const name of hosts) session.openHost(name, "files");
+              for (const name of menuHosts) session.openHost(name, "files");
             }}
           />
           <MenuItem
             label="打开监控"
             onClick={() => {
-              const hosts = hostMenu.hosts.slice();
-              closeAllMenus();
-              for (const name of hosts) session.openHost(name, "monitor");
+              for (const name of menuHosts) session.openHost(name, "monitor");
             }}
           />
           <MenuItem
             label="打开终端"
             onClick={() => {
-              const hosts = hostMenu.hosts.slice();
-              closeAllMenus();
-              setSelected([]);
+              clearSelection(menuHosts);
               void api
-                .openHostsInTerminal(hosts, settings.terminalOpenMode, settings.terminalApp)
+                .openHostsInTerminal(menuHosts, settings.terminalOpenMode, settings.terminalApp)
                 .catch((err) => showError(`终端打开失败: ${formatErr(err)}`));
             }}
           />
-          {hostMenu.hosts.length <= 1 ? (
+          {menuHosts.length <= 1 ? (
             <>
               <MenuItem
                 label="初始化"
                 onClick={() => {
                   const name = hostMenu.host;
-                  closeAllMenus();
                   openHostSetup(name);
                 }}
               />
-              <MenuDivider />
+              <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="重命名"
-                onClick={() => {
-                  const name = hostMenu.host;
-                  closeAllMenus();
-                  openHostRename(name);
-                }}
+                disabled={isOrderLocked}
+                onClick={() => openEditor({ kind: "host", name: hostMenu.host })}
               />
               <MenuItem
                 label="编辑主机"
-                onClick={() => {
-                  const name = hostMenu.host;
-                  closeAllMenus();
-                  session.openHostForm({ kind: "edit", name });
-                }}
+                onClick={() => session.openHostForm({ kind: "edit", name: hostMenu.host })}
               />
               <MenuItem
                 label="复制信息"
                 onClick={() => {
                   const name = hostMenu.host;
-                  closeAllMenus();
-                  void api
-                    .formatHostInfo(name)
-                    .then((text) => copyText(text))
-                    .then(() => showToast("已复制主机信息"))
-                    .catch((err) => showError(`复制失败: ${formatErr(err)}`));
+                  void copyWithFeedback(() => api.formatHostInfo(name), flash, "已复制主机信息",
+                    error => `复制失败: ${formatErr(error)}`);
                 }}
               />
               <MenuItem
                 label="更新图标"
                 onClick={() => {
                   const name = hostMenu.host;
-                  closeAllMenus();
                   void api
                     .refreshHostIcon(name)
                     .then(async (icon) => {
@@ -1396,100 +1259,48 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 }
                 onClick={() => {
                   const name = hostMenu.host;
-                  closeAllMenus();
                   const was = session.pinned.includes(name);
                   session.togglePin(name);
                   showToast(was ? `已取消置顶 ${name}` : `已置顶 ${name}`);
                 }}
               />
-              <div
-                className="relative"
-                onMouseEnter={() => setMoveSubOpen(true)}
-                onMouseLeave={() => setMoveSubOpen(false)}
-              >
-                <Button variant="menu"
-                  className="h-auto justify-between py-2"
-                >
-                  <span>迁移分组</span>
-                  <span className="text-muted">›</span>
-                </Button>
-                {moveSubOpen ? (
-                  <div className="absolute left-full top-0 z-[62] ml-1 max-h-[280px] min-w-[148px] overflow-y-auto rounded-panel border border-line bg-surface py-1">
-                    <Button variant="menu"
-                      className={`h-auto py-2 ${
-                        session.groupIdOf(hostMenu.host) === ""
-                          ? "bg-item-selected font-semibold text-item-selected-text"
-                          : "hover:bg-item-hover"
-                      }`}
-                      onClick={() => {
-                        const name = hostMenu.host;
-                        closeAllMenus();
-                        void moveHostToGroup(name, "");
-                      }}
-                    >
-                      未分组
-                    </Button>
-                    {migrateGroups.map((g) => (
-                      <Button variant="menu"
-                        key={g.id}
-                        type="button"
-                        className={`h-auto py-2 ${
-                          session.groupIdOf(hostMenu.host) === g.id
-                            ? "bg-item-selected font-semibold text-item-selected-text"
-                            : "hover:bg-item-hover"
-                        }`}
-                        onClick={() => {
-                          const name = hostMenu.host;
-                          closeAllMenus();
-                          void moveHostToGroup(name, g.id);
-                        }}
-                      >
-                        {g.name}
-                      </Button>
+              <Menu.Sub>
+                <Menu.SubTrigger asChild disabled={isOrderLocked}>
+                  <Button variant="menu" className="justify-between data-highlighted:bg-item-hover">
+                    <span>迁移分组</span>
+                    <span aria-hidden className="text-muted">›</span>
+                  </Button>
+                </Menu.SubTrigger>
+                <Menu.Portal>
+                  <Menu.SubContent loop sideOffset={4} collisionPadding={8}
+                    className={`react-popup motion-menu-panel z-[62] max-h-[min(280px,var(--radix-dropdown-menu-content-available-height))] min-w-[148px] overflow-y-auto rounded-panel border border-line bg-surface py-1 text-sm outline-none ${rackMenuClass}`}>
+                    {[{ id: "", name: "未分组" }, ...migrateGroups].map((group) => (
+                      <MenuItem key={group.id} label={group.name} disabled={isOrderLocked}
+                        className={session.groupIdOf(hostMenu.host) === group.id ? "bg-item-selected font-semibold text-item-selected-text" : undefined}
+                        onClick={() => void moveHostToGroup(hostMenu.host, group.id)} />
                     ))}
-                    {migrateGroups.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-muted">
-                        暂无分组，请先新建
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-              <MenuDivider />
+                    {!migrateGroups.length && <Menu.Label className="px-3 py-2 text-xs text-muted">暂无分组，请先新建</Menu.Label>}
+                  </Menu.SubContent>
+                </Menu.Portal>
+              </Menu.Sub>
+              <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="检查 Agent"
                 onClick={() => {
                   const name = hostMenu.host;
-                  closeAllMenus();
                   setCheckHost(name);
                 }}
               />
-              <MenuDivider />
-              <MenuItem
-                label="删除"
-                danger
-                onClick={() => {
-                  const hosts = hostMenu.hosts.slice();
-                  closeAllMenus();
-                  setDeletingHosts(hosts);
-                }}
-              />
             </>
-          ) : (
-            <>
-              <MenuDivider />
-              <MenuItem
-                label="删除"
-                danger
-                onClick={() => {
-                  const hosts = hostMenu.hosts.slice();
-                  closeAllMenus();
-                  setDeletingHosts(hosts);
-                }}
-              />
-            </>
-          )}
-        </CtxPortal>
+          ) : null}
+          <Menu.Separator className="my-1 h-px bg-line" />
+          <MenuItem label="删除" danger disabled={isOrderLocked} onClick={() => {
+            if (deleteLock.current) return;
+            groupPreview.current = null;
+            setDeleteError("");
+            setDeleteTarget({ kind: "hosts", names: menuHosts });
+          }} />
+        </ActionMenu>
       ) : null}
 
       <Dialog open={!!rackSettings} onOpenChange={(open) => !open && setRackSettings(null)}>
@@ -1510,122 +1321,27 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={!!deletingHosts}
-        onOpenChange={(open) => !open && !deletingBusy && setDeletingHosts(null)}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title={deleteTarget?.kind === "group" ? "删除分组" : "删除主机"}
+        body={deleteTarget?.kind === "hosts"
+          ? `确定删除 ${deleteTarget.names.join("、")}？本机的 SSH 配置和主机指纹也会一并删除。`
+          : deleteTarget?.detail}
+        confirmText="删除" isBusy={isDeleting} onConfirm={confirmDelete}
+        onClose={() => { if (!deleteLock.current) setDeleteTarget(null); }}
       >
-        <DialogContent>
-          <DialogTitle>删除主机</DialogTitle>
-          <DialogDescription>
-            确定删除 {(deletingHosts || []).join("、")}？本机的 SSH 配置和主机指纹也会一并删除。
-          </DialogDescription>
-          <DialogFooter>
-            <Button disabled={deletingBusy} onClick={() => setDeletingHosts(null)}>取消</Button>
-            <Button disabled={deletingBusy} variant="danger" onClick={() => void confirmDeleteHosts()}>
-              删除
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        {deleteError && <Notice text={deleteError} />}
+      </ConfirmDialog>
 
-      <Dialog
-        open={!!groupSettings}
-        onOpenChange={(open) => !open && setGroupSettings(null)}
-      >
-        <DialogContent>
-          <DialogTitle>分组设置</DialogTitle>
-          <Label className="mt-3 block text-sm text-muted">分组名称</Label>
-          <Input
-            className="mt-1 h-9 w-full rounded-control px-3"
-            value={groupSettings?.name || ""}
-            onChange={(event) =>
-              setGroupSettings((prev) =>
-                prev ? { ...prev, name: event.target.value } : prev,
-              )
-            }
-          />
-          <DialogFooter>
-            <Button onClick={() => setGroupSettings(null)}>取消</Button>
-            <Button
-              variant="primary"
-              disabled={groupSettingsBusy}
-              onClick={() => void saveGroupSettings()}
-            >
-              {groupSettingsBusy ? "保存中" : "保存"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <Suspense fallback={null}>
+        {editor?.kind === "group" && (
+          <GroupSettingsDialog id={editor.id} name={editor.name} isCompact
+            onClose={closeEditor} onSaved={() => showToast("已保存")} />
+        )}
+        {editor?.kind === "host" && <HostRenameDialog host={editor.name} onClose={closeEditor} />}
+      </Suspense>
 
-      <Dialog
-        open={!!deleteGroupConfirm}
-        onOpenChange={(open) => !open && setDeleteGroupConfirm(null)}
-      >
-        <DialogContent>
-          <DialogTitle>删除分组</DialogTitle>
-          <DialogDescription className="whitespace-pre-wrap">
-            {deleteGroupConfirm?.detail || ""}
-          </DialogDescription>
-          <DialogFooter>
-            <Button onClick={() => setDeleteGroupConfirm(null)}>取消</Button>
-            <Button variant="danger" onClick={() => void confirmDeleteGroup()}>
-              删除
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {isAgentPickerOpen ? <AgentFleetCheckDialog hosts={fleetNames} latestVersion={latestAgentVersion.data || ""}
-        onClose={() => setIsAgentPickerOpen(false)} /> : null}
       <AgentCheckDialog host={checkHost} onClose={() => setCheckHost("")} />
     </div>
   );
 }
-
-function CtxPortal({
-  x,
-  y,
-  onClose,
-  children,
-  wide = false,
-}: {
-  x: number;
-  y: number;
-  onClose: () => void;
-  children: ReactNode;
-  wide?: boolean;
-}) {
-  const elRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!elRef.current) return;
-    const rect = elRef.current.getBoundingClientRect();
-    const next = clampMenuPos(x, y, rect.width, rect.height);
-    elRef.current.style.left = `${next.x}px`;
-    elRef.current.style.top = `${next.y}px`;
-  }, [x, y]);
-
-  return (
-    <>
-      <div
-        className="fixed inset-0 z-[60]"
-        onMouseDown={onClose}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onClose();
-        }}
-      />
-      <div
-        ref={elRef}
-        className={`fixed z-[61] rounded-panel border border-line bg-surface py-1 text-sm text-ink ${
-          wide ? "min-w-[200px]" : "min-w-[180px]"
-        }`}
-        style={{ left: x, top: y }}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        {children}
-      </div>
-    </>
-  );
-}
-

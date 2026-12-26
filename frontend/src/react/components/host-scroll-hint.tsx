@@ -71,7 +71,7 @@ export function HostScrollHint({ viewport, content, isDragging }: {
           className="host-home-scroll-hint absolute bottom-8 left-1/2 z-2 flex size-10 -translate-x-1/2 cursor-pointer rounded-full bg-accent-soft text-accent outline-4 outline-surface focus-visible:outline-offset-3 focus-visible:outline-accent data-[direction=up]:top-8 data-[direction=up]:bottom-auto"
           data-direction="up"
           aria-label="向上查看更多主机"
-          title="向上查看更多主机"
+          data-tip="向上查看更多主机"
           onClick={() => scrollToRow("up")}
         >
           <ChevronUp size={20} aria-hidden="true" />
@@ -83,7 +83,7 @@ export function HostScrollHint({ viewport, content, isDragging }: {
           type="button"
           className="host-home-scroll-hint absolute bottom-8 left-1/2 z-2 flex size-10 -translate-x-1/2 cursor-pointer rounded-full bg-accent-soft text-accent outline-4 outline-surface focus-visible:outline-offset-3 focus-visible:outline-accent data-[direction=up]:top-8 data-[direction=up]:bottom-auto"
           aria-label="向下查看更多主机"
-          title="向下查看更多主机"
+          data-tip="向下查看更多主机"
           onClick={() => scrollToRow("down")}
         >
           <ChevronDown size={20} aria-hidden="true" />

@@ -5,7 +5,6 @@ import { FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { AgentInstallDialogHost } from "@/react/components/agent-install-dialog";
 import { HostSetupDialogHost } from "@/react/components/host-setup-dialog";
-import { HostRenameDialogHost } from "@/react/components/host-rename-dialog";
 import { UpdateCheckFailDialog, UpdateDialog, UpdateResultDialog } from "@/react/components/update-dialog";
 import { AnimatePresence } from "motion/react";
 import { chartEngineQuery } from "@/react/lib/chart-query";
@@ -199,7 +198,6 @@ function Shell() {
       <FlashToaster />
       <DialogHost />
       <HostSetupDialogHost />
-      <HostRenameDialogHost />
       <AgentInstallDialogHost />
       <UpdateDialog />
       <UpdateCheckFailDialog />

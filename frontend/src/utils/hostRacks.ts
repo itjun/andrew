@@ -1,4 +1,11 @@
-import type { GroupDropMark } from "./hostRows";
+/**
+ * 分组拖拽落点：
+ * - block：插到某分组块之前 / 之后
+ * - newRow：新建一排放入被拖分组；beforeRow 为新排插在第几排之前，等于排数表示追加到最后
+ */
+export type GroupDropMark =
+  | { kind: "block"; target: string; after: boolean }
+  | { kind: "newRow"; beforeRow: number };
 
 export const PINNED_RACK = "rack-pinned";
 export const UNGROUPED_RACK = "rack-ungrouped";
