@@ -66,7 +66,7 @@ export function UpdateDialog() {
         state.size > 0 ? `安装包 ${formatBytes(state.size)}` : "",
       ]
         .filter(Boolean)
-        .join(" · ")
+        .join("，")
     : "";
 
   return (
@@ -125,7 +125,7 @@ export function UpdateDialog() {
               ) : (
                 <span>
                   {progressText(state.downloaded, state.total)}
-                  {state.error ? ` · ${state.error}` : ""}
+                  {state.error ? `，${state.error}` : ""}
                 </span>
               )}
             </div>
@@ -259,7 +259,7 @@ export function UpdateResultDialog() {
 function progressText(done: number, total: number): string {
   if (total > 0) {
     const pct = Math.min(100, Math.floor((done / total) * 100));
-    return `正在下载 ${pct}% · ${formatBytes(done)} / ${formatBytes(total)}`;
+    return `正在下载 ${pct}%，${formatBytes(done)} / ${formatBytes(total)}`;
   }
   return `正在下载 ${formatBytes(done)}`;
 }

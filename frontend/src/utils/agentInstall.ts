@@ -161,7 +161,7 @@ export class AgentInstallController {
         }
         if (!result.ok) return { ...row, state: "error", text: result.error || `${verb}失败` };
         if (row.state === "done") return row;
-        return { ...row, state: "done", text: `${verb}完成${result.version ? ` · v${result.version}` : ""}` };
+        return { ...row, state: "done", text: `${verb}完成${result.version ? ` v${result.version}` : ""}` };
       }) });
     } catch (error) {
       this.publish({ phase: "done", rows: this.state.rows.map(row =>

@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, skipToken, useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { api } from "@/api";
 import { Notice } from "@/react/components/page";
 import { Button } from "@/react/components/ui/button";
@@ -11,8 +11,10 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
+import { isTimeout } from "@/react/lib/host-connection-error";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr } from "@/utils/format";
 
 const useTarget = create<string | null>(() => null);
@@ -33,8 +35,9 @@ export function HostSetupDialogHost() {
 function HostSetupDialog({ host }: { host: string }) {
   const client = useQueryClient();
   const flash = useFlashMessage();
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState("");
+  const lock = useRef(false);
+  const setupKeys = [JSON.stringify(["zsh-setup", host])];
+  const isStarting = useIsSubmitting(setupKeys);
   const logRef = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
   const observedRun = useRef(0);
@@ -44,21 +47,55 @@ function HostSetupDialog({ host }: { host: string }) {
     retry: false,
     refetchOnMount: "always",
   });
-  const task = useQuery({
+  const taskOptions = queryOptions({
     queryKey: ["zsh-setup", host],
     queryFn: () => api.getZshSetup(host),
+    networkMode: "always",
     retry: false,
+  });
+  const task = useQuery({
+    ...taskOptions,
     refetchOnMount: "always",
     refetchInterval: (query) =>
       query.state.data?.state === "running" ? 1000 : false,
   });
+  const setup = useMutation({
+    networkMode: "always", retry: false,
+    mutationFn: async () => {
+      const previous = task.data?.startedAt;
+      try {
+        return await api.startHostSetup(host);
+      } catch (error) {
+        if (!isTimeout(formatErr(error))) throw error;
+        // 超时后从本机任务表核对，已经启动就继续展示日志。
+        await client.cancelQueries({ queryKey: taskOptions.queryKey });
+        const current = await client.fetchQuery(taskOptions);
+        if (current.state === "running" || (current.startedAt && current.startedAt !== previous)) return current;
+        throw error;
+      }
+    },
+    onSuccess: async next => {
+      await client.cancelQueries({ queryKey: taskOptions.queryKey });
+      client.setQueryData(taskOptions.queryKey, next);
+    },
+  });
+  // 重新打开时可以接上进行中的上传。对话框关闭后不保留已完成的临时命令。
+  const prepareKey = ["prepare-setup", host];
+  const isPreparing = useIsMutating({ mutationKey: prepareKey }) > 0;
+  const { data: prepared } = useQuery<{ command?: string; error?: string }>({
+    queryKey: prepareKey, queryFn: skipToken, gcTime: 0,
+  });
   const manualSetup = useMutation({
+    mutationKey: prepareKey, networkMode: "always", retry: false, gcTime: 0,
     mutationFn: () => api.prepareHostSetupCommand(host),
+    onSettled: (command, error) => {
+      client.setQueriesData({ queryKey: prepareKey }, { command, error: error ? formatErr(error) : "" });
+    },
   });
   const env = environment.data;
   const job = task.data;
   const running = job?.state === "running";
-  const busy = starting || running;
+  const busy = isStarting || running;
   const completed = job?.state === "success" && job.options.basePackages;
   const sourceIssue = env?.supported ? env.aptSourceIssue : "";
   const needsSudo =
@@ -69,7 +106,7 @@ function HostSetupDialog({ host }: { host: string }) {
     env?.restoreCommand ??
     "";
   const issue =
-    startError ||
+    (setup.error ? formatErr(setup.error) : "") ||
     (environment.error ? formatErr(environment.error) : "") ||
     (task.error ? `读取任务失败：${formatErr(task.error)}` : "") ||
     (env && !env.supported
@@ -81,6 +118,7 @@ function HostSetupDialog({ host }: { host: string }) {
     !!env?.supported &&
     env.privileged &&
     !sourceIssue &&
+    !isPreparing &&
     !environment.isFetching &&
     !environment.isError &&
     !task.isPending &&
@@ -100,28 +138,14 @@ function HostSetupDialog({ host }: { host: string }) {
     }
   }, [logs.length]);
 
-  async function start() {
+  const start = submitOnce(lock, async () => {
     if (busy || !ready) return;
-    setStarting(true);
-    setStartError("");
     follow.current = true;
-    try {
-      const next = await api.startHostSetup(host);
-      client.setQueryData(["zsh-setup", host], next);
-    } catch (error) {
-      setStartError(formatErr(error));
-    } finally {
-      setStarting(false);
-    }
-  }
-
-  async function copy(value: string, message: string) {
-    try {
-      await copyText(value);
-      flash.showToast(message);
-    } catch (error) {
-      flash.showError(`复制失败：${formatErr(error)}`);
-    }
+    // 由 mutation 的错误状态在原位显示失败。
+    await setup.mutateAsync().catch(() => undefined);
+  }, setupKeys);
+  function prepare() {
+    if (!busy && !client.isMutating({ mutationKey: prepareKey })) manualSetup.mutate();
   }
 
   return (
@@ -132,11 +156,11 @@ function HostSetupDialog({ host }: { host: string }) {
       }}
     >
       <DialogContent aria-describedby={undefined} className="w-[min(600px,calc(100vw-32px))]">
-        <DialogTitle>初始化主机 · {host}</DialogTitle>
+        <DialogTitle>初始化主机 {host}</DialogTitle>
         <div className="mt-4 space-y-4 text-sm">
           <div className="text-xs text-muted" aria-live="polite">
             {env
-              ? `${env.distribution} · ${env.user} · ${env.shell}`
+              ? `${env.distribution} / ${env.user} / ${env.shell}`
               : "正在检测目标主机…"}
           </div>
           <dl className="grid grid-cols-[64px_1fr] gap-x-4 gap-y-2">
@@ -154,11 +178,11 @@ function HostSetupDialog({ host }: { host: string }) {
           {env && needsSudo && !busy ? (
             <HostSetupPermissionGuide
               user={env.user}
-              command={manualSetup.data}
-              preparing={manualSetup.isPending}
-              error={manualSetup.isError ? formatErr(manualSetup.error) : ""}
-              onPrepare={() => manualSetup.mutate()}
-              onCopy={(value, message) => void copy(value, message)}
+              command={isPreparing ? undefined : prepared?.command}
+              preparing={isPreparing}
+              error={isPreparing ? "" : prepared?.error ?? ""}
+              onPrepare={prepare}
+              onCopy={(value, message) => void copyWithFeedback(value, flash, message)}
             />
           ) : null}
           {job?.state === "success" && !busy && !issue ? (
@@ -186,7 +210,7 @@ function HostSetupDialog({ host }: { host: string }) {
                 <Button
                   size="sm"
                   disabled={logs.length === 0}
-                  onClick={() => void copy(logs.join("\n"), "日志已复制")}
+                  onClick={() => void copyWithFeedback(logs.join("\n"), flash, "日志已复制")}
                 >
                   复制日志
                 </Button>
@@ -212,8 +236,8 @@ function HostSetupDialog({ host }: { host: string }) {
             <Button
               disabled={busy}
               onClick={() =>
-                void copy(
-                  restoreCommand,
+                void copyWithFeedback(
+                  restoreCommand, flash,
                   "恢复命令已复制，请在目标主机终端执行",
                 )
               }
@@ -225,7 +249,7 @@ function HostSetupDialog({ host }: { host: string }) {
             <Button
               disabled={environment.isFetching || task.isFetching}
               onClick={() => {
-                setStartError("");
+                setup.reset();
                 void environment.refetch();
                 void task.refetch();
               }}
@@ -237,7 +261,7 @@ function HostSetupDialog({ host }: { host: string }) {
           <Button
             variant="primary"
             disabled={busy || !ready}
-            onClick={() => void start()}
+            onClick={start}
           >
             {busy
               ? "执行中"
@@ -274,7 +298,7 @@ function HostSetupPermissionGuide({
       />
       <section className="space-y-2 rounded-control border border-line p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-medium">在终端手动初始化</h3>
+          <h3 className="font-semibold">在终端手动初始化</h3>
           {command ? (
             <Button
               size="sm"

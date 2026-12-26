@@ -13,10 +13,6 @@ export const agentInstall = new AgentInstallController({
   }),
 });
 
-export function openAgentInstall(hosts: string[]) {
-  agentInstall.open(hosts);
-}
-
 export function startAgentRepair(targets: AgentRepairTarget[]) {
   void agentInstall.startRepair(targets);
 }
