@@ -1,4 +1,3 @@
-import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
 import { WorkspaceLayout } from "@/react/components/workspace-layout";
 import { HostNavigator } from "@/react/components/host-navigator";
 import { DialogHost } from "@/react/components/ui/confirm-dialog";
@@ -8,10 +7,9 @@ import { AgentInstallDialogHost } from "@/react/components/agent-install-dialog"
 import { HostSetupDialogHost } from "@/react/components/host-setup-dialog";
 import { HostRenameDialogHost } from "@/react/components/host-rename-dialog";
 import { UpdateCheckFailDialog, UpdateDialog, UpdateResultDialog } from "@/react/components/update-dialog";
-import { MOTION_MS, usePresence } from "@/react/lib/motion";
+import { AnimatePresence } from "motion/react";
+import { chartEngineQuery } from "@/react/lib/chart-query";
 import { usePaintGate } from "@/react/lib/use-paint-gate";
-import { GroupPage } from "@/react/pages/group-page";
-import { HostCreateForm, HostEditForm } from "@/react/pages/host-form";
 import { HostHomePage } from "@/react/pages/host-home";
 import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh";
 import { SessionProvider, useSession } from "@/react/state/session";
@@ -19,7 +17,7 @@ import { useAlertFocus, type AlertFocus } from "@/react/lib/use-notification-his
 import { useNotifySave } from "@/react/state/settings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { api } from "@/api";
 import { initializeWindowTheme } from "@/react/state/window-theme";
 import { startAppWatchAlertPoll, stopAppWatchAlertPoll } from "@/utils/appWatchAlerts";
@@ -29,6 +27,12 @@ import { startHostResourceAlertPoll, stopHostResourceAlertPoll } from "@/utils/h
 // 重页（echarts / codemirror / 文件工具）延后加载，避免冷启动预取 ~2.7MB JS。
 const ConfigDataPage = lazy(() =>
   import("@/react/pages/config-data").then((m) => ({ default: m.ConfigDataPage })),
+);
+const GroupPage = lazy(() =>
+  import("@/react/pages/group-page").then((m) => ({ default: m.GroupPage })),
+);
+const HostFormSheet = lazy(() =>
+  import("@/react/pages/host-form").then((m) => ({ default: m.HostFormSheet })),
 );
 const HostFilePage = lazy(() =>
   import("@/react/pages/host-files").then((m) => ({ default: m.HostFilePage })),
@@ -59,8 +63,6 @@ function PageFallback() {
 
 const queryClient = new QueryClient();
 
-type CreatingState = { kind: "host" | "group"; groupId?: string };
-
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
@@ -85,49 +87,31 @@ function useNotifyError(key: "webhookError" | "writeError") {
 function Shell() {
   useEffect(() => initializeWindowTheme(), []);
   const session = useSession();
-  const [creating, setCreating] = useState<CreatingState | null>(null);
   const refresh = usePageRefresh();
   const refreshFlash = useFlashMessage();
   useNotifyError("webhookError");
   useNotifyError("writeError");
   const isReloading = useRef(false);
-  const editing = session.hosts.find((host) => host.name === session.editingHost) || null;
-  const createOpen = !session.settingsOpen && !!creating;
-  const editOpen = !session.settingsOpen && !!editing && !creating;
-  const lastCreateRef = useRef(creating);
-  if (creating) lastCreateRef.current = creating;
-  const lastEditRef = useRef(editing);
-  if (editing) lastEditRef.current = editing;
-  const createPresence = usePresence(createOpen, MOTION_MS.slow);
-  const editPresence = usePresence(editOpen, MOTION_MS.slow);
-  const createState = creating ?? lastCreateRef.current;
-  const editHost = editing ?? lastEditRef.current;
+  const { hostForm, hostFormSaving } = session;
+  const editing = hostForm?.kind === "edit" && session.hostsByName.get(hostForm.name);
+  const formTarget = hostForm?.kind === "edit" ? editing && { kind: "edit" as const, host: editing } : hostForm;
+
+  // 监控和网络页一打开就需要绘图。其他页面只在用户打开图表弹窗时加载。
+  const isChartPage = !session.settingsOpen && (
+    (session.workspace === "local" && session.localSection === "monitor") ||
+    (session.workspace === "remote" && !!session.activeHost && (session.activeTool === "monitor" || session.activeTool === "network"))
+  );
+  useEffect(() => {
+    if (isChartPage) void queryClient.prefetchQuery(chartEngineQuery);
+  }, [isChartPage]);
 
   function openCreateHost(groupId?: string) {
-    session.setEditingHost("");
-    setCreating({ kind: "host", groupId });
+    session.openHostForm({ kind: "host", groupId });
   }
 
   function openCreateGroup() {
-    session.setEditingHost("");
-    setCreating({ kind: "group" });
+    session.openHostForm({ kind: "group" });
   }
-
-  function closeCreate() {
-    setCreating(null);
-  }
-
-  async function finishCreate() {
-    setCreating(null);
-    await session.refresh();
-  }
-
-  // 编辑打开时关掉创建抽屉，保持互斥
-  useEffect(() => {
-    if (session.editingHost && creating) {
-      setCreating(null);
-    }
-  }, [session.editingHost, creating]);
 
   // 通知页尚未挂载时也保留最后一次点击，包括只有主机名的旧通知。
   const openAlert = useEffectEvent((target: AlertFocus) => {
@@ -178,15 +162,12 @@ function Shell() {
     session.homeView,
   ]);
 
-  const dockMounted = createPresence.mounted || editPresence.mounted;
-
   return (
     <>
       <HostNavigator onReload={() => {
-        if (isReloading.current || refresh.busy) return;
+        if (hostFormSaving.current || isReloading.current || refresh.busy) return;
         isReloading.current = true;
-        setCreating(null);
-        session.setEditingHost("");
+        session.closeHostForm();
         refreshFlash.clear();
         void refresh.run().then((result) => {
           if (result !== "started") refreshFlash.showToast("刷新成功");
@@ -194,70 +175,32 @@ function Shell() {
           refreshFlash.showError("刷新失败，请重试");
         }).finally(() => { isReloading.current = false; });
       }} />
-      <WorkspaceLayout isEditing={dockMounted}>
-          <div className="relative min-h-0 min-w-0 flex-1">
-            {session.settingsOpen ? (
-              <div key="settings" className="motion-fade-in h-full min-h-0">
-                <Suspense fallback={<PageFallback />}>
-                  <SettingsPage />
-                </Suspense>
-              </div>
-            ) : (
-              <WorkspaceBody onCreateHost={openCreateHost} onCreateGroup={openCreateGroup} />
+      <WorkspaceLayout isEditing={!!formTarget && !session.settingsOpen} dock={
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {hostForm && formTarget && (
+              <HostFormSheet key={hostForm.id} target={formTarget} onClose={session.closeHostForm} />
             )}
-            {dockMounted ? (
-              <SheetLayer className="absolute inset-0 z-20 flex justify-end">
-                <SheetOverlay
-                  data-open={
-                    createPresence.visible || editPresence.visible
-                      ? "true"
-                      : "false"
-                  }
-                  aria-label="关闭"
-                  onClick={() => {
-                    if (createOpen) closeCreate();
-                    else session.setEditingHost("");
-                  }}
-                />
-                {createPresence.mounted && createState ? (
-                  <SheetPanel variant="dock"
-                    data-open={createPresence.visible ? "true" : "false"}
-                  >
-                    <HostCreateForm
-                      key={`${createState.kind}:${createState.groupId || ""}`}
-                      kind={createState.kind}
-                      defaultGroupId={createState.groupId}
-                      onClose={closeCreate}
-                      onDone={() => {
-                        void finishCreate();
-                      }}
-                    />
-                  </SheetPanel>
-                ) : null}
-                {editPresence.mounted && editHost ? (
-                  <SheetPanel variant="dock"
-                    data-open={editPresence.visible ? "true" : "false"}
-                  >
-                    <HostEditForm
-                      key={editHost.name}
-                      host={editHost}
-                      onClose={() => session.setEditingHost("")}
-                      onDone={async () => {
-                        session.setEditingHost("");
-                        await session.refresh();
-                      }}
-                    />
-                  </SheetPanel>
-                ) : null}
-              </SheetLayer>
-            ) : null}
-          </div>
+          </AnimatePresence>
+        </Suspense>
+      }>
+        <div className="relative min-h-0 min-w-0 flex-1">
+          {session.settingsOpen ? (
+            <div key="settings" className="motion-fade-in h-full min-h-0">
+              <Suspense fallback={<PageFallback />}>
+                <SettingsPage />
+              </Suspense>
+            </div>
+          ) : (
+            <WorkspaceBody onCreateHost={openCreateHost} onCreateGroup={openCreateGroup} />
+          )}
+        </div>
       </WorkspaceLayout>
       <FlashToaster />
       <DialogHost />
       <HostSetupDialogHost />
-      <AgentInstallDialogHost />
       <HostRenameDialogHost />
+      <AgentInstallDialogHost />
       <UpdateDialog />
       <UpdateCheckFailDialog />
       <UpdateResultDialog />
@@ -299,14 +242,9 @@ function WorkspaceBody({
       </div>
     );
   }
-  const needsSuspense =
-    session.workspace === "notify" ||
-    session.workspace === "config" ||
-    session.workspace === "local" ||
-    !!session.activeHost;
   return (
     <div key={key} className="motion-fade-in h-full min-h-0">
-      {needsSuspense ? <Suspense fallback={<PageFallback />}>{body}</Suspense> : body}
+      <Suspense fallback={<PageFallback />}>{body}</Suspense>
     </div>
   );
 }
@@ -331,7 +269,7 @@ function HostWorkspace() {
   // 先画壳再挂重页：侧栏 / 通栏标签在闸门打开前仍可点
   const isPaneReady = usePaintGate(paneKey);
   return (
-    <div className="workspace-host flex h-full min-h-0 min-w-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div key={paneKey} className={`flex min-h-0 flex-1 flex-col ${paneClass}`}>
         {!isPaneReady ? (
           <div className="py-8 text-center text-sm text-muted" role="status">

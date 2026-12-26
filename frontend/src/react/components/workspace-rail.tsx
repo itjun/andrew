@@ -414,7 +414,7 @@ export function WorkspaceRail() {
             });
         }}
         onTogglePin={(host) => session.togglePin(host)}
-        onEdit={(name) => session.setEditingHost(name)}
+        onEdit={session.hostFormSaving.current ? undefined : name => session.openHostForm({ kind: "edit", name })}
         onDisconnect={(hosts) => {
           for (const name of hosts) session.closeHost(name);
           clearHostSelection();

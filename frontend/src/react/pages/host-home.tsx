@@ -1008,7 +1008,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 ) : null}
                 <HostCardContent name={host.name} entry={hostCards.entries[host.name]} now={hostCards.now}
                   latestAgentVersion={latestAgentVersion.data}
-                  osRelease={session.osRelease[host.name]} onEdit={() => session.setEditingHost(host.name)} />
+                  osRelease={session.osRelease[host.name]} onEdit={() => session.openHostForm({ kind: "edit", name: host.name })} />
               </Card>
             );
           })}
@@ -1359,7 +1359,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps 
                 onClick={() => {
                   const name = hostMenu.host;
                   closeAllMenus();
-                  session.setEditingHost(name);
+                  session.openHostForm({ kind: "edit", name });
                 }}
               />
               <MenuItem

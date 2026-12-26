@@ -1,12 +1,8 @@
-import { Label } from "@/react/components/ui/label";
-import { Input } from "@/react/components/ui/input";
+import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
 import { currentGroupSample, snapshotAlerts } from "@/utils/groupSnapshot";
-import { useWorkbenchState } from "@/react/components/workbench/state";
-/**
- * INTEGRATION: entry 的 GroupPage 改从本文件引入。
- */
+import { create } from "zustand";
 import { useAgentInstall } from "@/react/state/agent-install";
-import { AgentFleetCheckDialog } from "@/react/components/agent-fleet-check-dialog";
+import { AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
 import { AgentInstallProgress } from "@/react/components/agent-install-progress";
 import { Copy } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -26,12 +22,6 @@ import {
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
 import { Badge } from "@/react/components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogTitle,
-} from "@/react/components/ui/dialog";
 import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
@@ -42,14 +32,12 @@ import {
   isMemAlert,
   summarizeDisks,
 } from "@/utils/alerts";
-import { copyText } from "@/utils/clipboard";
+import { copyIpWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr, formatMemCapacity } from "@/utils/format";
 import type { GroupSortValue } from "@/utils/groupTableState";
 
 const COL_ORDER_KEY = "1pannel-group-col-order-v1";
 const TABLE_SORT_KEY = "1pannel-group-table-sort-v1";
-
-const GROUP_NAME_RE = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/;
 
 const GROUP_COL_KEYS = [
   "index",
@@ -253,8 +241,8 @@ function IpCell({ ip, onCopy }: { ip: string; onCopy: (ip: string) => void }) {
   );
 }
 
-const INPUT_CLASS =
-  "h-9 w-full rounded-control px-3 text-sm text-ink";
+// 告警筛选仅在本窗口内按组记忆。
+const useGroupAlerts = create<Record<string, boolean>>(() => ({}));
 
 export function GroupPage({
   onCreateHost,
@@ -263,15 +251,13 @@ export function GroupPage({
 } = {}) {
   const session = useSession();
   const groupId = session.activeGroupId || UNGROUPED_ID;
-  const [onlyAlerts, setOnlyAlerts] = useWorkbenchState(`group-alerts:${groupId}`, false);
+  const isAlertsOnly = useGroupAlerts(state => state[groupId] === true);
   const canEditGroup = groupId !== UNGROUPED_ID;
   const groupLabel = session.groupName(groupId);
-  const hosts = session.hostsOf(groupId);
-  /** 稳定键：避免 hosts 数组每帧新引用导致 effect 空转 */
-  const hostNamesKey = useMemo(
-    () => hosts.map((h) => h.name).join("\0"),
-    [hosts],
-  );
+  const hosts = useMemo(() => session.hostsOf(groupId), [session.hostsOf, groupId]);
+  const hostNames = useMemo(() => hosts.map(host => host.name), [hosts]);
+  /** 分组外的主机变化不需要重查本组状态。 */
+  const hostNamesKey = useMemo(() => hostNames.join("\0"), [hostNames]);
   const [columnOrder, setColumnOrder] = useState<GroupColumnKey[]>(readColumnOrder);
   const [sort, setSort] = useState(readTableSort);
   const [refreshing, setRefreshing] = useState(false);
@@ -284,17 +270,13 @@ export function GroupPage({
 
   const aliveRef = useRef(true);
   const groupIdRef = useRef(groupId);
-  const hostsRef = useRef(hosts);
+  const hostNamesRef = useRef(hostNames);
   groupIdRef.current = groupId;
-  hostsRef.current = hosts;
+  hostNamesRef.current = hostNames;
 
   const installTask = useAgentInstall();
-  const [isAgentCheckOpen, setIsAgentCheckOpen] = useState(false);
   const isInstalling = installTask.phase === "running";
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsSaving, setSettingsSaving] = useState(false);
-  const [settingsName, setSettingsName] = useState("");
-  const [settingsError, setSettingsError] = useState("");
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const overview = useQuery({
     queryKey: ["group-overview", groupId],
@@ -309,7 +291,7 @@ export function GroupPage({
   }, [overview.data]);
 
   const loadAgentStatuses = useCallback(async () => {
-    const names = hostsRef.current.map((h) => h.name);
+    const names = hostNamesRef.current;
     const gid = groupIdRef.current;
     let isFailed = false;
     await Promise.all(
@@ -389,13 +371,9 @@ export function GroupPage({
 
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
 
-  const ipFlashRef = useRef(ipFlash);
-  ipFlashRef.current = ipFlash;
   const copyIp = useCallback((ip: string) => {
-    void copyText(ip)
-      .then(() => ipFlashRef.current.showToast(`已复制 ${ip}`))
-      .catch((err) => ipFlashRef.current.showError(`复制失败: ${formatErr(err)}`));
-  }, []);
+    void copyIpWithFeedback(ip, ipFlash);
+  }, [ipFlash]);
 
   const columns: InteractiveColumn<GroupRow>[] = useMemo(
     () =>
@@ -528,41 +506,6 @@ export function GroupPage({
     }
   }
 
-  function openGroupSettings() {
-    if (!canEditGroup) return;
-    setSettingsName(groupLabel);
-    setSettingsError("");
-    setSettingsOpen(true);
-  }
-
-  async function saveGroupSettings() {
-    if (!canEditGroup || settingsSaving) return;
-    const nextName = settingsName.trim();
-    if (!nextName) {
-      setSettingsError("分组名称不能为空");
-      return;
-    }
-    if (!GROUP_NAME_RE.test(nextName)) {
-      setSettingsError("只允许英文字母、数字和短横线，例如 cdcp-main 或 01-cdcp-main");
-      return;
-    }
-    setSettingsSaving(true);
-    setSettingsError("");
-    try {
-      let effectiveId = groupId;
-      if (nextName !== groupLabel) {
-        effectiveId = await api.renameGroup(groupId, nextName);
-      }
-      setSettingsOpen(false);
-      await session.refresh();
-      if (effectiveId !== groupId) session.openGroup(effectiveId);
-    } catch (err) {
-      setSettingsError(`保存失败: ${formatErr(err)}`);
-    } finally {
-      setSettingsSaving(false);
-    }
-  }
-
   function openAddHost() {
     onCreateHost?.(canEditGroup ? groupId : undefined);
   }
@@ -580,7 +523,7 @@ export function GroupPage({
   }
 
   const alertNames = new Set(hosts.filter(h => { const snap = byName.get(h.name); return !snap?.notInstalled && (overview.isError || !!snap?.error || snapshotAlerts(snap).length > 0); }).map(h => h.name));
-  const visibleRows = rows.filter(row => !onlyAlerts || alertNames.has(row.name));
+  const visibleRows = rows.filter(row => !isAlertsOnly || alertNames.has(row.name));
   return (
     <Page
       title="主机分组"
@@ -590,20 +533,17 @@ export function GroupPage({
       refreshing={refreshing}
     >
       {/* 内容区四周 16px 安全边距：白色平面上直接放扁平表格 */}
-      <div className="workbench-group @container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">
+      <div className="@container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">
         <div className="workbench-group-heading flex flex-wrap items-center justify-between gap-4 pb-1">
           <div className="min-w-0"><h1 className="text-[20px] font-semibold wrap-anywhere">{groupLabel}</h1><p className="mt-1 text-[12px] text-muted">{summaryText}</p></div>
         </div>
-        <div className="workbench-group-toolbar flex items-center gap-2 flex-nowrap overflow-x-auto py-2 px-0 border-y border-line shrink-0 *:shrink-0 focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" role="region" aria-label="分组操作" tabIndex={0}>
-          <Button size="sm" variant="secondary" disabled={!hosts.length || isInstalling} onClick={() => setIsAgentCheckOpen(true)}>
-            检查 Agent
-          </Button>
-          {isAgentCheckOpen ? <AgentFleetCheckDialog hosts={hosts.map(host => host.name)} latestVersion={latestAgentVersion} onClose={() => setIsAgentCheckOpen(false)} /> : null}
+        <div className="flex items-center gap-2 flex-nowrap overflow-x-auto py-2 px-0 border-y border-line shrink-0 *:shrink-0 focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" role="region" aria-label="分组操作" tabIndex={0}>
+          <AgentFleetCheckButton size="sm" disabled={isInstalling} hosts={hostNames} latestVersion={latestAgentVersion} />
           {canEditGroup && (
-            <Button size="sm" variant="secondary" onClick={openGroupSettings}>分组设置</Button>
+            <Button size="sm" variant="secondary" onClick={() => setIsSettingsOpen(true)}>分组设置</Button>
           )}
-          {hosts.length > 0 && <div className="workbench-group-toolbar-section flex items-center gap-2 pl-2 border-l border-line *:shrink-0">
-            <Button size="sm" aria-pressed={onlyAlerts} onClick={() => setOnlyAlerts(!onlyAlerts)}>{onlyAlerts ? "清除告警筛选" : `查看告警 ${alertNames.size}`}</Button>
+          {hosts.length > 0 && <div className="flex items-center gap-2 pl-2 border-l border-line *:shrink-0">
+            <Button size="sm" aria-pressed={isAlertsOnly} onClick={() => useGroupAlerts.setState({ [groupId]: !isAlertsOnly })}>{isAlertsOnly ? "清除告警筛选" : `查看告警 ${alertNames.size}`}</Button>
           </div>}
         </div>
 
@@ -617,7 +557,7 @@ export function GroupPage({
             <InteractiveDataTable
               columns={columns}
               data={visibleRows}
-              empty={onlyAlerts ? "没有符合筛选条件的主机" : "暂无数据"}
+              empty={isAlertsOnly ? "没有符合筛选条件的主机" : "暂无数据"}
               columnOrder={columnOrder}
               sortKey={sort.key}
               sortOrder={sort.order}
@@ -630,42 +570,11 @@ export function GroupPage({
         )}
       </div>
 
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <DialogContent>
-          <DialogTitle>分组设置</DialogTitle>
-          {settingsError ? (
-            <div className="mt-3">
-              <Notice text={settingsError} />
-            </div>
-          ) : null}
-          <div className="mt-4 flex flex-col gap-4">
-            <Label className="block">
-              <span className="mb-1.5 block text-sm text-muted">分组名称</span>
-              <Input
-                className={INPUT_CLASS}
-                value={settingsName}
-                placeholder="如 04-new-group"
-                onChange={(e) => setSettingsName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void saveGroupSettings();
-                }}
-              />
-            </Label>
-          </div>
-          <DialogFooter>
-            <Button disabled={settingsSaving} onClick={() => setSettingsOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="primary"
-              disabled={settingsSaving}
-              onClick={() => void saveGroupSettings()}
-            >
-              {settingsSaving ? "保存中" : "保存"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {isSettingsOpen && canEditGroup ? (
+        <GroupSettingsDialog key={groupId} id={groupId} name={groupLabel}
+          onClose={() => setIsSettingsOpen(false)}
+          onSaved={(nextId) => { if (nextId !== groupId) session.openGroup(nextId); }} />
+      ) : null}
     </Page>
   );
 }

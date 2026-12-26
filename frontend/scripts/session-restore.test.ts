@@ -6,6 +6,7 @@ mock.module("@/api", () => ({ api: {} }));
 mock.module("@wailsio/runtime", () => ({ Events: {} }));
 mock.module("@/react/state/settings", () => ({
   readSettings: () => ({ hostHomeRacks: [] }),
+  updateSettings: () => { throw new Error("恢复会话时不应改写机柜布局"); },
 }));
 
 const { SessionProvider, useSession } = await import("@/react/state/session");

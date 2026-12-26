@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { api, type groups, type sshconfig } from "@/api";
 import { Events } from "@wailsio/runtime";
@@ -17,13 +18,15 @@ import {
   type NormalizedScreen,
 } from "@/utils/lastScreen";
 import { openHostNav } from "@/react/state/host-navigation";
-import { readSettings } from "@/react/state/settings";
+import { readSettings, updateSettings } from "@/react/state/settings";
+import { shallow } from "zustand/vanilla/shallow";
+import { formatErr } from "@/utils/format";
 import { SETTINGS_SECTIONS } from "@/react/lib/settings-model";
 import {
   configSectionFromLegacySettings,
   normalizeConfigSection,
 } from "@/react/lib/config-model";
-import { reconcileHostRacks } from "@/utils/hostRacks";
+import { reconcileHostRacks, type HostRack } from "@/utils/hostRacks";
 import type { PersistTool } from "@/utils/workspaceMigrate";
 import { readPendingFdaFollowUp } from "@/react/components/local/fda-followup";
 import { isMacPlatform } from "@/react/lib/platform";
@@ -322,14 +325,45 @@ async function alignGroupOrder(listed: groups.Group[]): Promise<groups.Group[]> 
   }
 }
 
+type RackOrder =
+  | { kind: "move"; groupId: string; host: string }
+  | { kind: "hosts"; groupId: string; names: string[] }
+  | { kind: "groups"; racks: HostRack[]; ids: string[] };
+
+// 主存储可能已提交，随后同步旧存储才失败。核对时只读，不调用会反写的 alignGroupOrder。
+function verifyRackOrder(order: RackOrder, listed: groups.Group[]) {
+  if (order.kind === "move") {
+    return (listed.find(group => group.hosts?.includes(order.host))?.id || "") === order.groupId;
+  }
+  if (order.kind === "hosts") {
+    return shallow(listed.find(group => group.id === order.groupId)?.hosts, order.names);
+  }
+  const ids = listed.map(group => group.id);
+  const isSaved = shallow(ids, order.ids);
+  const racks = reconcileHostRacks(isSaved ? order.racks : readSettings().hostHomeRacks, ids);
+  if (!isSaved && shallow(ids, racks.flatMap(rack => rack.groups))) return false;
+  // 若期间发生导入、删除等操作，保留机柜及其容量，用实际顺序填回各排。
+  let index = 0;
+  const hostHomeRacks = racks.map(rack => ({ ...rack, groups: rack.groups.map(() => ids[index++]!) }));
+  updateSettings({ hostHomeRacks });
+  return isSaved;
+}
+
+export type CreateTarget = { kind: "host" | "group"; groupId?: string };
+type HostFormRequest = CreateTarget | { kind: "edit"; name: string };
+
 type SessionValue = Nav & {
   hosts: sshconfig.HostConfig[];
+  hostsByName: ReadonlyMap<string, sshconfig.HostConfig>;
   groups: groups.Group[];
   /** 全部主机按首页顺序排列：分组顺序 → 组内顺序，最后是未分组 */
   orderedHosts: sshconfig.HostConfig[];
   osRelease: Record<string, string>;
   loading: boolean;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<Pick<SessionValue, "hosts" | "groups"> | undefined>;
+  rackOrder: RackOrder | "unknown" | null;
+  isOrderLocked: boolean;
+  saveRackOrder: (order: RackOrder, beforeMove?: () => Promise<void>) => Promise<void>;
   setWorkspace: (workspace: Workspace) => void;
   openSettings: (open?: boolean) => void;
   setLocalSection: (section: LocalSection) => void;
@@ -350,8 +384,10 @@ type SessionValue = Nav & {
   hostsOf: (groupId: string) => sshconfig.HostConfig[];
   /** 主机当前所在分组 id；未分组返回空字符串。 */
   groupIdOf: (hostName: string) => string;
-  editingHost: string;
-  setEditingHost: (name: string) => void;
+  hostForm: (HostFormRequest & { id: number }) | null;
+  hostFormSaving: RefObject<boolean>;
+  openHostForm: (target: HostFormRequest) => void;
+  closeHostForm: () => void;
   /** 主机改名后，把导航里按主机名记录的引用（当前主机、已打开、置顶）换成新名。 */
   renameHostRefs: (oldName: string, newName: string) => void;
 };
@@ -364,29 +400,114 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [groups, setGroups] = useState<groups.Group[]>([]);
   const [osRelease, setOsRelease] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
-  const [editingHost, setEditingHostState] = useState("");
-
+  const [hostForm, setHostForm] = useState<SessionValue["hostForm"]>(null);
+  const nextFormId = useRef(0);
+  const hostFormSaving = useRef(false);
   const patch = useCallback((partial: Partial<Nav>) => {
     setNav((prev) => ({ ...prev, ...partial }));
   }, []);
 
+  const [rackOrder, setRackOrder] = useState<SessionValue["rackOrder"]>(null);
+  const pendingOrder = useRef<Promise<void> | null>(null);
+  const uncertainOrder = useRef<RackOrder | null>(null);
+  const activeRefresh = useRef<symbol | null>(null);
+
+  const saveRackOrder = useCallback(async (order: RackOrder, beforeMove?: () => Promise<void>) => {
+    // 表单保存后若写入和回读都超时，只允许核对原来的移动，不能重新保存主机或分组。
+    const isRechecking = !!uncertainOrder.current;
+    if (isRechecking && (beforeMove || order.kind !== "move" || !shallow(uncertainOrder.current, order))) {
+      throw new Error("顺序尚未确认，请先刷新主机列表");
+    }
+    if (pendingOrder.current || activeRefresh.current) throw new Error("主机列表正在更新，请稍后再试");
+    const originalRacks = readSettings().hostHomeRacks;
+    setRackOrder(order);
+    if (order.kind === "hosts") {
+      setGroups(current => current.map(group => group.id === order.groupId ? { ...group, hosts: order.names } : group));
+    }
+
+    // 先登记本次保存。导入配置、跨组移动等触发的刷新要等它结束后再读取成员。
+    const save = Promise.resolve().then(async () => {
+      // 表单需要先保存主机。此时已占用机柜，主机保存失败时也不会误判成分组写入失败。
+      if (order.kind === "move" && beforeMove) await beforeMove();
+      let failure: string | null = null;
+      try {
+        if (order.kind === "move") {
+          if (!isRechecking) await api.assignHost(order.host, order.groupId);
+        } else if (order.kind === "hosts") await api.reorderGroupHosts(order.groupId, order.names);
+        else await api.reorderGroups("", order.ids);
+      } catch (error) {
+        failure = formatErr(error);
+      }
+      // 跨组后的组内顺序由后端决定。这里只取分组，不重载整批主机和图标。
+      if (failure !== null || order.kind === "move") {
+        let listed: groups.Group[];
+        try {
+          listed = (await api.listGroups()).sort((a, b) => a.order - b.order);
+        } catch (readError) {
+          uncertainOrder.current = order;
+          let result = isRechecking ? "移动结果尚未确认" : "移动已提交";
+          if (failure !== null) result = `保存出错：${failure}`;
+          throw new Error(`${result}。回读出错：${formatErr(readError)}。请先刷新主机列表`);
+        }
+        uncertainOrder.current = null;
+        setGroups(listed);
+        const isSaved = verifyRackOrder(order, listed);
+        if (order.kind === "move") {
+          if (failure === null && isSaved) return;
+          const message = isSaved ? "主机已移动，同步出错" : "主机未移至目标分组";
+          throw new Error(failure === null ? message : `${message}：${failure}`);
+        }
+        throw new Error(`${isSaved ? "新顺序已保存，同步出错" : "排序未保存，已恢复实际顺序"}：${failure}`);
+      }
+      if (order.kind === "groups" && readSettings().hostHomeRacks === originalRacks) {
+        const rank = new Map(order.ids.map((id, index) => [id, index]));
+        setGroups(current => current.map(group => ({ ...group, order: rank.get(group.id) ?? group.order }))
+          .sort((a, b) => a.order - b.order));
+        updateSettings({ hostHomeRacks: order.racks });
+      }
+    });
+    const release = () => {
+      pendingOrder.current = null;
+      setRackOrder(uncertainOrder.current ? "unknown" : null);
+    };
+    pendingOrder.current = save.then(release, release);
+    return save;
+  }, []);
+
   const refresh = useCallback(async () => {
+    const request = Symbol();
+    activeRefresh.current = request;
     setLoading(true);
     try {
+      if (pendingOrder.current) await pendingOrder.current;
+      if (activeRefresh.current !== request) return;
       const [nextHosts, listedGroups, icons] = await Promise.all([
         api.listHosts(),
         api.listGroups(),
         api.listHostIcons().catch(() => []),
       ]);
+      if (activeRefresh.current !== request) return;
+      const order = uncertainOrder.current;
+      const nextGroups = order ? listedGroups.sort((a, b) => a.order - b.order) : await alignGroupOrder(listedGroups);
+      if (activeRefresh.current !== request) return;
+      if (order) {
+        verifyRackOrder(order, nextGroups);
+        uncertainOrder.current = null;
+        setRackOrder(null);
+      }
       setHosts(nextHosts);
-      setGroups(await alignGroupOrder(listedGroups));
+      setGroups(nextGroups);
       const map: Record<string, string> = {};
       for (const icon of icons) {
         if (icon.host && icon.osRelease) map[icon.host] = icon.osRelease;
       }
       setOsRelease(map);
+      return { hosts: nextHosts, groups: nextGroups };
     } finally {
-      setLoading(false);
+      if (activeRefresh.current === request) {
+        activeRefresh.current = null;
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -412,6 +533,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [groups],
   );
 
+  const byName = useMemo(() => new Map(hosts.map(host => [host.name, host])), [hosts]);
   const hostsOf = useCallback(
     (groupId: string) => {
       if (groupId === UNGROUPED_ID) {
@@ -419,13 +541,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return hosts.filter((host) => !assigned.has(host.name));
       }
       const names = groups.find((group) => group.id === groupId)?.hosts || [];
-      const byName = new Map(hosts.map((host) => [host.name, host]));
       // 按分组内 hosts 顺序返回，便于拖拽重排后立刻反映
       return names
         .map((name) => byName.get(name))
         .filter((host): host is sshconfig.HostConfig => !!host);
     },
-    [groups, hosts],
+    [groups, hosts, byName],
   );
 
   const groupIdOf = useCallback(
@@ -449,15 +570,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return list;
   }, [groups, hostsOf]);
 
+  const openHostForm = useCallback((target: HostFormRequest) => {
+    if (hostFormSaving.current) return;
+    // 同一类型的抽屉可能还在退场，不能复用上次的表单状态和密码。
+    setHostForm({ ...target, id: ++nextFormId.current });
+  }, []);
+
   const value = useMemo<SessionValue>(
     () => ({
       ...nav,
       hosts,
+      hostsByName: byName,
       groups,
       orderedHosts,
       osRelease,
       loading,
       refresh,
+      rackOrder,
+      isOrderLocked: !!rackOrder || loading,
+      saveRackOrder,
       setWorkspace: (workspace) => patch({ workspace, settingsOpen: false }),
       openSettings: (open = true) =>
         patch(open ? { settingsOpen: true } : { settingsOpen: false }),
@@ -527,7 +658,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       closeHost: (name) => {
         const hostName = name.trim();
         if (!hostName) return;
-        setEditingHostState((current) => (current === hostName ? "" : current));
+        if (!hostFormSaving.current) {
+          setHostForm(current => current?.kind === "edit" && current.name === hostName ? null : current);
+        }
         setNav((prev) => {
           const openedHosts = prev.openedHosts.filter((item) => item.name !== hostName);
           const closingActive = prev.activeHost === hostName;
@@ -579,11 +712,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       groupName,
       hostsOf,
       groupIdOf,
-      editingHost,
-      setEditingHost: (name) => setEditingHostState(name.trim()),
+      hostForm,
+      hostFormSaving,
+      openHostForm,
+      closeHostForm: () => setHostForm(current => current?.id === hostForm?.id ? null : current),
       renameHostRefs: (oldName, newName) => {
         if (!oldName || !newName || oldName === newName) return;
-        setEditingHostState((current) => (current === oldName ? newName : current));
+        // 主机已改名。即使后续读取分组失败，抽屉和各工作区也必须引用同一份主机。
+        setHosts(current => current.map(host => host.name === oldName ? { ...host, name: newName } : host));
+        setGroups(current => current.map(group => group.hosts?.includes(oldName)
+          ? { ...group, hosts: group.hosts.map(name => name === oldName ? newName : name) }
+          : group));
+        setOsRelease(current => {
+          if (!Object.prototype.hasOwnProperty.call(current, oldName)) return current;
+          const { [oldName]: release, ...rest } = current;
+          return { ...rest, [newName]: release };
+        });
+        setHostForm(current => current?.kind === "edit" && current.name === oldName ? { ...current, name: newName } : current);
         setNav((prev) => {
           let activeHost = prev.activeHost;
           if (activeHost === oldName) {
@@ -604,6 +749,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       groupName,
       groups,
       hosts,
+      byName,
       hostsOf,
       orderedHosts,
       loading,
@@ -611,7 +757,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       osRelease,
       patch,
       refresh,
-      editingHost,
+      rackOrder,
+      saveRackOrder,
+      hostForm,
+      openHostForm,
     ],
   );
 
