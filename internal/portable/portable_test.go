@@ -80,6 +80,15 @@ func TestAdaptHostForOS(t *testing.T) {
 	}
 }
 
+func readArchiveFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func TestArchiveRoundTrip(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "b.zip")
 	a := &Archive{Manifest: Manifest{
@@ -95,10 +104,11 @@ func TestArchiveRoundTrip(t *testing.T) {
 	if err := Write(dst, a); err != nil {
 		t.Fatal(err)
 	}
-	if !IsZip(dst) {
+	data := readArchiveFile(t, dst)
+	if !IsZip(data) {
 		t.Fatal("expected zip header")
 	}
-	got, err := Read(dst)
+	got, err := Read(data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,11 +126,11 @@ func TestArchiveRoundTrip(t *testing.T) {
 func TestReadRejectsPlainZip(t *testing.T) {
 	dst := filepath.Join(t.TempDir(), "plain.zip")
 	writeZip(t, dst, map[string]string{"readme.txt": "hi"})
-	if _, err := Read(dst); !errors.Is(err, ErrNotPortable) {
+	if _, err := Read(readArchiveFile(t, dst)); !errors.Is(err, ErrNotPortable) {
 		t.Fatalf("want ErrNotPortable, got %v", err)
 	}
 	writeZip(t, dst, map[string]string{"manifest.json": `{"format":"other"}`})
-	if _, err := Read(dst); !errors.Is(err, ErrNotPortable) {
+	if _, err := Read(readArchiveFile(t, dst)); !errors.Is(err, ErrNotPortable) {
 		t.Fatalf("want ErrNotPortable for foreign manifest, got %v", err)
 	}
 }
@@ -131,7 +141,7 @@ func TestReadRejectsTraversal(t *testing.T) {
 		"manifest.json": `{"format":"andrew-portable","version":2}`,
 		"../evil":       "x",
 	})
-	if _, err := Read(dst); err == nil || !strings.Contains(err.Error(), "非法路径") {
+	if _, err := Read(readArchiveFile(t, dst)); err == nil || !strings.Contains(err.Error(), "非法路径") {
 		t.Fatalf("want traversal error, got %v", err)
 	}
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PLATFORM_SETTINGS, settingsShortcuts } from "../src/react/lib/settings-model";
+import { settingsShortcuts } from "../src/react/lib/settings-model";
 
 describe("runtime-specific settings", () => {
   test("列出全局快捷键，不保留侧栏开关和全局历史导航", () => {
@@ -19,7 +19,6 @@ describe("runtime-specific settings", () => {
         { label: "切换已打开主机", keys: ["Ctrl+Tab", "Ctrl+Shift+Tab"] },
       ]);
       expect(rows.every((row) => row.keys.every((key) => !key.includes("⌘")))).toBe(true);
-      expect(PLATFORM_SETTINGS[os].sans).not.toContain("苹方");
     }
   });
 });

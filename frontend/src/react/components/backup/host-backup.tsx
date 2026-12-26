@@ -1,8 +1,11 @@
 import { Dialogs } from "@wailsio/runtime";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api, type main } from "@/api";
-import { Button } from "@/react/components/ui/button";
+import { isTimeout } from "@/react/lib/host-connection-error";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
+import type { FlashMessage } from "@/react/lib/use-flash-message";
+import { Button, confirmationGuard } from "@/react/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -16,21 +19,38 @@ import { formatErr } from "@/utils/format";
 
 const BACKUP_FILTERS = [{ DisplayName: "Andrew 备份 (*.zip, *.json)", Pattern: "*.zip;*.json" }];
 
-/** 弹出系统保存框，由用户选择位置后导出迁移包；取消时返回 null */
-export async function exportHostBackup(): Promise<string | null> {
-  const msg = await api.pickAndExportBackup();
-  return msg || null;
-}
+const hostBackupKeys = ["host-backup"];
 
-/** 选择要恢复的备份文件；用户取消时返回 null */
-export async function pickHostBackupFile(): Promise<string | null> {
-  const path = await Dialogs.OpenFile({
-    Title: "选择备份文件",
-    CanChooseFiles: true,
-    CanChooseDirectories: false,
-    Filters: BACKUP_FILTERS,
-  });
-  return path || null;
+export function HostBackupActions({ flash }: { flash: FlashMessage }) {
+  const lock = useRef(false);
+  const isBusy = useIsSubmitting(hostBackupKeys);
+  const [path, setPath] = useState<string | null>(null);
+
+  const pick = (action: "export" | "import") => submitOnce(lock, async () => {
+    flash.clear();
+    try {
+      if (action === "export") {
+        const message = await api.pickAndExportBackup();
+        if (message) flash.showToast(message);
+        return;
+      }
+      const file = await Dialogs.OpenFile({
+        Title: "选择备份文件",
+        CanChooseFiles: true,
+        CanChooseDirectories: false,
+        Filters: BACKUP_FILTERS,
+      });
+      if (file) setPath(file);
+    } catch (error) {
+      flash.showError(formatErr(error));
+    }
+  }, hostBackupKeys);
+
+  return <>
+    <Button disabled={isBusy} onClick={pick("export")}>导出…</Button>
+    <Button disabled={isBusy} onClick={pick("import")}>导入…</Button>
+    {path && <HostBackupRestoreDialog path={path} flash={flash} onClose={() => setPath(null)} />}
+  </>;
 }
 
 function osLabel(os?: string): string {
@@ -60,60 +80,67 @@ function restoreSummary(res: main.ImportResult): string {
  * 恢复预览与确认（§7「数据导入 · 批量确认」）：先读迁移包给出摘要，
  * 用户选择同名主机的处理方式后再提交。
  */
-export function HostBackupRestoreDialog({
+function HostBackupRestoreDialog({
   path,
   onClose,
-  onRestored,
-  onError,
+  flash,
 }: {
-  path: string | null;
+  path: string;
   onClose: () => void;
-  onRestored: (message: string) => void;
-  onError: (message: string) => void;
+  flash: FlashMessage;
 }) {
   const session = useSession();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"skip" | "overwrite">("skip");
-  const [busy, setBusy] = useState(false);
+  const [overwriteFor, setOverwriteFor] = useState("");
+  const lock = useRef(false);
+  const isBusy = useIsSubmitting(hostBackupKeys);
   const preview = useQuery({
     queryKey: ["host-backup-preview", path],
-    queryFn: () => api.previewBackup(path as string),
-    enabled: !!path,
+    queryFn: () => api.previewBackup(path),
+    networkMode: "always",
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
     gcTime: 0,
   });
 
-  useEffect(() => {
-    if (path) setMode("skip");
-  }, [path]);
-
-  async function restore() {
-    if (!path) return;
-    setBusy(true);
+  const data = preview.isSuccess && !preview.isFetching ? preview.data : undefined;
+  const restore = submitOnce(lock, async () => {
+    if (!data?.fingerprint) return;
+    flash.clear();
+    let result: main.ImportResult;
     try {
-      const res = await api.restoreBackup(path, mode === "overwrite");
-      onRestored(restoreSummary(res));
-      onClose();
-      await queryClient.invalidateQueries();
-      await session.refresh();
-    } catch (err) {
-      onError(formatErr(err));
-    } finally {
-      setBusy(false);
+      result = await api.restoreBackup(path, overwriteFor === data.fingerprint, data.fingerprint);
+    } catch (error) {
+      const message = formatErr(error);
+      flash.showError(message);
+      if (isTimeout(message) || message.includes("请重新预览后恢复")) {
+        // 指纹或恢复结果不确定时，先重新核对当前的冲突名单。
+        setOverwriteFor("");
+        await preview.refetch();
+      }
+      return;
     }
-  }
+    onClose();
+    flash.showToast(restoreSummary(result));
+    try {
+      await queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== "host-backup-preview" });
+      await session.refresh();
+    } catch (error) {
+      flash.showError(`主机配置已恢复，刷新失败，${formatErr(error)}`);
+    }
+  }, hostBackupKeys);
 
-  const data = preview.data;
   const newHosts = data?.newHosts ?? [];
   const conflicts = data?.conflicts ?? [];
   const keyWrites = data?.keyWrites ?? [];
   const keyRenames = data?.keyRenames ?? [];
   const droppedOptions = data?.droppedOptions ?? [];
   return (
-    <Dialog open={!!path} onOpenChange={(open) => !open && !busy && onClose()}>
+    <Dialog open onOpenChange={(open) => { if (!open && !lock.current) onClose(); }}>
       <DialogContent aria-describedby={undefined} className="w-[min(560px,calc(100vw-32px))]">
         <DialogTitle>恢复主机配置</DialogTitle>
-        <p className="mt-2 truncate font-mono text-xs text-muted" data-tip={path ?? ""} data-tip-overflow="">
+        <p className="mt-2 truncate font-mono text-xs text-muted" data-tip={path} data-tip-overflow="">
           {path}
         </p>
 
@@ -126,7 +153,7 @@ export function HostBackupRestoreDialog({
           <div className="mt-4 flex flex-col gap-4 text-sm">
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               <SummaryRow label="来源">
-                {osLabel(data.sourceOS)} · {formatTime(data.createdAt)}
+                {osLabel(data.sourceOS)} {formatTime(data.createdAt)}
               </SummaryRow>
               <SummaryRow label="主机">
                 <span className="tabular-nums">{data.hosts}</span> 台（新增{" "}
@@ -154,9 +181,9 @@ export function HostBackupRestoreDialog({
                   <span className="font-semibold text-ink">同名主机</span>
                   <RadioGroup
                     aria-label="同名主机处理方式"
-                    value={mode}
-                    onChange={setMode}
-                    disabled={busy}
+                    value={overwriteFor === data.fingerprint ? "overwrite" : "skip"}
+                    onChange={next => setOverwriteFor(next === "overwrite" ? data.fingerprint : "")}
+                    disabled={isBusy}
                     options={[
                       { value: "skip", label: "保留本机" },
                       { value: "overwrite", label: "以备份覆盖" },
@@ -184,11 +211,11 @@ export function HostBackupRestoreDialog({
         ) : null}
 
         <DialogFooter>
-          <Button disabled={busy} onClick={onClose}>
+          <Button disabled={isBusy} onClick={onClose}>
             取消
           </Button>
-          <Button variant="primary" disabled={busy || !data} onClick={() => void restore()}>
-            {busy ? "恢复中" : "恢复"}
+          <Button variant="primary" {...confirmationGuard} disabled={isBusy || !data?.fingerprint} onClick={restore}>
+            {isBusy ? "恢复中" : "恢复"}
           </Button>
         </DialogFooter>
       </DialogContent>

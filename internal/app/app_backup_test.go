@@ -178,7 +178,7 @@ func TestBackupRoundTripAcrossHomes(t *testing.T) {
 	if preview.Hosts != 1 || !preview.IncludesPasswords || len(preview.KeyRenames) != 1 || !preview.KnownHosts {
 		t.Fatalf("preview: %+v", preview)
 	}
-	res, err := (*Backup)(dst).RestoreBackup(zipPath, false)
+	res, err := (*Backup)(dst).RestoreBackup(zipPath, false, preview.Fingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +205,140 @@ func TestBackupRoundTripAcrossHomes(t *testing.T) {
 	}
 }
 
+func TestRestoreRequiresReviewedMigration(t *testing.T) {
+	for _, format := range []string{"zip", "json"} {
+		t.Run(format, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "hosts."+format)
+			write := func(name string) {
+				if format == "json" {
+					writeTestFile(t, path, `{"version":1,"hosts":[{"name":"`+name+`","hostName":"example.invalid","user":"user","port":"22"}]}`, 0600)
+					return
+				}
+				arc := &portable.Archive{Manifest: portable.Manifest{Hosts: []panelstore.PanelHost{
+					{Alias: name, HostName: "example.invalid", User: "user"},
+				}}}
+				if err := portable.Write(path, arc); err != nil {
+					t.Fatal(err)
+				}
+			}
+			home := t.TempDir()
+			a := newBackupTestApp(t, home)
+			b := (*Backup)(a)
+			write("reviewed")
+			preview, err := b.PreviewBackup(path)
+			if err != nil || len(preview.NewHosts) != 1 || preview.NewHosts[0] != "reviewed" {
+				t.Fatalf("预览失败: %v", err)
+			}
+			write("changed")
+			if _, err := b.RestoreBackup(path, false, preview.Fingerprint); err == nil {
+				t.Fatal("不应导入预览后被替换的主机")
+			}
+			if len(a.panelStore.Snapshot().Hosts) != 0 {
+				t.Fatal("拒绝恢复时不应写入主机")
+			}
+			if _, err := os.Stat(filepath.Join(home, ".ssh", "config")); !os.IsNotExist(err) {
+				t.Fatal("拒绝恢复时不应写入 SSH 配置")
+			}
+		})
+	}
+}
+
+func TestRestoreRejectsChangedConflicts(t *testing.T) {
+	a := newBackupTestApp(t, t.TempDir())
+	b := (*Backup)(a)
+	path := filepath.Join(t.TempDir(), "hosts.json")
+	writeTestFile(t, path, `{"version":1,"hosts":[{"name":"web","hostName":"new.invalid","user":"user","port":"22"}]}`, 0600)
+	preview, err := b.PreviewBackup(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, server := range []string{"first.invalid", "second.invalid"} {
+		if err := a.panelStore.Replace(panelstore.State{Hosts: []panelstore.PanelHost{{Alias: "web", HostName: server, User: "user"}}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.generatePanelConfigLocked([]string{}, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.RestoreBackup(path, true, preview.Fingerprint); err == nil {
+			t.Fatal("不能用旧的覆盖选择写入新出现或已被改动的主机")
+		}
+		if host, ok := a.panelStore.GetHost("web"); !ok || host.HostName != server {
+			t.Fatal("已变动的主机被覆盖")
+		}
+		preview, err = b.PreviewBackup(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.RestoreBackup(path, true, ""); err == nil {
+		t.Fatal("缺少预览指纹时必须拒绝恢复")
+	}
+	if _, err := b.RestoreBackup(path, true, preview.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if host, ok := a.panelStore.GetHost("web"); !ok || host.HostName != "new.invalid" {
+		t.Fatal("重新预览后应能正常覆盖")
+	}
+}
+
+func TestRestorePreviewTracksOnlyAffectedGroups(t *testing.T) {
+	a := newBackupTestApp(t, t.TempDir())
+	b := (*Backup)(a)
+	path := filepath.Join(t.TempDir(), "hosts.json")
+	writeTestFile(t, path, `{"version":1,"groups":[{"id":"dev","name":"dev","hosts":["web"]}],"hosts":[{"name":"web","hostName":"new.invalid","groupId":"dev","user":"user","port":"22"}]}`, 0600)
+	state := panelstore.State{Groups: []panelstore.PanelGroup{{ID: "dev", Name: "dev"}}}
+	save := func() {
+		t.Helper()
+		if err := a.panelStore.Replace(state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	preview, err := b.PreviewBackup(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Groups = append(state.Groups, panelstore.PanelGroup{ID: "other", Name: "other"})
+	save()
+	again, err := b.PreviewBackup(path)
+	if err != nil || again.Fingerprint != preview.Fingerprint {
+		t.Fatalf("无关分组不应干扰预览: %v", err)
+	}
+	state.Groups[0].Order = 3
+	save()
+	if _, err := b.RestoreBackup(path, true, preview.Fingerprint); err == nil || !strings.Contains(err.Error(), "重新预览") {
+		t.Fatalf("覆盖前需要重新确认已经变更的分组: %v", err)
+	}
+	if current := a.panelStore.Snapshot(); current.Groups[0].Order != 3 || len(current.Hosts) != 0 {
+		t.Fatal("已撤回的恢复不应改动本机分组或主机")
+	}
+}
+
+func TestRestoreNeverClobbersKeyDestination(t *testing.T) {
+	home := t.TempDir()
+	const rel = ".ssh/id_work"
+	arc := &portable.Archive{}
+	if _, err := arc.AddKey(rel, []byte("incoming"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(home, rel), "local", 0600)
+	plan, err := planRestore(arc, home, "linux")
+	if err != nil || len(plan.keys) != 1 {
+		t.Fatalf("同名密钥应另存: %v", err)
+	}
+	key := plan.keys[0]
+	writeTestFile(t, key.dest, "other", 0600)
+	if _, err := planRestore(arc, home, "linux"); err == nil {
+		t.Error("另存路径已经有其他密钥，恢复计划应停止")
+	}
+	if err := writeKeyFile(key.dest, key.content); err == nil {
+		t.Error("写入计划生成后出现的文件不能被覆盖")
+	}
+	if got, err := os.ReadFile(key.dest); err != nil || string(got) != "other" {
+		t.Error("本机密钥应保持原样")
+	}
+}
+
 func TestRestoreLegacyJSON(t *testing.T) {
 	if _, err := exec.LookPath("ssh"); err != nil {
 		t.Skip("ssh 不可用")
@@ -215,7 +349,11 @@ func TestRestoreLegacyJSON(t *testing.T) {
 	writeTestFile(t, legacy, `{"version":1,"exportedAt":1,
 		"hosts":[{"name":"old","hostName":"10.0.0.9","user":"root","port":"22","identityFile":"/Users/x/.ssh/id_rsa","password":"pw"}],
 		"groups":[{"id":"g_1","name":"dev","order":0,"hosts":["old"]}]}`, 0600)
-	res, err := (*Backup)(a).RestoreBackup(legacy, false)
+	preview, err := (*Backup)(a).PreviewBackup(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := (*Backup)(a).RestoreBackup(legacy, false, preview.Fingerprint)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +367,7 @@ func TestLoadBackupRejectsForeignFiles(t *testing.T) {
 	dir := t.TempDir()
 	notJSON := filepath.Join(dir, "x.json")
 	writeTestFile(t, notJSON, `{"hello":1}`, 0600)
-	if _, _, err := loadBackup(notJSON); err == nil {
+	if _, _, _, err := loadBackup(notJSON); err == nil {
 		t.Fatal("expected rejection")
 	}
 }

@@ -4,12 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import appIcon from "@/react/assets/appicon.png";
-import {
-  HostBackupRestoreDialog,
-  exportHostBackup,
-  pickHostBackupFile,
-} from "@/react/components/backup/host-backup";
-import { Label } from "@/react/components/ui/label";
+import { HostBackupActions } from "@/react/components/backup/host-backup";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
 import { RadioGroup } from "@/react/components/ui/radio-group";
@@ -51,7 +46,6 @@ export function SettingsPage() {
   }));
   const os = detectAppOs();
   const flash = useFlashMessage();
-  const [restorePath, setRestorePath] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const launchAtLogin = useQuery({
     queryKey: ["launch-at-login"],
@@ -114,12 +108,6 @@ export function SettingsPage() {
   return (
     <Page key={session.settingsSection} title="设置" heading={false} flush scrollLabel="设置内容" onRefresh={async () => { await queryClient.refetchQueries({ type: "active" }, { throwOnError: true }); return true; }}>
       <div className="settings-page @container/settings w-full min-w-0 flex-none p-6">
-        <HostBackupRestoreDialog
-          path={restorePath}
-          onClose={() => setRestorePath(null)}
-          onRestored={(message) => flash.showToast(message)}
-          onError={(message) => flash.showError(message)}
-        />
 
         {session.settingsSection === "look" ? <SettingsSectionBlock id="look" actions={resetButton}>
             <SettingRow label="主题">
@@ -180,28 +168,7 @@ export function SettingsPage() {
               <Button onClick={() => void egress.refetch()}>刷新</Button>
             </SettingRow>
             <SettingRow label="主机配置">
-              <Button
-                onClick={() => {
-                  void exportHostBackup()
-                    .then((msg) => {
-                      if (msg) flash.showToast(msg);
-                    })
-                    .catch((error) => flash.showError(formatErr(error)));
-                }}
-              >
-                导出…
-              </Button>
-              <Button
-                onClick={() => {
-                  void pickHostBackupFile()
-                    .then((path) => {
-                      if (path) setRestorePath(path);
-                    })
-                    .catch((error) => flash.showError(formatErr(error)));
-                }}
-              >
-                导入…
-              </Button>
+              <HostBackupActions flash={flash} />
             </SettingRow>
             <SettingRow label="运行">
               <Button onClick={() => void Events.Emit("app-restart")}>重启应用</Button>
@@ -282,7 +249,7 @@ function AboutSection() {
       </SettingRow>
       {row("版权", info?.copyright)}
       {row("版本", info?.version)}
-      {row("构建提交", info?.commit ? `${info.commit}${info.commitTime ? ` · ${info.commitTime}` : ""}` : undefined)}
+      {row("构建提交", info?.commit ? `${info.commit}${info.commitTime ? ` ${info.commitTime}` : ""}` : undefined)}
       {row("运行环境", info ? `${info.os} / ${info.arch}` : undefined)}
       {row("编译工具链", info?.goVersion)}
       {row("内置 Agent", info?.agentVer ? `v${info.agentVer}` : undefined)}
@@ -332,7 +299,7 @@ function UpdateSettingRows() {
     else if (state.hasUpdate)
       hint = `发现新版本 ${state.latest}${state.mandatory ? "（必须更新）" : ""}`;
     else if (state.checkFailed) hint = `检查失败：${state.error || "连不上更新源"}`;
-    else if (state.lastChecked) hint = `已是最新版本 · 上次检查 ${formatCheckTime(state.lastChecked)}`;
+    else if (state.lastChecked) hint = `已是最新版本。上次检查 ${formatCheckTime(state.lastChecked)}`;
     else hint = "尚未检查";
   }
   const checkFailed = !!state?.enabled && (!!checkError || !!state?.checkFailed);
@@ -544,6 +511,7 @@ function FontSettingRow({
         aria-label={label}
         className="w-[280px] max-w-full min-w-40"
         value={selectValue}
+        onReselect={next => { if (next === CUSTOM_FONT_OPTION) setPanelOpen(true); }}
         options={[
           ...options.map((font) => ({ value: font.value, label: font.label })),
           { value: CUSTOM_FONT_OPTION, label: "自定义…" },
@@ -590,7 +558,7 @@ function SansFontPreview() {
 }
 
 function MonoFontPreview() {
-  return <span className="font-mono">127.0.0.1:22 · /etc/nginx/nginx.conf</span>;
+  return <span className="font-mono">127.0.0.1:22 /etc/nginx/nginx.conf</span>;
 }
 
 function ShortcutKeys({ keys }: { keys: string[] }) {

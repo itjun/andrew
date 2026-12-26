@@ -1,5 +1,9 @@
 import { formatErr } from "@/utils/format";
 
+export function isTimeout(message: string) {
+  return /deadline exceeded|timed? out|timeout|超时/i.test(message);
+}
+
 /** 只根据已知失败阶段给建议；裸超时不能据此断定 SSH 正常或 Agent 未安装。 */
 export function hostConnectionError(error: unknown): { title: string; hint: string } {
   const detail = formatErr(error);
@@ -27,7 +31,7 @@ export function hostConnectionError(error: unknown): { title: string; hint: stri
   if (/connection refused/i.test(detail)) {
     return { title: "SSH 端口拒绝连接", hint: "核对主机地址和 SSH 端口，检查远端 SSH 服务是否运行，以及防火墙是否允许访问。" };
   }
-  if (/deadline exceeded|timed? out|timeout|超时/i.test(detail)) {
+  if (isTimeout(detail)) {
     return { title: "连接或采集超时", hint: "检查 VPN 和网络是否稳定。终端 SSH 能连接时，点击“检查 Agent”，继续核对服务、SSH 转发和采集状态。" };
   }
   return { title: "连接或采集失败", hint: "请点击“检查 Agent”查看服务、通信和采集的具体结果，也可打开终端核对该主机的 SSH 连接。" };

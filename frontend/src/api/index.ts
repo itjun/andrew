@@ -559,8 +559,8 @@ const apiImpl = {
   /** 读取迁移包，返回恢复预览 */
   previewBackup: (path: string): Promise<main.BackupPreview> => must(Backup.PreviewBackup(path)),
   /** 从迁移包恢复；overwrite=true 时同名主机以备份为准 */
-  restoreBackup: (path: string, overwrite: boolean): Promise<main.ImportResult> =>
-    must(Backup.RestoreBackup(path, overwrite)),
+  restoreBackup: (path: string, overwrite: boolean, fingerprint: string): Promise<main.ImportResult> =>
+    must(Backup.RestoreBackup(path, overwrite, fingerprint)),
 };
 
 /** 包一层，只为数后台调用次数，不改变各方法的参数和返回值 */

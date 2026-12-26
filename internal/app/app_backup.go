@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,6 +28,7 @@ const maxKeyFileSize = 1 << 20
 
 // BackupPreview 恢复前的预览信息
 type BackupPreview struct {
+	Fingerprint       string   `json:"fingerprint"`
 	Format            string   `json:"format"` // zip / legacy-json
 	Version           int      `json:"version"`
 	SourceOS          string   `json:"sourceOS"`
@@ -244,7 +246,7 @@ func (s *Backup) PreviewBackup(path string) (*BackupPreview, error) {
 	if a == nil || a.panelStore == nil {
 		return nil, fmt.Errorf("Panel 主机存储未初始化")
 	}
-	arc, format, err := loadBackup(path)
+	arc, format, fingerprint, err := loadBackup(path)
 	if err != nil {
 		return nil, err
 	}
@@ -256,9 +258,15 @@ func (s *Backup) PreviewBackup(path string) (*BackupPreview, error) {
 	if err != nil {
 		return nil, err
 	}
-	local := hostNameSet(a.panelStore.Snapshot().Hosts)
+	state := a.panelStore.Snapshot()
+	local := hostNameSet(state.Hosts)
+	fingerprint, err = plan.fingerprint(fingerprint, state)
+	if err != nil {
+		return nil, err
+	}
 	preview := &BackupPreview{
-		Format: format, Version: arc.Manifest.Version, SourceOS: arc.Manifest.SourceOS,
+		Fingerprint: fingerprint,
+		Format:      format, Version: arc.Manifest.Version, SourceOS: arc.Manifest.SourceOS,
 		CreatedAt: arc.Manifest.CreatedAt, Hosts: len(plan.hosts), Groups: len(plan.groups),
 		Keys: len(arc.Manifest.Keys), KnownHosts: len(plan.knownHosts) > 0,
 		NewHosts: []string{}, Conflicts: []string{},
@@ -287,12 +295,12 @@ func (s *Backup) PreviewBackup(path string) (*BackupPreview, error) {
 //
 // 恢复前会先吸收本机 SSH 配置的外部修改并做本地快照；生成配置失败时回滚 Panel 数据。
 // 恢复不做连接测试，换机后部分主机暂时不可达不影响恢复。
-func (s *Backup) RestoreBackup(path string, overwrite bool) (*ImportResult, error) {
+func (s *Backup) RestoreBackup(path string, overwrite bool, fingerprint string) (*ImportResult, error) {
 	a := (*App)(s)
 	if a == nil || a.panelStore == nil {
 		return nil, fmt.Errorf("Panel 主机存储未初始化")
 	}
-	arc, _, err := loadBackup(path)
+	arc, _, actual, err := loadBackup(path)
 	if err != nil {
 		return nil, err
 	}
@@ -300,13 +308,26 @@ func (s *Backup) RestoreBackup(path string, overwrite bool) (*ImportResult, erro
 	if err != nil {
 		return nil, fmt.Errorf("无法获取用户主目录: %w", err)
 	}
+	a.panelConfigMu.Lock()
+	defer a.panelConfigMu.Unlock()
 	plan, err := planRestore(arc, home, runtime.GOOS)
 	if err != nil {
 		return nil, err
 	}
-
-	a.panelConfigMu.Lock()
-	defer a.panelConfigMu.Unlock()
+	current := a.panelStore.Snapshot()
+	checkPreview := func() error {
+		token, err := plan.fingerprint(actual, current)
+		if err != nil {
+			return err
+		}
+		if fingerprint == "" || fingerprint != token {
+			return fmt.Errorf("主机迁移包或本机配置已变化，请重新预览后恢复")
+		}
+		return nil
+	}
+	if err := checkPreview(); err != nil {
+		return nil, err
+	}
 	if diff, err := a.comparePanelConfigLocked(); err != nil {
 		return nil, err
 	} else if diff.HasChanges() {
@@ -316,6 +337,10 @@ func (s *Backup) RestoreBackup(path string, overwrite bool) (*ImportResult, erro
 		}
 		if imported.NeedsReview {
 			return nil, fmt.Errorf("本机 SSH 配置有待确认的外部修改，请先在配置中心处理后再恢复")
+		}
+		current = a.panelStore.Snapshot()
+		if err := checkPreview(); err != nil {
+			return nil, err
 		}
 	}
 	if err := a.backupPanelStateLocked(); err != nil {
@@ -333,7 +358,6 @@ func (s *Backup) RestoreBackup(path string, overwrite bool) (*ImportResult, erro
 		res.Keys++
 	}
 
-	current := a.panelStore.Snapshot()
 	next := mergeRestore(current, plan, overwrite, res)
 	if err := a.panelStore.Replace(next); err != nil {
 		return nil, err
@@ -394,6 +418,39 @@ type restorePlan struct {
 	knownHosts []byte
 }
 
+// 指纹只覆盖这次恢复会影响的本机记录。重读同一文件时，不能把旧的覆盖选择带给新主机。
+func (p *restorePlan) fingerprint(file string, state panelstore.State) (string, error) {
+	targets := hostNameSet(p.hosts)
+	var conflicts []panelstore.PanelHost
+	for _, host := range state.Hosts {
+		if targets[host.Alias] {
+			conflicts = append(conflicts, host)
+		}
+	}
+	groupIDs := make(map[string]bool, len(p.groups))
+	for _, group := range p.groups {
+		groupIDs[group.ID] = true
+	}
+	for _, host := range p.hosts {
+		groupIDs[host.GroupID] = true
+	}
+	var groups []panelstore.PanelGroup
+	for _, group := range state.Groups {
+		if groupIDs[group.ID] {
+			groups = append(groups, group)
+		}
+	}
+	var keys []string
+	for _, key := range p.keys {
+		keys = append(keys, key.display)
+	}
+	data, err := json.Marshal([]any{file, conflicts, groups, keys, p.renames})
+	if err != nil {
+		return "", err
+	}
+	return panelstore.SHA256(data), nil
+}
+
 // planRestore 计算恢复动作：私钥落盘位置（同名不同内容时另存并改写引用）、
 // 适配目标系统后的主机列表。只读本机文件，不做任何写入。
 func planRestore(arc *portable.Archive, home, targetOS string) (*restorePlan, error) {
@@ -437,9 +494,16 @@ func planRestore(arc *portable.Archive, home, targetOS string) (*restorePlan, er
 			plan.renames = append(plan.renames, fmt.Sprintf("~/%s -> ~/%s", rel, newRel))
 			rel = newRel
 			dest = filepath.Join(home, filepath.FromSlash(rel))
-			if existing, err := os.ReadFile(dest); err == nil && bytes.Equal(existing, content) {
+			if existing, err := os.ReadFile(dest); err == nil {
+				if !bytes.Equal(existing, content) {
+					return nil, fmt.Errorf("另存密钥的路径 ~/%s 已被占用，请重新预览后恢复", rel)
+				}
 				continue
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return nil, fmt.Errorf("检查密钥 ~/%s 失败: %w", rel, err)
 			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("检查密钥 ~/%s 失败: %w", rel, err)
 		}
 		plan.keys = append(plan.keys, keyWrite{dest: dest, content: content, display: "~/" + rel})
 	}
@@ -553,31 +617,35 @@ func sanitizeGroupParents(list []panelstore.PanelGroup) []panelstore.PanelGroup 
 }
 
 // loadBackup 按文件头识别格式：zip 迁移包或旧版单 JSON 备份
-func loadBackup(path string) (*portable.Archive, string, error) {
+func loadBackup(path string) (*portable.Archive, string, string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return nil, "", fmt.Errorf("备份文件路径不能为空")
+		return nil, "", "", fmt.Errorf("备份文件路径不能为空")
 	}
-	if portable.IsZip(path) {
-		arc, err := portable.Read(path)
-		if err != nil {
-			return nil, "", err
-		}
-		return arc, "zip", nil
-	}
-	b, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
-		return nil, "", fmt.Errorf("读取备份文件失败: %w", err)
+		return nil, "", "", fmt.Errorf("读取备份文件失败: %w", err)
+	}
+	defer file.Close()
+	// 同一份内容用于计算指纹和解析，避免检查与使用之间重新打开文件。
+	const maxSize = 256 << 20
+	b, err := io.ReadAll(io.LimitReader(file, maxSize+1))
+	if err != nil {
+		return nil, "", "", fmt.Errorf("读取备份文件失败: %w", err)
+	}
+	if len(b) > maxSize {
+		return nil, "", "", fmt.Errorf("备份文件过大")
+	}
+	if portable.IsZip(b) {
+		arc, err := portable.Read(b)
+		return arc, "zip", panelstore.SHA256(b), err
 	}
 	var data legacyBackupData
 	if err := json.Unmarshal(b, &data); err != nil || data.Version != 1 {
-		return nil, "", portable.ErrNotPortable
+		return nil, "", "", portable.ErrNotPortable
 	}
 	arc, err := legacyToArchive(&data)
-	if err != nil {
-		return nil, "", err
-	}
-	return arc, "legacy-json", nil
+	return arc, "legacy-json", panelstore.SHA256(b), err
 }
 
 // legacyToArchive 把 v1 JSON 备份转换为迁移包结构。来源 home 未知，
@@ -626,11 +694,22 @@ func writeKeyFile(dest string, content []byte) error {
 	if isPub {
 		perm = 0644
 	}
-	if err := os.WriteFile(dest, content, perm); err != nil {
-		return fmt.Errorf("写入密钥 %s 失败: %w", dest, err)
+	// 预览后即便有其他程序抢先创建文件，也不能截断它或跟随新建的符号链接。
+	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("密钥路径 %s 已被占用，请重新预览后恢复", dest)
 	}
-	if err := os.Chmod(dest, perm); err != nil {
-		return fmt.Errorf("设置密钥权限 %s 失败: %w", dest, err)
+	if err != nil {
+		return fmt.Errorf("创建密钥 %s 失败: %w", dest, err)
+	}
+	if err = file.Chmod(perm); err == nil {
+		_, err = file.Write(content)
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return fmt.Errorf("写入密钥 %s 失败: %w", dest, err)
 	}
 	if isPub {
 		return nil

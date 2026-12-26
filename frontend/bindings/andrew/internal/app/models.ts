@@ -176,6 +176,8 @@ export interface ApplicationPreferences {
  * BackupPreview 恢复前的预览信息
  */
 export interface BackupPreview {
+    "fingerprint": string;
+
     /**
      * zip / legacy-json
      */

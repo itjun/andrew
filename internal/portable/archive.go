@@ -187,13 +187,12 @@ func Write(dst string, a *Archive) error {
 }
 
 // Read 读取并校验迁移包。条目名越界、manifest 缺失或格式不符均报错。
-func Read(src string) (*Archive, error) {
-	zr, err := zip.OpenReader(src)
+func Read(data []byte) (*Archive, error) {
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNotPortable, err)
 	}
-	defer zr.Close()
-	return readZip(&zr.Reader)
+	return readZip(zr)
 }
 
 func readZip(zr *zip.Reader) (*Archive, error) {
@@ -276,17 +275,8 @@ func writeEntry(zw *zip.Writer, name string, content []byte) error {
 }
 
 // IsZip 依据文件头判断是否 zip（不依赖后缀）
-func IsZip(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	head := make([]byte, 4)
-	if _, err := io.ReadFull(f, head); err != nil {
-		return false
-	}
-	return bytes.Equal(head, []byte("PK\x03\x04")) || bytes.Equal(head, []byte("PK\x05\x06"))
+func IsZip(data []byte) bool {
+	return bytes.HasPrefix(data, []byte("PK\x03\x04")) || bytes.HasPrefix(data, []byte("PK\x05\x06"))
 }
 
 // MergeKnownHosts 把 incoming 中本地没有的条目追加到 local 末尾，返回新内容与新增行数。

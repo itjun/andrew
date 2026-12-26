@@ -12,6 +12,7 @@ Object.defineProperty(navigator, "userAgent", { configurable: true, value: os ==
 localStorage.setItem("1pannel-react-nav", JSON.stringify({ workspace: "remote", settingsOpen: true, settingsSection: params.get("section") || "look" }));
 let launchAtLogin = params.get("startup") !== "off";
 let operation = "尚无原生写入";
+let fontReads = 0;
 const record = (value: string) => { operation = value; window.dispatchEvent(new Event("settings-qa-operation")); };
 Object.assign(api, {
   listHosts: async () => [], listGroups: async () => [], listHostIcons: async () => [],
@@ -33,17 +34,20 @@ Object.assign(api, {
   getAppInfo: async () => ({ appName: "Andrew", description: "桌面运维工作台", version: "开发版", os: os === "mac" ? "darwin" : os === "win" ? "windows" : "linux", arch: "arm64", copyright: "Andrew", goVersion: "go1.25", commit: "本地验证", agentVer: "1.0" }),
   setThemeAppearance: async () => {},
   setNotifySubs: async () => {},
-  listSystemFonts: async () => [{ family: "Fixture Sans", monospace: false }, { family: "Fixture Mono", monospace: true }],
-  checkUpdate: async () => ({ enabled: true, autoCheck: true, status: "idle", lastChecked: new Date().toISOString() }),
+  listSystemFonts: async () => {
+    document.documentElement.dataset.fontReads = String(++fontReads);
+    return [{ family: "Fixture Sans", monospace: false }, { family: "Fixture Mono", monospace: true }];
+  },
+  getUpdateState: async () => ({ enabled: true, autoCheck: true, status: "idle", latest: "1.0.0" }),
+  checkUpdate: async () => ({ enabled: true, autoCheck: true, status: "idle", latest: "1.0.0", lastChecked: new Date().toISOString() }),
   setUpdateAutoCheck: async (value: boolean) => record(`自动更新：${value}`),
   openExternalURL: async () => record("外部链接"),
 });
 const { updateSettings } = await import("@/react/state/settings");
 if (params.has("theme")) updateSettings({ appearance: params.get("theme") as "light" | "dark" | "system" });
 const { setUpdateState } = await import("@/react/state/app-update");
-setUpdateState({ enabled: true, autoCheck: true, status: "idle" } as never);
+setUpdateState({ enabled: true, autoCheck: true, status: "idle", latest: "1.0.0" } as never);
 const { SessionProvider, useSession } = await import("@/react/state/session");
-const { SidebarProvider } = await import("@/react/state/sidebar");
 const { PageRefreshProvider } = await import("@/react/state/page-refresh");
 const { WorkspaceLayout } = await import("@/react/components/workspace-layout");
 const { SettingsPage } = await import("@/react/pages/settings-page");
@@ -88,7 +92,7 @@ function Fixture() {
         {session.settingsOpen && !isMonitor ? <SettingsPage /> : <PaletteMonitorFixture />}
       </div>
     </WorkspaceLayout>
-    <button className="absolute right-4 bottom-4 z-30 bg-surface p-2 text-sm text-accent" onClick={() => { session.openSettings(true); setIsMonitor(!isMonitor); }}>{isMonitor ? "返回外观设置" : "查看监控示例"}</button>
+    <button className="absolute bottom-4 z-30 bg-surface p-2 text-sm text-accent" style={{ right: "1rem" }} onClick={() => { session.openSettings(true); setIsMonitor(!isMonitor); }}>{isMonitor ? "返回外观设置" : "查看监控示例"}</button>
     <output className="sr-only" aria-label="隔离操作结果">{last}</output>
     <output className="sr-only" aria-label="导航历史分区">{session.settingsSection}</output>
   </>;
@@ -96,4 +100,4 @@ function Fixture() {
 }
 const root = createRoot(document.getElementById("app")!);
 import.meta.hot?.dispose(() => root.unmount());
-root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionProvider><PageRefreshProvider><SidebarProvider><Fixture /></SidebarProvider></PageRefreshProvider></SessionProvider></QueryClientProvider>);
+root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><SessionProvider><PageRefreshProvider><Fixture /></PageRefreshProvider></SessionProvider></QueryClientProvider>);

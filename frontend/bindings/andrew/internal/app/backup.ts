@@ -99,8 +99,8 @@ export function RestoreApplicationData(path: string, fingerprint: string, prefer
  * 恢复前会先吸收本机 SSH 配置的外部修改并做本地快照；生成配置失败时回滚 Panel 数据。
  * 恢复不做连接测试，换机后部分主机暂时不可达不影响恢复。
  */
-export function RestoreBackup(path: string, overwrite: boolean): $CancellablePromise<$models.ImportResult | null> {
-    return $Call.ByID(2816047098, path, overwrite);
+export function RestoreBackup(path: string, overwrite: boolean, fingerprint: string): $CancellablePromise<$models.ImportResult | null> {
+    return $Call.ByID(2816047098, path, overwrite, fingerprint);
 }
 
 export function RestoredApplicationPreferences(): $CancellablePromise<$models.ApplicationPreferences | null> {
