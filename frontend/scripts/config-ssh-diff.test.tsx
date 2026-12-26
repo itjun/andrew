@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 
 mock.module("../src/react/state/session", () => ({ useSession: () => ({ configSection: "ssh" }) }));
-mock.module("../src/react/components/host-tool-tabs", () => ({ useIsHostWorkspace: () => false }));
 const { ConfigDataPage } = await import("../src/react/pages/config-data");
 const { HostSshConfigNotice } = await import("../src/react/components/host-ssh-config-notice");
 const { PageRefreshProvider } = await import("../src/react/state/page-refresh");

@@ -1,3 +1,5 @@
+import { lcs } from "fast-myers-diff";
+
 export type TextDiffLine = {
   kind: "same" | "removed" | "added";
   text: string;
@@ -5,74 +7,62 @@ export type TextDiffLine = {
   afterLine?: number;
 };
 
+/** 先排除另一侧没有的行。只把可能相同的行号交给 Myers，保留原文位置用于回填。 */
+function candidateIndices(lines: string[], other: string[]) {
+  const present = new Set(other);
+  const indices: number[] = [];
+  lines.forEach((line, i) => {
+    if (present.has(line)) indices.push(i);
+  });
+  return indices;
+}
+
 /** 保留换行符参与比较，避免把空文件、末尾换行和 CRLF 的变化漏掉。 */
 export function diffTextLines(before: string, after: string): TextDiffLine[] {
   const left = before.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
   const right = after.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
+  const a = candidateIndices(left, right);
+  const b = candidateIndices(right, left);
   const rows: TextDiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  function append(kind: TextDiffLine["kind"]) {
-    rows.push({
-      kind,
-      text: kind === "added" ? right[j] : left[i],
-      beforeLine: kind === "added" ? undefined : i + 1,
-      afterLine: kind === "removed" ? undefined : j + 1,
-    });
-    if (kind !== "added") i++;
-    if (kind !== "removed") j++;
-  }
-  while (i < left.length && j < right.length && left[i] === right[j]) append("same");
-  let leftEnd = left.length;
-  let rightEnd = right.length;
-  while (leftEnd > i && rightEnd > j && left[leftEnd - 1] === right[rightEnd - 1]) {
-    leftEnd--;
-    rightEnd--;
-  }
-  const height = leftEnd - i;
-  const width = rightEnd - j;
-  // 限制比较矩阵，极大的改写区直接展示整段删除/新增，避免阻塞阅读页。
-  if ((height + 1) * (width + 1) > 1_000_000) {
-    while (i < leftEnd) append("removed");
-    while (j < rightEnd) append("added");
-  } else {
-    const startI = i;
-    const startJ = j;
-    const stride = width + 1;
-    const lengths = new Uint32Array((height + 1) * stride);
-    for (let a = height - 1; a >= 0; a--) {
-      for (let b = width - 1; b >= 0; b--) {
-        lengths[a * stride + b] = left[startI + a] === right[startJ + b]
-          ? lengths[(a + 1) * stride + b + 1] + 1
-          : Math.max(lengths[(a + 1) * stride + b], lengths[a * stride + b + 1]);
-      }
+  let i = 0, j = 0;
+  function changesTo(endLeft: number, endRight: number) {
+    while (i < endLeft) {
+      rows.push({ kind: "removed", text: left[i], beforeLine: i + 1 });
+      i++;
     }
-    while (i < leftEnd && j < rightEnd) {
-      if (left[i] === right[j]) append("same");
-      else if (lengths[(i - startI + 1) * stride + j - startJ] >= lengths[(i - startI) * stride + j - startJ + 1]) append("removed");
-      else append("added");
+    while (j < endRight) {
+      rows.push({ kind: "added", text: right[j], afterLine: j + 1 });
+      j++;
     }
-    while (i < leftEnd) append("removed");
-    while (j < rightEnd) append("added");
   }
-  while (i < left.length && j < right.length) append("same");
+  for (const [x, y, count] of lcs(a, b, (u, v) => left[a[u]] === right[b[v]])) {
+    for (let k = 0; k < count; k++) {
+      changesTo(a[x + k], b[y + k]);
+      rows.push({ kind: "same", text: left[i], beforeLine: i + 1, afterLine: j + 1 });
+      i++;
+      j++;
+    }
+  }
+  changesTo(left.length, right.length);
   return rows;
 }
 
 /** 差异前后各保留三行上下文，连续的相同行用数量代替。 */
 export function diffContext(rows: TextDiffLine[]): (TextDiffLine | number)[] {
-  const visible = new Set<number>();
-  rows.forEach((row, index) => {
-    if (row.kind === "same") return;
-    for (let i = Math.max(0, index - 3); i <= Math.min(rows.length - 1, index + 3); i++) visible.add(i);
-  });
   const result: (TextDiffLine | number)[] = [];
-  let skipped = 0;
-  rows.forEach((row, index) => {
-    if (!visible.has(index)) { skipped++; return; }
-    if (skipped) { result.push(skipped); skipped = 0; }
-    result.push(row);
-  });
-  if (skipped) result.push(skipped);
+  let i = 0;
+  while (i < rows.length) {
+    if (rows[i].kind !== "same") {
+      result.push(rows[i++]);
+      continue;
+    }
+    const start = i;
+    while (i < rows.length && rows[i].kind === "same") i++;
+    const from = start === 0 ? start : Math.min(start + 3, i);
+    const to = i === rows.length ? i : Math.max(from, i - 3);
+    result.push(...rows.slice(start, from));
+    if (to > from) result.push(to - from);
+    result.push(...rows.slice(to, i));
+  }
   return result;
 }

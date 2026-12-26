@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from "react";
+import { memo, type CSSProperties } from "react";
 import { textReaderStyles } from "@/react/components/text-reader";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { paletteTokens } from "@/react/lib/color-palettes";
@@ -6,11 +6,14 @@ import { diffContext, diffTextLines } from "@/react/lib/text-diff";
 
 const lineNumberClass = "w-[1%] min-w-12 px-3 text-right text-muted select-none";
 
-export function SshConfigDiff({ before, after }: { before: string; after: string }) {
-  const rows = useMemo(() => diffTextLines(before, after), [before, after]);
-  const context = useMemo(() => diffContext(rows), [rows]);
-  const removed = rows.filter((row) => row.kind === "removed").length;
-  const added = rows.filter((row) => row.kind === "added").length;
+export const SshConfigDiff = memo(function SshConfigDiff({ before, after }: { before: string; after: string }) {
+  const rows = diffTextLines(before, after);
+  const context = diffContext(rows);
+  let removed = 0, added = 0;
+  for (const row of rows) {
+    if (row.kind === "removed") removed++;
+    if (row.kind === "added") added++;
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-graphite text-graphite-text" style={paletteTokens("dark") as CSSProperties}>
       <div className="flex shrink-0 flex-wrap gap-x-6 gap-y-2 bg-raised px-3 py-2 text-[12px]">
@@ -39,7 +42,7 @@ export function SshConfigDiff({ before, after }: { before: string; after: string
                 {row.kind === "removed" ? "−" : row.kind === "added" ? "+" : ""}
               </TableCell>
               <TableCell className="px-3 whitespace-pre [tab-size:4]">
-                <code className="[font:inherit]">{row.text.replace(/[\r\n]+$/, "") || " "}</code>
+                <code className="select-text [font:inherit]">{row.text.replace(/[\r\n]+$/, "") || " "}</code>
                 {row.kind !== "same" && (!row.text.endsWith("\n") || row.text.endsWith("\r\n")) ? (
                   <small className="ml-4 font-sans text-xs leading-[normal] text-muted">{row.text.endsWith("\r\n") ? "CRLF" : row.text.endsWith("\r") ? "CR" : "无末尾换行"}</small>
                 ) : null}
@@ -51,4 +54,4 @@ export function SshConfigDiff({ before, after }: { before: string; after: string
       </div>
     </div>
   );
-}
+});
