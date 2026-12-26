@@ -21,8 +21,7 @@ mock.module("../src/react/components/local/use-local-metrics", () => ({
   useLocalMetrics: () => ({ overview: data, error: null, sampledAt: 1800000000000, cpuSeries: [], memSeries: [], loadSeries: [] }),
   refreshLocalMetrics: async () => {},
 }));
-mock.module("../src/react/components/host-tool-tabs", () => ({ useIsHostWorkspace: () => true }));
-mock.module("../src/react/state/session", () => ({ useSession: () => ({ setLocalSection() {} }) }));
+mock.module("../src/react/state/session", () => ({ useSession: () => ({ workspace: "local", setLocalSection() {} }) }));
 // 静态渲染展开浮层以核对明细数据；真实点击、外点、Esc 和焦点在浏览器验收。
 mock.module("../src/react/components/ui/popup", () => ({ Popup: ({ children }: { children: import("react").ReactNode }) => children }));
 const { LocalOverviewPage } = await import("../src/react/components/local/overview-page");
@@ -71,7 +70,7 @@ test("本机概览的圆环摘要和点击卡片保留磁盘、网络与资源�
     }
     expect(text).not.toContain("·");
     expect(html).toContain('203.0.113.8');
-    expect(html).toContain('<span title="中国 天津 天津  联通">天津 联通</span>');
+    expect(html).toContain('<span data-tip="中国 天津 天津  联通">天津 联通</span>');
     expect(html).toContain('aria-label="进程"');
     expect(html).toContain(">demo<");
     expect(html).toContain(">Code Helper<");
@@ -93,7 +92,7 @@ test.each([
   { os: "Linux", tempC: undefined, cpuTempC: undefined, gpuTempC: 55, expected: 55, caption: "GPU 55 °C" },
   { os: "Windows", tempC: undefined, cpuTempC: 62, gpuTempC: undefined, expected: 62, caption: "CPU 62 °C" },
   { os: "Linux", tempC: 120, cpuTempC: undefined, gpuTempC: undefined, expected: 120 },
-  ...[undefined, null, 0, -1, NaN, Infinity, 121].map(tempC => ({ os: "Windows", tempC, cpuTempC: undefined, gpuTempC: undefined, expected: undefined })),
+  ...[undefined, null, 0, -1, NaN, Infinity, 121].map(tempC => ({ os: "Windows", tempC, cpuTempC: undefined, gpuTempC: undefined, expected: undefined, caption: undefined })),
 ])("本机温度根据有效读数显示，而非操作系统：%j", ({ os, tempC, cpuTempC, gpuTempC, expected, caption = "综合温度" }) => {
   const previous = { productName: data.productName, osRelease: data.osRelease, tempC: data.tempC, cpuTempC: data.cpuTempC, gpuTempC: data.gpuTempC };
   const client = new QueryClient();

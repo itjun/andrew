@@ -52,7 +52,7 @@ export function HostOverviewProcesses({ phase, rows, onOpenAll }: {
   const isReady = phase === "ready";
   const title = <><Activity size={19} aria-hidden />进程</>;
   return (
-    <section className="overview-processes @max-[311px]/local-summary:overflow-x-auto" aria-label="进程">
+    <section className="@max-[311px]/local-summary:overflow-x-auto" aria-label="进程">
       <div className={overviewLayout.sectionHeading}>
         <h2>{isReady ? <Button variant="plain" className={overviewLayout.trigger} aria-label="全部进程" onClick={onOpenAll}>{title}</Button> : title}</h2>
       </div>

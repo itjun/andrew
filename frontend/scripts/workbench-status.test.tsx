@@ -10,7 +10,7 @@ describe("collection state across polling and retries", () => {
   });
   test("connection failure and retries never revert to first loading", () => {
     expect(collectionState(pending, true)).toMatchObject({ unavailable: true, sampleLabel: "暂无有效读数" });
-    expect(collectionState({ ...pending, failureCount: 1 }).label).toBe("采集异常 · 重试中");
+    expect(collectionState({ ...pending, failureCount: 1 }).label).toBe("采集异常，重试中");
     expect(collectionState({ ...pending, errorUpdatedAt: 20 })).toMatchObject({ unavailable: true, hasData: false, sampleLabel: "暂无有效读数" });
   });
   test("cached results stay explicitly stale until a new successful sample", () => {

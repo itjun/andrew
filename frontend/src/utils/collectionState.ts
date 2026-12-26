@@ -14,7 +14,7 @@ export function collectionState(query: {
     unavailable,
     hasData,
     label: unavailable
-      ? query.isFetching ? "采集异常 · 重试中" : "采集异常"
+      ? query.isFetching ? "采集异常，重试中" : "采集异常"
       : hasData ? "采集正常" : "正在采集…",
     sampleLabel: unavailable
       ? hasData ? "最后已知读数" : "暂无有效读数"

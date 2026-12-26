@@ -90,12 +90,12 @@ export function Meter({
       aria-valuetext={hasValue ? text ?? undefined : undefined}
       data-tip={title}
     >
-      <span className="meter-track inline-flex min-w-0 flex-[1_1_64px] items-center gap-0.5" aria-hidden="true">
+      <span className="inline-flex min-w-0 flex-[1_1_64px] items-center gap-0.5" aria-hidden="true">
         {cells}
       </span>
       {!hasValue && text === null ? <span className="sr-only">暂无数据</span> : null}
       {text !== null ? (
-        <span className="meter-value shrink-0 font-mono text-xs text-muted tabular-nums">{text}</span>
+        <span className="shrink-0 font-mono text-xs text-muted tabular-nums">{text}</span>
       ) : null}
     </span>
   );

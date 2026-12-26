@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 mock.module("../src/react/components/local/use-local-metrics", () => ({ useLocalMetrics: () => ({ overview: { publicIP: "203.0.113.8" } }), refreshLocalMetrics: async () => {} }));
-mock.module("../src/react/components/host-tool-tabs", () => ({ useIsHostWorkspace: () => false }));
 mock.module("../src/react/state/session", () => ({ useSession: () => ({ setLocalSection() {} }) }));
 const { appBundlePath } = await import("../src/react/components/local/app-icon");
 const { LocalNetworkPage } = await import("../src/react/components/local/network-page");

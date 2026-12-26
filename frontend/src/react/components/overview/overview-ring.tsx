@@ -1,6 +1,7 @@
 import { cn } from "@/react/lib/utils";
 import { Cpu, Gauge, HardDrive, MemoryStick, Thermometer } from "lucide-react";
 import type { ComponentProps } from "react";
+import { LiveReading } from "@/react/components/monitor/live-reading";
 import { ResourceRing } from "@/react/components/ui/resource-ring";
 
 export const metricIcons = { load: Gauge, cpu: Cpu, memory: MemoryStick, disk: HardDrive, temperature: Thermometer };
@@ -20,7 +21,7 @@ export function OverviewRing(props: OverviewRingProps) {
   const number = unit ? props.valueText.slice(0, -unit.length).trimEnd() : props.valueText;
   return (
     <ResourceRing {...props} className={ringStyle}>
-      <strong>{number}{unit ? <span className="resource-ring-unit tracking-normal">{unit}</span> : null}</strong>
+      <strong><LiveReading text={number} />{unit ? <span className="resource-ring-unit tracking-normal">{unit}</span> : null}</strong>
       <span className="overview-metric-label font-semibold">{props.label}</span>
     </ResourceRing>
   );

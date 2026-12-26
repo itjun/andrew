@@ -11,8 +11,8 @@ export function LocalPhysicalDiskRows({ disks }: { disks: localsys.DiskInfo[] })
       <div className="min-w-0">
         <div className="text-sm font-semibold">{diskPhysicalLabel(disk)}</div>
         <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-muted">
-          <span className="shrink-0" title="系统报告的设备型号；外置硬盘可能显示硬盘盒型号">型号</span>
-          <span className="min-w-0 select-text truncate font-mono" title={disk.modelError || disk.model || "系统未提供型号"}>
+          <span className="shrink-0" data-tip="系统报告的设备型号；外置硬盘可能显示硬盘盒型号">型号</span>
+          <span className="min-w-0 select-text truncate font-mono" data-tip-overflow={disk.model && !disk.modelError ? true : undefined} data-tip={disk.modelError || disk.model || "系统未提供型号"}>
             {disk.model || (disk.modelError ? "读取失败" : "系统未提供")}
           </span>
           <TextCopy text={formatLocalDiskInfo(disk)} label={`复制硬盘信息（${disk.device}）`} />

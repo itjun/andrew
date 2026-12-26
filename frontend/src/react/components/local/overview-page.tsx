@@ -104,7 +104,7 @@ export function LocalOverviewPage() {
       {error ? <Notice tone={data ? "warning" : "error"} text={`${data ? "采集更新失败，以下为最后已知读数：" : ""}${formatErr(error)}`} /> : null}
       {data ? <>
         <header className={overviewLayout.identity}>
-          <OverviewDetails label="本机设备详情" className="local-summary-device size-[37px]" trigger={
+          <OverviewDetails label="本机设备详情" className="size-[37px]" trigger={
             <DistroBadge osRelease={osRelease} boxSize={37} fallback={<Laptop size={36} strokeWidth={1.7} aria-hidden />} />
           }>
             <h2><DistroBadge osRelease={osRelease} boxSize={20} isTooltipEnabled={false} fallback={<Laptop size={20} aria-hidden />} />本机设备</h2>
@@ -166,7 +166,7 @@ export function LocalOverviewPage() {
                 const physical = disks.find(disk => (disk.filesystem || disk.device || disk.mount) === item.key);
                 const partitions = physical?.kind === "disk" ? mounts.filter(disk => diskParentOf(disk) === diskParentOf(physical)) : physical ? [physical] : [];
                 return <section key={item.key} className={overviewLayout.diskDetails}>
-                  <div className="local-summary-disk-model flex min-w-0 items-center gap-2 [&_p]:m-0 [&_p]:min-w-0"><p className="text-muted">{physical?.device || item.label}{physical?.kind === "disk" ? ` / ${physical.model || (physical.modelError ? "型号读取失败" : "系统未提供型号")}` : ""}</p>{physical?.kind === "disk" ? <TextCopy text={formatLocalDiskInfo(physical)} label={`复制硬盘信息（${physical.device}）`} /> : null}</div>
+                  <div className="flex min-w-0 items-center gap-2 [&_p]:m-0 [&_p]:min-w-0"><p className="text-muted">{physical?.device || item.label}{physical?.kind === "disk" ? ` / ${physical.model || (physical.modelError ? "型号读取失败" : "系统未提供型号")}` : ""}</p>{physical?.kind === "disk" ? <TextCopy text={formatLocalDiskInfo(physical)} label={`复制硬盘信息（${physical.device}）`} /> : null}</div>
                   {partitions.map((disk, index) => <dl key={`${disk.device}-${disk.mount}-${index}`}>
                     <DetailFact label="分区">{disk.name || disk.device || "—"}</DetailFact>
                     <DetailFact label="挂载点">{disk.mount || "—"}</DetailFact>
@@ -180,7 +180,7 @@ export function LocalOverviewPage() {
                 </section>;
               })}
             </OverviewDetails>
-            {diskSummary ? <p title={diskLabel}>{capacityText(diskSummary.used, diskSummary.total)}</p> : <p className="text-muted">暂无磁盘数据</p>}
+            {diskSummary ? <p data-tip={diskLabel}>{capacityText(diskSummary.used, diskSummary.total)}</p> : <p className="text-muted">暂无磁盘数据</p>}
           </article>
           {isTemperatureKnown ? <article className={overviewLayout.resource}>
             <OverviewDetails label="温度详情" trigger={<OverviewRing value={temperature} max={120} tone={temperature >= 85 ? "danger" : temperature >= 60 ? "warn" : "ok"} label="温度" valueText={formatTemp(temperature)} />}>

@@ -22,7 +22,7 @@ export function HostOverviewNetwork({ network, privateIP, publicIP, isUnavailabl
     Number(b.state === "UP") - Number(a.state === "UP") ||
     Number(!!b.ipv4?.length) - Number(!!a.ipv4?.length) || a.name.localeCompare(b.name)
   ).slice(0, 3);
-  const notice = isUnavailable ? <p className="device-overview-reading-error" role="status">网络采集异常{network ? "，显示上次读数" : ""}</p> : null;
+  const notice = isUnavailable ? <p role="status">网络采集异常{network ? "，显示上次读数" : ""}</p> : null;
   const details = <>
     {isUnavailable ? <p>{network ? "网络采集异常，以下为最后已知信息" : "网络信息暂不可用"}</p> : null}
     <dl>

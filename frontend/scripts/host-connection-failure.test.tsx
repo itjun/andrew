@@ -1,7 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-mock.module("../src/react/components/host-tool-tabs", () => ({ useIsHostWorkspace: () => true }));
-mock.module("../src/react/state/session", () => ({ useSession: () => ({}) }));
+mock.module("../src/react/state/session", () => ({ useSession: () => ({ workspace: "remote", activeHost: "demo" }) }));
 const { HostConnectionFailure } = await import("../src/react/components/host-connection-failure");
 
 test("SSH 超时显示目标、VPN 排查提示及检查入口", () => {

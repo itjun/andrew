@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { localsys } from "../src/api";
 import { formatLocalDiskInfo } from "../src/react/components/local/disk-utils";
-mock.module("../src/react/components/host-tool-tabs", () => ({ useIsHostWorkspace: () => true }));
 mock.module("../src/react/state/session", () => ({ useSession: () => ({}) }));
 const { LocalPhysicalDiskRows } = await import("../src/react/components/local/physical-disk-rows");
 
@@ -31,7 +30,7 @@ test("缺少型号与读取失败分开展示，原有容量和复制入口可�
   const failed = { ...unknown, modelError: "没有读取权限" };
   const failedHTML = renderToStaticMarkup(createElement(LocalPhysicalDiskRows, { disks: [failed] }));
   expect(failedHTML).toContain("读取失败");
-  expect(failedHTML).toContain('title="没有读取权限"');
+  expect(failedHTML).toContain('data-tip="没有读取权限"');
   expect(formatLocalDiskInfo(failed)).toContain("型号：读取失败");
 });
 

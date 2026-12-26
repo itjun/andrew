@@ -15,7 +15,7 @@ export function capacityText(used: number, total: number, formatTotal = formatBy
 
 // 宽屏一排六项。窄屏按概览区可用宽度逐级换行。
 const systemInfo = cn(
-  "overview-system-info", overviewLayout.panel, overviewLayout.facts,
+  overviewLayout.panel, overviewLayout.facts,
   "grid grid-flow-col grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)_auto] grid-rows-[repeat(2,auto)]",
   "gap-x-[clamp(18px,3.1cqw,56px)] gap-y-[13px]",
   "@min-[1100px]/local-summary:grid-cols-[1.12fr_1.38fr_1.21fr_.78fr_1.36fr_1.14fr]",

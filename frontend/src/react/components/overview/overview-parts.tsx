@@ -43,7 +43,7 @@ export function OverviewTable({
   rows: { id: string; cells: ReactNode[] }[];
 }) {
   return (
-    <div className="overview-table-scroll min-w-0 overflow-auto">
+    <div className="min-w-0 overflow-auto">
     <Table>
       <TableHeader className="text-xs font-semibold text-muted">
         <TableRow className="h-table-head border-b border-line">

@@ -36,7 +36,7 @@ function AgentAlert({ issue, version, latest, isInstalling, onCheck }: AlertProp
   const isPresent = useIsPresent();
   const isReduced = useReducedMotionPreference();
   return (
-    <motion.div className="remote-agent-slot flow-root overflow-clip" inert={!isPresent}
+    <motion.div className="flow-root overflow-clip" inert={!isPresent}
       initial={isReduced ? false : { height: 0, opacity: 0 }}
       animate={{ height: "auto", opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}

@@ -16,7 +16,7 @@ export function HostWorkbenchHeader({ host, data, isUnavailable, status, onConte
 }) {
   return (
     <header className={`${overviewLayout.identity} remote-summary-identity`} onContextMenu={onContextMenu}>
-      <OverviewDetails label="主机设备详情" className="local-summary-device size-[37px]" trigger={
+      <OverviewDetails label="主机设备详情" className="size-[37px]" trigger={
         <DistroBadge osRelease={data?.osRelease} boxSize={37} fallback={<Server size={36} strokeWidth={1.7} aria-hidden />} />
       }>
         <h2>
@@ -36,7 +36,7 @@ export function HostWorkbenchHeader({ host, data, isUnavailable, status, onConte
         </dl>
       </OverviewDetails>
       <div className={`${overviewLayout.host} remote-summary-host`}>
-        <div className="remote-summary-title flex flex-wrap items-center gap-x-[17px] gap-y-1"><h2 className={overviewLayout.title}>{host}</h2>{status}</div>
+        <div className="flex flex-wrap items-center gap-x-[17px] gap-y-1"><h2 className={overviewLayout.title}>{host}</h2>{status}</div>
       </div>
     </header>
   );

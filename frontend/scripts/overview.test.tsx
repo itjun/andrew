@@ -5,7 +5,6 @@ import type { monitor } from "../src/api";
 import { OverviewResources, OverviewStatus, overviewStatusSentence, type OverviewMetric } from "../src/react/components/overview/device-overview";
 import { HostOverviewProcesses, localAppsOverviewProcesses, processProgramName } from "../src/react/components/overview/host-overview-processes";
 import { ResourceRing } from "../src/react/components/ui/resource-ring";
-import { overviewTrendSeries } from "../src/react/components/overview/overview-trend-model";
 import { HostWorkbenchSummary, hostOverviewMetrics } from "../src/react/components/workbench/host-summary";
 import { agentIssue, HostAgentAlert } from "../src/react/components/workbench/host-agent-alert";
 import { OverviewSystemInfo } from "../src/react/components/overview/overview-identity";
@@ -198,11 +197,11 @@ test("远程网络摘要优先展示物理网卡，详情保留全部网卡，�
     })),
   };
   const render = (isUnavailable: boolean) => renderToStaticMarkup(createElement(HostOverviewNetwork, {
-    network, privateIP: network.privateIPs.join(", "), publicIP: network.egressPublicIP, isUnavailable, isLoading: false,
+    network, privateIP: (network.privateIPs ?? []).join(", "), publicIP: network.egressPublicIP, isUnavailable, isLoading: false,
   }));
   const html = render(false);
   expect(html).toContain("203.0.113.10");
-  expect(html).toContain('<span title="中国 浙江 杭州  电信">杭州 电信</span>');
+  expect(html).toContain('<span data-tip="中国 浙江 杭州  电信">杭州 电信</span>');
   expect(html).toContain('aria-label="复制 203.0.113.10"');
   expect(html).toContain('aria-label="复制 192.0.2.13"');
   expect(html.indexOf('aria-label="eth0 网卡详情"')).toBeLessThan(html.indexOf('aria-label="docker0 网卡详情"'));
@@ -304,23 +303,35 @@ test("概览进程保持采集顺序，只取前五，失败和读取中不给�
   expect(loading).not.toContain("全部进程");
 });
 
-test("趋势按真实时间排序、去重，长缺测区间不补零", () => {
-  const base = 1800000000;
-  const result = overviewTrendSeries([20, 5, 0, 15, 10, 300].map(offset => ({
-    ts: base + offset, cpuPercent: offset === 300 ? 90 : 10, memUsed: 50, load1: 0.2,
-  })), 100);
-  expect(result.cpu[0]).toEqual([base * 1000, 10]);
-  expect(result.cpu.at(-1)).toEqual([(base + 300) * 1000, 90]);
-  expect(result.cpu.filter(point => point[1] === null)).toHaveLength(1);
-  expect(result.memory[0][1]).toBe(50);
-  const duplicate = overviewTrendSeries([{ ts: base, cpuPercent: 10 }, { ts: base, cpuPercent: 20 }]);
-  expect(duplicate.cpu).toEqual([[base * 1000, 20]]);
+test("概览首次采集前不展示虚构的历史采样时间和零读数", () => {
+  const html = renderToStaticMarkup(<OverviewSystemInfo sampledAt={0} isUnavailable />);
+  expect(visibleText(html)).toContain("采样时间—");
+  expect(visibleText(html)).not.toContain("上次采样");
+  const values = hostOverviewMetrics(undefined, undefined, true);
+  expect(values.map(metric => metric.text)).toEqual(["—", "—", "—", "—"]);
+  expect(values.every(metric => metric.percent === undefined && !metric.facts)).toBe(true);
 });
 
-test("趋势缺少内存总量或遇到非法采样时不伪造数值", () => {
-  const result = overviewTrendSeries([{ ts: 1800000000, cpuPercent: NaN, memUsed: 10, load1: -1 }, { ts: NaN }]);
-  expect(result.cpu).toEqual([[1800000000000, null]]);
-  expect(result.memory).toEqual([[1800000000000, null]]);
-  expect(result.load).toEqual([[1800000000000, null]]);
-  expect(overviewTrendSeries([])).toEqual({ cpu: [], memory: [], load: [] });
+test("CPU 核心数未知时保留真实负载，明细里的三个时间窗口按顺序展示", () => {
+  const data = {
+    cpuCount: 0, load1: 0, load5: 0.15, load15: 0.28,
+    cpuPercent: 0, memPercent: 0, memTotal: 0, memUsed: 0,
+  } as monitor.Overview;
+  const [load, cpu] = hostOverviewMetrics(data, undefined, false);
+  expect(load.text).toBe("0.00");
+  expect(load.percent).toBeUndefined();
+  expect(load.facts?.slice(0, 3)).toEqual([["1 分钟", "0.00"], ["5 分钟", "0.15"], ["15 分钟", "0.28"]]);
+  expect(cpu.percent).toBe(0);
+});
+
+test("概览保留原始读数的小数位、单位和缺失值，负载不显示折算后的百分比", () => {
+  const data = metrics(12, 0);
+  data[3].text = "0.00";
+  data[3].percent = 0;
+  data[2].text = "—";
+  data[2].percent = undefined;
+  const html = renderToStaticMarkup(<OverviewResources metrics={data} />);
+  expect(displayedValues(html)).toEqual(["0.00", "12.0%", "0.0%", "—"]);
+  expect(html).toContain('aria-valuetext="12.0%"');
+  expect(html).toContain('aria-valuetext="0.00"');
 });
