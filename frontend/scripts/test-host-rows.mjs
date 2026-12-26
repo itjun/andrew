@@ -1,7 +1,7 @@
 import {
   moveGroupInRows,
   reconcileHostRows,
-} from "../src/utils/hostRows.ts";
+} from "./fixtures/hostRows.ts";
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);

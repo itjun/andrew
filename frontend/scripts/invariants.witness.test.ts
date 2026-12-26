@@ -1,16 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { moveGroupInRows, reconcileHostRows } from "../src/utils/hostRows";
+import { moveGroupInRows, reconcileHostRows } from "./fixtures/hostRows";
 import { evaluateJava, type JavaRule, type JavaState } from "../src/utils/javaMonitor";
 import { alertReading } from "../src/utils/alerts";
 import { fitColumnWidths } from "../src/utils/groupTableState";
 import { sortRowsByGroupValue } from "./group-table-fixture";
 import { normalizeAlertBands } from "../src/utils/alert-bands";
 import { describeCron } from "../src/utils/cron";
-import { counterRate } from "../src/utils/counterRate";
+import { counterRate } from "./fixtures/counterRate";
 import { formatErr } from "../src/utils/format";
 
 describe("Implicit Invariants: Machine-Verified Counterexamples (Frontend #22–#25 + Bonus)", () => {
-  // Counterexample #22: frontend/src/utils/hostRows.ts:21-62
+  // Counterexample #22: frontend/scripts/fixtures/hostRows.ts
   test("COUNTEREXAMPLE #22 [hostRows]: unknown drop target silently deletes dragged group; duplicate orderedIds duplicated", () => {
     // 22A: moveGroupInRows drops "g1" when mark.target is missing
     const moved = moveGroupInRows([["g1", "g2"], ["g3"]], "g1", {
@@ -28,6 +28,7 @@ describe("Implicit Invariants: Machine-Verified Counterexamples (Frontend #22–
   // Counterexample #23: frontend/src/utils/javaMonitor.ts:44-75
   test("COUNTEREXAMPLE #23 [javaMonitor]: shortage->offline bypasses grace (0s!) & scale-up emits false restart", () => {
     const rule: JavaRule = {
+      host: "demo.invalid", legacy: "", cutover: 0,
       key: "spring:api",
       name: "api",
       minimum: 2,

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { counterRate } from "../src/utils/counterRate";
+import { counterRate } from "./fixtures/counterRate";
 test("traffic uses actual elapsed time, including idle links", () => {
   expect(counterRate(100, 5100, 5000)).toBe(1000);
   expect(counterRate(100, 100, 5000)).toBe(0);

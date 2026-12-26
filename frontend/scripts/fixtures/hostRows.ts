@@ -1,17 +1,6 @@
-/**
- * 首页机柜分组排布的纯逻辑（docs/design/specification.md §9）：
- * 布局是「每排若干分组 id」的二维数组，持久化在 UI 偏好 hostHomeRows。
- */
+import type { GroupDropMark } from "../../src/utils/hostRacks";
 
-/**
- * 分组拖拽落点：
- * - block：插到某分组块之前 / 之后
- * - newRow：新建一排放入被拖分组；beforeRow 为新排插在第几排之前，等于排数表示追加到最后
- */
-export type GroupDropMark =
-  | { kind: "block"; target: string; after: boolean }
-  | { kind: "newRow"; beforeRow: number };
-
+// 保留旧版二维排布，用于复现历史缺陷。
 /**
  * 布局对账：丢弃已不存在的分组 id 与重复 id；不在布局里的分组按 order 追加到最后一排末尾；
  * 去掉空排。没有保存过布局时，全部分组按 order 放在一排。

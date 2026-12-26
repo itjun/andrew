@@ -8,17 +8,6 @@ export function formatErr(e: unknown): string {
   return String(e);
 }
 
-/** agent 未安装 / 不可达：只应探一次，不当成持续连接告警 */
-export function isAgentMissing(err: unknown): boolean {
-  const s = formatErr(err);
-  return s.includes("agent 未安装") || s.includes("agent 不可达");
-}
-
-/** agent 已连通但还没有 raw_metrics，不是连接失败 */
-export function isAgentNoSample(err: unknown): boolean {
-  return formatErr(err).includes("尚无采样数据");
-}
-
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 export type ByteUnit = (typeof BYTE_UNITS)[number];
 
@@ -98,15 +87,6 @@ export function formatMemCapacity(bytes: number): string {
   return formatBytes(bytes);
 }
 
-/** 进程运行时长等短格式：12s / 5m / 2.1h / 1.5d */
-export function formatDuration(seconds: number): string {
-  if (!seconds || seconds <= 0) return "0s";
-  if (seconds < 60) return `${seconds.toFixed(0)}s`;
-  if (seconds < 3600) return `${(seconds / 60).toFixed(0)}m`;
-  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
-  return `${(seconds / 86400).toFixed(1)}d`;
-}
-
 export function formatDurationLong(seconds: number): string {
   if (!seconds || seconds <= 0) return "—";
   const secPerDay = 86400;
@@ -152,82 +132,6 @@ export function formatRateKBps(kbps: number): string {
   if (kbps >= 1024) return `${(kbps / 1024).toFixed(2)} MB/s`;
   if (kbps >= 1) return `${kbps.toFixed(2)} KB/s`;
   return `${(kbps * 1024).toFixed(2)} B/s`;
-}
-
-/**
- * 将 ls/stat 风格权限串（如 drwxr-xr-x / -rw-r--r--）转为 Andrew 风格八进制（0755 / 0644）。
- * 非法输入返回空串。
- */
-export function modeToOctal(mode: string): string {
-  if (!mode || typeof mode !== "string") return "";
-  // 取后 9 位 rwx 段（跳过类型位 d/-/l 等）
-  const m = mode.trim();
-  let perms = m;
-  if (m.length === 10) perms = m.slice(1);
-  else if (m.length === 9 && !/^[dlcbps-]/.test(m)) perms = m;
-  else if (m.length >= 10) perms = m.slice(-9);
-  if (!/^[rwx-]{9}$/.test(perms)) return m; // 已是其它格式则原样返回
-
-  const bit = (ch: string, flag: string) => (ch === flag ? 1 : 0);
-  const trip = (i: number) =>
-    bit(perms[i], "r") * 4 + bit(perms[i + 1], "w") * 2 + bit(perms[i + 2], "x");
-  const oct = trip(0) * 64 + trip(3) * 8 + trip(6);
-  return oct.toString(8).padStart(4, "0");
-}
-
-/** 面包屑路径段：/ → ['/']；/a/b → ['/', 'a', 'b'] */
-export function breadcrumbParts(cwd: string): string[] {
-  if (!cwd || cwd === "/") return ["/"];
-  return ["/", ...cwd.split("/").filter(Boolean)];
-}
-
-/** 由面包屑索引拼绝对路径 */
-export function breadcrumbPath(parts: string[], index: number): string {
-  if (index <= 0) return "/";
-  const segs = parts.slice(1, index + 1);
-  return "/" + segs.join("/");
-}
-
-/** 父目录路径 */
-export function parentDir(cwd: string): string {
-  if (!cwd || cwd === "/") return "/";
-  const cleaned = cwd.replace(/\/+$/, "");
-  const i = cleaned.lastIndexOf("/");
-  if (i <= 0) return "/";
-  return cleaned.slice(0, i) || "/";
-}
-
-/**
- * 检测文本换行符风格。
- * 返回：LF | CRLF | CR | Mixed | —（空内容）
- */
-export function detectLineEnding(text: string): string {
-  if (!text) return "—";
-  const crlf = (text.match(/\r\n/g) || []).length;
-  // 去掉 CRLF 后再数孤立 CR / LF，避免重复计算
-  const stripped = text.replace(/\r\n/g, "");
-  const cr = (stripped.match(/\r/g) || []).length;
-  const lf = (stripped.match(/\n/g) || []).length;
-  const kinds = [
-    crlf > 0 ? "CRLF" : "",
-    lf > 0 ? "LF" : "",
-    cr > 0 ? "CR" : "",
-  ].filter(Boolean);
-  if (kinds.length === 0) return "—";
-  if (kinds.length > 1) return "Mixed";
-  return kinds[0];
-}
-
-/**
- * 从文本内容推断编码标签（Wails/SSH 读入多为 UTF-8 解码后的字符串）。
- * 有 BOM 时标注具体 BOM；含替换符则提示可能非 UTF-8。
- */
-export function detectTextEncoding(text: string): string {
-  if (text == null || text === "") return "UTF-8";
-  if (text.charCodeAt(0) === 0xfeff) return "UTF-8 BOM";
-  // U+FFFD 替换字符：上游按 UTF-8 解失败时常见
-  if (text.includes("\uFFFD")) return "UTF-8?";
-  return "UTF-8";
 }
 
 /** 按行拆分，保留空行；兼容 CRLF / LF / CR */

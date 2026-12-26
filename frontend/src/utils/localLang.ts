@@ -14,8 +14,6 @@ export const LOCAL_LANG_OPTIONS = [
   { value: "php", label: "PHP" },
 ] as const;
 
-export type LocalLangId = (typeof LOCAL_LANG_OPTIONS)[number]["value"];
-
 export function localLangLabel(rt: string): string {
   for (const o of LOCAL_LANG_OPTIONS) {
     if (o.value === rt) return o.label;

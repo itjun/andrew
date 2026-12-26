@@ -26,20 +26,3 @@ export function patchWatchNotify(
     `wecomWebhook: ${yamlQuote(opts.wecomWebhook)}`
   );
 }
-
-export function readWatchNotify(yaml: string): { wecomWebhook: string } {
-  const text = yaml || "";
-  let wecomWebhook = "";
-  const wm = text.match(/^wecomWebhook:\s*(.*)$/m);
-  if (wm) {
-    let v = wm[1].trim();
-    if (
-      (v.startsWith('"') && v.endsWith('"')) ||
-      (v.startsWith("'") && v.endsWith("'"))
-    ) {
-      v = v.slice(1, -1);
-    }
-    wecomWebhook = v;
-  }
-  return { wecomWebhook };
-}

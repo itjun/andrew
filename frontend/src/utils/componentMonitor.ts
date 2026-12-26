@@ -101,7 +101,7 @@ export function componentView(item: main.AppStoreItemView, snapshot?: main.Compo
     const short = javaRules.filter((r) => (instances.get(r.key) ?? 0) < r.minimum).length - offline;
     if (offline) status = offline === javaRules.length ? "订阅离线" : "部分离线";
     else if (short) status = "实例不足";
-    count = groups.size + " 个进程" + (offline ? " · " + offline + " 个应用离线" : "") + (short ? " · " + short + " 个应用实例不足" : "");
+    count = groups.size + " 个进程" + (offline ? "，" + offline + " 个应用离线" : "") + (short ? "，" + short + " 个应用实例不足" : "");
   }
   return { ...item, groups, isRuntime, isTool, isInstalled, hasActivity, methods: [...methods], version, status, count };
 }

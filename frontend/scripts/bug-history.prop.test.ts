@@ -19,7 +19,7 @@ import { panelConfigNeedsAttention } from "../src/react/lib/panel-config-overvie
 import { agentRepairFor } from "../src/utils/agentFleetCheck";
 import { appAlertKind, parseAppAlertKind } from "../src/utils/watchServices";
 import { buildIncidents } from "../src/react/lib/alert-incidents";
-import { reconcileHostRows } from "../src/utils/hostRows";
+import { reconcileHostRows } from "./fixtures/hostRows";
 
 // Deterministic PRNG (Mulberry32) so property tests are 100% reproducible.
 function makeRng(seed: number) {
@@ -181,6 +181,7 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
         const fromKey = groupRailKey(groups[0]);
         const targetKey = groupRailKey(groups[groups.length - 1]);
         const moved = reorderRailGroups(items, fromKey, { key: targetKey, before: rng() < 0.5 });
+        if (!moved) throw new Error("两个现有分组之间的拖动应返回新顺序");
         const movedHosts: string[] = [];
         for (const it of moved) {
           if (it.kind === "group") movedHosts.push(...it.hosts);
@@ -195,26 +196,16 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
   test("T4 [a17544b]: per-host tool memory isolation and no duplicate openedHosts", () => {
     const rng = makeRng(17544);
     const hosts = ["h1", "h2", "h3", "h4", "h5"];
-    const tools = ["overview", "monitor", "files", "apps", "network", "packages", "docker"] as const;
+    const tools = ["overview", "monitor", "files", "apps", "network", "packages", "services"] as const;
 
-    let state: {
-      workspace: string;
-      view: string;
-      activeHost: string;
-      activeGroupId: string;
-      activeTool: string;
-      openedHosts: string[];
-      hostTools: Record<string, string>;
-    } = {
+    let state: Parameters<typeof openHostNav>[0] = {
       workspace: "remote",
-      view: "hosts",
+      settingsOpen: false,
       activeHost: "",
-      activeGroupId: "",
       activeTool: "overview",
       openedHosts: [],
-      hostTools: {},
     };
-    const expectedTool: Record<string, string> = {};
+    const expectedTool: Record<string, typeof state.activeTool> = {};
 
     for (let step = 0; step < 150; step++) {
       const h = hosts[randInt(rng, 0, hosts.length - 1)];
@@ -227,7 +218,7 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
       }
       expect(state.activeHost).toBe(h);
       expect(state.activeTool).toBe(expectedTool[h]);
-      expect(new Set(state.openedHosts).size).toBe(state.openedHosts.length);
+      expect(new Set(state.openedHosts.map(item => item.name)).size).toBe(state.openedHosts.length);
     }
   });
 

@@ -56,11 +56,6 @@ import type * as monitor from "../../bindings/andrew/internal/monitor/models";
 import type * as sysfonts from "../../bindings/andrew/internal/sysfonts/models";
 import { noteBackendCall } from "@/utils/uxPerf";
 
-// 保留原有类型导出名，视图层零改动
-export type HostIcon = main.HostIcon;
-export type RuntimeCounts = monitor.RuntimeCounts;
-export type CertInfo = monitor.CertInfo;
-export type CertListResult = monitor.CertListResult;
 export type CertPairCheck = main.CertPairCheck;
 
 /** v3 调用可能以 null 解析（如后端返回零值时），统一兜底 */
