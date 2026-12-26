@@ -1,25 +1,24 @@
+import { ChevronDown, ChevronLeft, ChevronRight, House, Monitor, Search } from "lucide-react";
+import { fileTableOptions, fileSorting, kindOf, selectFileRow } from "@/utils/sftpTable";
+import { useTable, type SortingState } from "@tanstack/react-table";
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ActionMenu, MenuItem, menuNavigation } from "@/react/components/ui/action-menu";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
+import { tableRowHeight } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { monitor } from "@/api";
 import { cn } from "@/react/lib/utils";
-import { formatBytes, formatErr } from "@/utils/format";
-import { copyText } from "@/utils/clipboard";
+import { formatBytes } from "@/utils/format";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { isPreviewableFileName } from "@/utils/textFile";
 import { FileTypeIcon } from "@/react/components/file-type-icon";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 
 const DRAG_TYPE = "application/x-1pannel-sftp";
-const fileNameCollator = new Intl.Collator("zh", { numeric: true, sensitivity: "base" });
 
-export type SftpDeleteItem = {
-  path: string;
-  name: string;
-  isDir: boolean;
-};
-
-type SortKey = "name" | "time" | "size" | "kind";
 const copyLabels = {
   "copy-name": "文件名称",
   "copy-relative": "相对路径",
@@ -42,6 +41,7 @@ type Props = {
   canForward: boolean;
   acceptDrop: boolean;
   locked: boolean;
+  isTransferReady: boolean;
   canRemove: boolean;
   canCreate: boolean;
   dropHint: string;
@@ -53,7 +53,7 @@ type Props = {
   onReceive: (dir: string) => void;
   onDragBegin: (paths: string[]) => void;
   onDragEnd: () => void;
-  onRemove?: (items: SftpDeleteItem[]) => void;
+  onRemove?: (items: monitor.FileEntry[]) => void;
   onCreate?: (kind: "dir" | "file") => void;
   onHoverTarget?: (dir: string) => void;
   onOpenFile?: (entry: monitor.FileEntry) => void;
@@ -63,54 +63,60 @@ export function SftpPane(props: Props) {
   const copyFlash = useFlashMessage();
   const [filter, setFilter] = useState("");
   const [showHidden, setShowHidden] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [anchor, setAnchor] = useState(-1);
-  const [sortKey, setSortKey] = useState<SortKey>("kind");
-  const [sortAsc, setSortAsc] = useState(true);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const anchor = useRef("");
+  const [sorting, setSorting] = useState<SortingState>([{ id: "kind", desc: false }]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [hot, setHot] = useState(false);
   const [hoverDir, setHoverDir] = useState("");
-  const [dragging, setDragging] = useState<string[]>([]);
+  const [dragging, setDragging] = useState<{ index: number; paths: Set<string> } | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
-  const pathInput = useRef<HTMLInputElement>(null);
   const pathScroll = useRef<HTMLDivElement>(null);
   const rowsEl = useRef<HTMLDivElement>(null);
-  const ctxEl = useRef<HTMLDivElement>(null);
-  const skipBlur = useRef(false);
 
   const segments = useMemo(() => pathSegments(props.side, props.cwd, props.rootPath), [props.side, props.cwd, props.rootPath]);
 
-  const shown = useMemo(() => {
+  const files = useMemo(() => {
     const keyword = filter.trim().toLowerCase();
-    const list = props.entries.filter((entry) => {
-      if (!showHidden && entry.name.startsWith(".")) return false;
-      if (keyword && !entry.name.toLowerCase().includes(keyword)) return false;
-      return true;
-    });
-    const dir = sortAsc ? 1 : -1;
-    return list.slice().sort((a, b) => {
-      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      if (sortKey === "size") return (a.size - b.size) * dir;
-      if (sortKey === "time") return a.modTime.localeCompare(b.modTime) * dir;
-      if (sortKey === "kind") {
-        const typeOrder = kindOf(a).localeCompare(kindOf(b));
-        return typeOrder * dir || fileNameCollator.compare(a.name, b.name);
-      }
-      return a.name.localeCompare(b.name, "zh") * dir;
-    });
-  }, [filter, props.entries, showHidden, sortAsc, sortKey]);
+    return props.entries.filter((entry) =>
+      (showHidden || !entry.name.startsWith(".")) && entry.name.toLowerCase().includes(keyword),
+    );
+  }, [filter, props.entries, showHidden]);
+  const order = useMemo(() => fileSorting(sorting), [sorting]);
+  const table = useTable({
+    ...fileTableOptions, data: files,
+    state: { sorting: order }, onSortingChange: setSorting,
+  });
+  const { rows: shown, rowsById } = table.getRowModel();
+  // 过滤和目录刷新后，表格仍可能持有已经不在当前行模型中的选择。
+  const selected = table.getSelectedRowIds().filter(path => rowsById[path]);
+  const [rowHeight] = useState(tableRowHeight);
+  const virtual = useVirtualizer({
+    count: shown.length,
+    getScrollElement: () => rowsEl.current,
+    estimateSize: () => rowHeight,
+    overscan: 6,
+    // 原生文件拖拽要让源行留在 DOM 中，才能收到 dragend。
+    rangeExtractor: (range) => {
+      const indices = defaultRangeExtractor(range);
+      if (dragging && dragging.index < range.count && !indices.includes(dragging.index)) indices.push(dragging.index);
+      return indices;
+    },
+  });
 
-  const oneSelected = selected.length === 1 ? props.entries.find((entry) => entry.path === selected[0]) : undefined;
+  const oneSelected = selected.length === 1 ? rowsById[selected[0]]?.original : undefined;
   const canPreviewFile = !!oneSelected && !oneSelected.isDir && isPreviewableFileName(oneSelected.name);
   const canOpen = !!oneSelected?.isDir || canPreviewFile;
 
   useEffect(() => {
-    setSelected([]);
-    setAnchor(-1);
+    table.resetRowSelection();
+    anchor.current = "";
+    virtual.scrollToOffset(0);
     setFilter("");
     setEditing(false);
+    setCtx(null);
+    setHot(false);
+    updateHover("");
   }, [props.cwd]);
 
   useEffect(() => {
@@ -125,76 +131,22 @@ export function SftpPane(props: Props) {
     return () => observer.disconnect();
   }, [props.cwd, segments, editing]);
 
+  const previousRows = useRef(rowsById);
   useEffect(() => {
-    const have = new Set(props.entries.map((entry) => entry.path));
-    setSelected((current) => current.filter((path) => have.has(path)));
-  }, [props.entries]);
+    const before = previousRows.current;
+    previousRows.current = rowsById;
+    const unchanged = (path: string) => rowsById[path] && before[path]?.original.revision === rowsById[path].original.revision;
+    if (!unchanged(anchor.current)) anchor.current = "";
+    if (table.getSelectedRowIds().some(path => !unchanged(path))) {
+      table.setRowSelection(current => Object.fromEntries(Object.entries(current).filter(([path]) => unchanged(path))));
+    }
+  }, [rowsById, table]);
 
-  useEffect(() => {
-    if (showHidden) return;
-    const hidden = new Set(props.entries.filter((entry) => entry.name.startsWith(".")).map((entry) => entry.path));
-    setSelected((current) => current.filter((path) => !hidden.has(path)));
-  }, [showHidden, props.entries]);
-
-  useEffect(() => {
-    if (!ctx || !ctxEl.current) return;
-    const rect = ctxEl.current.getBoundingClientRect();
-    const margin = 4;
-    let x = ctx.x;
-    let y = ctx.y;
-    if (y + rect.height > window.innerHeight - margin) {
-      y = Math.max(margin, y - rect.height);
-    }
-    if (x + rect.width > window.innerWidth - margin) {
-      x = Math.max(margin, window.innerWidth - rect.width - margin);
-    }
-    ctxEl.current.style.left = `${x}px`;
-    ctxEl.current.style.top = `${y}px`;
-  }, [ctx]);
-
-  function toggleSort(key: SortKey) {
-    if (sortKey === key) {
-      setSortAsc((value) => !value);
-      return;
-    }
-    setSortKey(key);
-    setSortAsc(true);
-  }
-
-  function onRowClick(entry: monitor.FileEntry, index: number, event: MouseEvent) {
-    if (event.shiftKey && anchor >= 0) {
-      const start = Math.min(anchor, index);
-      const end = Math.max(anchor, index);
-      setSelected(shown.slice(start, end + 1).map((item) => item.path));
-      return;
-    }
-    if (event.metaKey || event.ctrlKey) {
-      if (selected.includes(entry.path)) {
-        setSelected(selected.filter((path) => path !== entry.path));
-      } else {
-        setSelected([...selected, entry.path]);
-      }
-      setAnchor(index);
-      return;
-    }
-    setSelected([entry.path]);
-    setAnchor(index);
-  }
-
-  function selectedItems(): SftpDeleteItem[] {
-    const byPath = new Map(props.entries.map((entry) => [entry.path, entry]));
-    const items: SftpDeleteItem[] = [];
-    for (const path of selected) {
-      const entry = byPath.get(path);
-      if (!entry) continue;
-      items.push({ path: entry.path, name: entry.name, isDir: entry.isDir });
-    }
-    return items;
+  function selectedItems() {
+    return selected.map(path => rowsById[path]!.original);
   }
 
   function runMenu(action: MenuAction) {
-    setMenuOpen(false);
-    setCtx(null);
     if (action in copyLabels) void copySelected(action as CopyAction);
     if (action === "mkdir") props.onCreate?.("dir");
     if (action === "mkfile") props.onCreate?.("file");
@@ -210,12 +162,13 @@ export function SftpPane(props: Props) {
     if (action === "refresh") props.onRefresh();
     if (action === "hidden") setShowHidden((value) => !value);
     if (action === "all") {
-      setSelected(shown.map((entry) => entry.path));
-      setAnchor(shown.length ? 0 : -1);
+      table.resetRowSelection();
+      table.toggleAllPageRowsSelected(true);
+      anchor.current = shown[0]?.id ?? "";
     }
   }
 
-  async function copySelected(action: CopyAction) {
+  function copySelected(action: CopyAction) {
     const items = selectedItems();
     if (!items.length) return;
     const values = items.map((entry) => {
@@ -230,12 +183,7 @@ export function SftpPane(props: Props) {
       return parent.endsWith(separator) ? parent.slice(0, -1) : parent;
     });
     const text = (action === "copy-parent" ? [...new Set(values)] : values).join("\n");
-    try {
-      await copyText(text);
-      copyFlash.showToast(`已复制${copyLabels[action]}`);
-    } catch (error) {
-      copyFlash.showError(`复制失败：${formatErr(error)}`);
-    }
+    return copyWithFeedback(text, copyFlash, `已复制${copyLabels[action]}`);
   }
 
   function go(path: string) {
@@ -247,18 +195,9 @@ export function SftpPane(props: Props) {
     if (editing) return;
     setDraft(props.cwd || props.rootPath || "/");
     setEditing(true);
-    skipBlur.current = true;
-    window.setTimeout(() => {
-      pathInput.current?.focus();
-      pathInput.current?.select();
-      window.setTimeout(() => {
-        skipBlur.current = false;
-      }, 80);
-    }, 0);
   }
 
   function commitPath() {
-    if (skipBlur.current || !editing) return;
     setEditing(false);
     const next = draft.trim();
     if (!next || next === props.cwd) return;
@@ -267,21 +206,16 @@ export function SftpPane(props: Props) {
 
   function moveSel(delta: number) {
     if (!shown.length) return;
-    let index = shown.findIndex((entry) => entry.path === selected[selected.length - 1]);
-    if (index < 0) index = delta > 0 ? -1 : 0;
-    index = Math.min(shown.length - 1, Math.max(0, index + delta));
-    const entry = shown[index];
-    if (!entry) return;
-    setSelected([entry.path]);
-    setAnchor(index);
-    const el = rowsEl.current?.querySelector(`[data-path="${CSS.escape(entry.path)}"]`);
-    el?.scrollIntoView({ block: "nearest" });
+    const current = rowsById[selected[selected.length - 1]]?.getDisplayIndex() ?? -1;
+    const index = Math.min(shown.length - 1, Math.max(0, current + delta));
+    selectFileRow(shown[index], anchor);
+    virtual.scrollToIndex(index, { align: "auto" });
   }
 
   function onKey(event: KeyboardEvent<HTMLElement>) {
     if (props.locked) return;
     const tag = (event.target as HTMLElement).tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
     if (event.key === "Backspace" || event.key === "Delete") {
       event.preventDefault();
       if (props.canRemove && selected.length) {
@@ -307,9 +241,10 @@ export function SftpPane(props: Props) {
   }
 
   function canAccept(event: DragEvent) {
+    if (props.locked) return false;
     const types = Array.from(event.dataTransfer?.types || []);
     const ours = types.includes(DRAG_TYPE);
-    if (props.acceptDrop && ours) return true;
+    if (props.acceptDrop && ours && props.isTransferReady) return true;
     if (props.side === "remote" && types.includes("Files") && !ours) return true;
     return false;
   }
@@ -329,15 +264,31 @@ export function SftpPane(props: Props) {
     emptyText = "隐藏文件已收起，可在「操作」里打开";
   }
 
+  const menu = (
+    <MenuActions
+      canCreate={props.canCreate}
+      canRemove={props.canRemove}
+      canOpen={canOpen && !props.locked}
+      isLocked={props.locked}
+      isTransferReady={props.isTransferReady}
+      selectedCount={selected.length}
+      shownCount={shown.length}
+      showHidden={showHidden}
+      onRun={runMenu}
+    />
+  );
+
+  const actionsButton = useRef<HTMLButtonElement>(null);
+  const [isActionsOpen, setActionsOpen] = useState(false);
   // 通栏被主机功能标签占用，标题条（本机 / 主机名、筛选、操作）留在各自栏顶部
   const titleBar = (
     <header className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-3">
       <span className="flex min-w-0 flex-1 items-center gap-2 font-semibold text-ink">
-        {props.side === "local" ? <LocalIcon /> : null}
+        {props.side === "local" ? <Monitor size={18} strokeWidth={1.6} className="shrink-0 text-ink" aria-hidden /> : null}
         <span className="truncate">{props.title}</span>
       </span>
       <Label className="motion-field flex h-8 w-[132px] items-center gap-1 rounded-control px-2 text-muted">
-        <SearchIcon />
+        <Search size={14} strokeWidth={1.8} className="shrink-0" aria-hidden />
         <Input variant="unstyled"
           value={filter}
           placeholder="筛选"
@@ -346,34 +297,22 @@ export function SftpPane(props: Props) {
           onKeyDown={(event) => event.stopPropagation()}
         />
       </Label>
-      <div className="relative">
-        <Button variant="plain"
-          className="flex h-8 items-center gap-1 rounded-control px-2 text-sm hover:bg-item-hover"
-          onClick={(event) => {
-            event.stopPropagation();
-            setMenuOpen((value) => !value);
-          }}
-        >
-          操作
-          <CaretIcon />
-        </Button>
-        {menuOpen ? (
-          <>
-            <div className="fixed inset-0 z-40" onMouseDown={() => setMenuOpen(false)} />
-            <div className="absolute right-0 top-[calc(100%+4px)] z-[41] max-h-[calc(100vh-180px)] min-w-[176px] overflow-y-auto rounded-panel border border-line bg-surface p-1" onMouseDown={(event) => event.stopPropagation()}>
-              <MenuActions
-                canCreate={props.canCreate}
-                canRemove={props.canRemove}
-                canOpen={canOpen}
-                selectedCount={selected.length}
-                shownCount={shown.length}
-                showHidden={showHidden}
-                onRun={runMenu}
-              />
-            </div>
-          </>
-        ) : null}
-      </div>
+      <Menu.Root open={isActionsOpen} onOpenChange={setActionsOpen} modal={false}>
+        <Menu.Trigger asChild>
+          <Button ref={actionsButton} variant="plain" className="flex h-8 items-center gap-1 rounded-control px-2 text-sm hover:bg-item-hover">
+            操作
+            <ChevronDown size={12} aria-hidden />
+          </Button>
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Content loop align="end" sideOffset={4} collisionPadding={4}
+            {...menuNavigation(actionsButton, setActionsOpen)} inert={!isActionsOpen}
+            className={cn(menuClass, "react-popup motion-popup z-50 max-h-(--radix-dropdown-menu-content-available-height) outline-none")}
+            onKeyDown={(event) => event.stopPropagation()}>
+            {menu}
+          </Menu.Content>
+        </Menu.Portal>
+      </Menu.Root>
     </header>
   );
 
@@ -382,40 +321,39 @@ export function SftpPane(props: Props) {
       {titleBar}
 
       <div className="flex shrink-0 items-center gap-0.5 border-b border-line px-2 pb-2 pt-0.5">
-        <IconButton label="后退" disabled={!props.canBack} onClick={props.onBack}>
-          <path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </IconButton>
-        <IconButton label="前进" disabled={!props.canForward} onClick={props.onForward}>
-          <path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </IconButton>
-        <IconButton label="用户根目录" disabled={!props.homePath} onClick={() => go(props.homePath)}>
-          <path d="M4 11.2 12 4.5l8 6.7" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M6 10.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-8.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-        </IconButton>
+        {[
+          { label: "后退", icon: ChevronLeft, disabled: !props.canBack, onClick: props.onBack },
+          { label: "前进", icon: ChevronRight, disabled: !props.canForward, onClick: props.onForward },
+          { label: "用户根目录", icon: House, disabled: !props.homePath, onClick: () => go(props.homePath) },
+        ].map(({ label, icon: Icon, disabled, onClick }) => (
+          <Button key={label} variant="icon" aria-label={label} data-tip={label} disabled={disabled}
+            className="size-8 text-ink disabled:cursor-default disabled:opacity-30" onClick={onClick}>
+            <Icon size={16} strokeWidth={1.8} aria-hidden />
+          </Button>
+        ))}
         <div
           className={cn(
             "motion-field motion-field-quiet flex min-h-7 min-w-0 flex-1 items-center rounded-control px-1.5",
             editing ? "motion-field-active" : "cursor-text",
           )}
-          onMouseDown={editing ? undefined : startEdit}
+          onClick={editing ? undefined : startEdit}
         >
           {editing ? (
             <Input variant="unstyled"
-              ref={pathInput}
+              aria-label={props.side === "local" ? "本地路径" : "远程路径"}
+              autoFocus
+              onFocus={event => event.currentTarget.select()}
               value={draft}
               spellCheck={false}
               className="w-full bg-transparent px-0.5 py-1 text-sm outline-none"
-              onClick={(event) => event.stopPropagation()}
-              onMouseDown={(event) => event.stopPropagation()}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
-                  commitPath();
-                }
-                if (event.key === "Escape") {
+                  event.currentTarget.blur();
+                } else if (event.key === "Escape") {
                   event.preventDefault();
-                  skipBlur.current = true;
                   setEditing(false);
                 }
               }}
@@ -423,8 +361,8 @@ export function SftpPane(props: Props) {
             />
           ) : (
             <div ref={pathScroll} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden">
-              <Button variant="plain" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onMouseDown={(event) => { event.stopPropagation(); event.preventDefault(); go(props.rootPath); }}>
-                <FolderIcon />
+              <Button variant="plain" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onClick={(event) => { event.stopPropagation(); go(props.rootPath); }}>
+                <FileTypeIcon isDir name={props.rootPath} />
                 根目录
               </Button>
               {segments.map((seg, index) => (
@@ -435,14 +373,13 @@ export function SftpPane(props: Props) {
                       "inline-flex max-w-[200px] items-center gap-1 truncate rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent",
                       index === segments.length - 1 && "font-semibold",
                     )}
-                    onMouseDown={(event) => {
+                    onClick={(event) => {
                       event.stopPropagation();
-                      event.preventDefault();
                       if (index === segments.length - 1) startEdit();
                       else go(seg.path);
                     }}
                   >
-                    <FolderIcon />
+                    <FileTypeIcon isDir name={seg.name} />
                     {seg.name}
                   </Button>
                 </span>
@@ -491,124 +428,135 @@ export function SftpPane(props: Props) {
       >
         {props.loading ? <div className="absolute inset-x-0 top-0 z-[3] h-0.5 animate-pulse bg-accent" /> : null}
         <div className="grid h-table-head shrink-0 grid-cols-[minmax(120px,240px)_minmax(108px,148px)_64px_56px_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 text-xs font-semibold text-muted">
-          <SortButton label="名称" active={sortKey === "name"} asc={sortAsc} onClick={() => toggleSort("name")} />
-          <SortButton label="修改时间" active={sortKey === "time"} asc={sortAsc} onClick={() => toggleSort("time")} />
-          <SortButton label="大小" active={sortKey === "size"} asc={sortAsc} align="right" onClick={() => toggleSort("size")} />
-          <SortButton label="类型" active={sortKey === "kind"} asc={sortAsc} onClick={() => toggleSort("kind")} />
+          {table.getAllLeafColumns().map((column) => {
+            const label = column.columnDef.header;
+            if (typeof label !== "string") return null;
+            const direction = column.getIsSorted();
+            return (
+              <Button key={column.id} variant="unstyled"
+                className={cn("truncate text-left text-xs text-muted", column.id === "size" && "text-right")}
+                onClick={column.getToggleSortingHandler()}>
+                {label}{direction && (direction === "asc" ? " ↑" : " ↓")}
+              </Button>
+            );
+          })}
           <span />
         </div>
         <div
           ref={rowsEl}
-          className="min-h-0 flex-1 overflow-auto"
+          className="relative min-h-0 flex-1 overflow-auto"
           onClick={() => {
-            setSelected([]);
-            setAnchor(-1);
+            table.resetRowSelection();
+            anchor.current = "";
           }}
           onContextMenu={(event) => {
             event.preventDefault();
             openCtx(event);
           }}
         >
-          {!props.loading && shown.length === 0 ? <p className="px-4 py-7 text-sm text-muted">{emptyText}</p> : null}
-          {shown.map((entry, index) => (
-            <div
-              key={entry.path}
-              data-row=""
-              data-path={entry.path}
-              draggable={!props.locked}
-              className={cn(
-                "grid h-table-row cursor-grab grid-cols-[minmax(120px,240px)_minmax(108px,148px)_64px_56px_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 text-sm",
-                selected.includes(entry.path)
-                  ? "bg-item-selected font-semibold text-item-selected-text"
-                  : "hover:bg-item-hover",
-                hoverDir === entry.path &&
-                  !selected.includes(entry.path) &&
-                  "bg-accent-soft outline-1 -outline-offset-1 outline-accent",
-                dragging.includes(entry.path) && "opacity-45",
-              )}
-              onClick={(event) => {
-                event.stopPropagation();
-                onRowClick(entry, index, event);
-              }}
-              onDoubleClick={() => {
-                if (props.locked) return;
-                if (entry.isDir) {
-                  props.onNavigate(entry.path);
-                  return;
-                }
-                if (isPreviewableFileName(entry.name)) {
-                  props.onOpenFile?.(entry);
-                  return;
-                }
-                setSelected([entry.path]);
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!selected.includes(entry.path)) {
-                  setSelected([entry.path]);
-                  setAnchor(index);
-                }
-                openCtx(event);
-              }}
-              onDragStart={(event) => {
-                if (props.locked) {
+          {!props.loading && !props.error && shown.length === 0 ? <p className="px-4 py-7 text-sm text-muted">{emptyText}</p> : null}
+          <div aria-hidden style={{ height: virtual.getTotalSize() }} />
+          {virtual.getVirtualItems().map(({ index, start }) => {
+            const row = shown[index];
+            const entry = row.original;
+            const isSelected = row.getIsSelected();
+            return (
+              <div
+                key={row.id}
+                ref={virtual.measureElement}
+                data-index={index}
+                style={{ top: start }}
+                data-row=""
+                data-path={entry.path}
+                draggable={!props.locked}
+                className={cn(
+                  "absolute inset-x-0 grid h-table-row cursor-grab grid-cols-[minmax(120px,240px)_minmax(108px,148px)_64px_56px_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 text-sm",
+                  isSelected
+                    ? "bg-item-selected font-semibold text-item-selected-text"
+                    : "hover:bg-item-hover",
+                  hoverDir === entry.path &&
+                    !isSelected &&
+                    "bg-accent-soft outline-1 -outline-offset-1 outline-accent",
+                  dragging?.paths.has(entry.path) && "opacity-45",
+                )}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  selectFileRow(row, anchor, event);
+                }}
+                onDoubleClick={() => {
+                  if (props.locked) return;
+                  if (entry.isDir) {
+                    props.onNavigate(entry.path);
+                    return;
+                  }
+                  if (isPreviewableFileName(entry.name)) {
+                    props.onOpenFile?.(entry);
+                    return;
+                  }
+                  selectFileRow(row, anchor);
+                }}
+                onContextMenu={(event) => {
                   event.preventDefault();
-                  return;
-                }
-                let paths = selected.slice();
-                if (!paths.includes(entry.path)) {
-                  paths = [entry.path];
-                  setSelected(paths);
-                }
-                setDragging(paths);
-                event.dataTransfer.effectAllowed = "copy";
-                event.dataTransfer.setData(DRAG_TYPE, props.side);
-                event.dataTransfer.setData("text/plain", paths.join("\n"));
-                props.onDragBegin(paths);
-              }}
-              onDragEnd={() => {
-                setDragging([]);
-                setHot(false);
-                updateHover("");
-                props.onDragEnd();
-              }}
-              onDragOver={(event) => {
-                if (!canAccept(event)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setHot(true);
-                if (entry.isDir) updateHover(entry.path);
-                else updateHover("");
-              }}
-              onDrop={(event) => {
-                if (!canAccept(event)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setHot(false);
-                const types = Array.from(event.dataTransfer?.types || []);
-                const external = types.includes("Files") && !types.includes(DRAG_TYPE);
-                const target = entry.isDir ? entry.path : props.cwd;
-                updateHover("");
-                if (external || !target) return;
-                props.onReceive(target);
-              }}
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <FileTypeIcon name={entry.name} isDir={entry.isDir} />
-                <div className="min-w-0">
-                  <div className={cn("truncate", entry.name.startsWith(".") && !selected.includes(entry.path) && "text-muted")}>{entry.name}</div>
-                  {entry.mode ? (
-                    <div className="truncate font-mono text-xs leading-none text-muted">{entry.mode}</div>
-                  ) : null}
+                  event.stopPropagation();
+                  if (!isSelected) selectFileRow(row, anchor);
+                  openCtx(event);
+                }}
+                onDragStart={(event) => {
+                  if (props.locked) {
+                    event.preventDefault();
+                    return;
+                  }
+                  const paths = isSelected ? selected : [entry.path];
+                  if (!isSelected) selectFileRow(row, anchor);
+                  setDragging({ index, paths: new Set(paths) });
+                  event.dataTransfer.effectAllowed = "copy";
+                  event.dataTransfer.setData(DRAG_TYPE, props.side);
+                  event.dataTransfer.setData("text/plain", paths.join("\n"));
+                  props.onDragBegin(paths);
+                }}
+                onDragEnd={() => {
+                  setDragging(null);
+                  setHot(false);
+                  updateHover("");
+                  props.onDragEnd();
+                }}
+                onDragOver={(event) => {
+                  if (!canAccept(event)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setHot(true);
+                  if (entry.isDir) updateHover(entry.path);
+                  else updateHover("");
+                }}
+                onDrop={(event) => {
+                  if (!canAccept(event)) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setHot(false);
+                  const types = Array.from(event.dataTransfer?.types || []);
+                  const external = types.includes("Files") && !types.includes(DRAG_TYPE);
+                  const target = entry.isDir ? entry.path : props.cwd;
+                  updateHover("");
+                  if (external || !target) return;
+                  props.onReceive(target);
+                }}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <FileTypeIcon name={entry.name} isDir={entry.isDir} />
+                  <div className="min-w-0">
+                    <div className={cn("truncate", entry.name.startsWith(".") && !isSelected && "text-muted")}>{entry.name}</div>
+                    {entry.mode ? (
+                      <div className="truncate font-mono text-xs leading-none text-muted">{entry.mode}</div>
+                    ) : null}
+                  </div>
                 </div>
+                <span className="truncate text-xs text-muted">{entry.modTime || "—"}</span>
+                <span className="text-right text-xs tabular-nums text-muted">{entry.isDir ? "—" : formatBytes(entry.size)}</span>
+                <span className="truncate text-xs text-muted">{kindOf(entry)}</span>
+                <span />
               </div>
-              <span className="truncate text-xs text-muted">{entry.modTime || "—"}</span>
-              <span className="text-right text-xs tabular-nums text-muted">{entry.isDir ? "—" : formatBytes(entry.size)}</span>
-              <span className="truncate text-xs text-muted">{kindOf(entry)}</span>
-              <span />
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className={cn("pointer-events-none absolute inset-2.5 z-[4] grid place-items-center rounded-surface border border-accent bg-accent-soft", hot ? "visible opacity-100" : "invisible opacity-0")}>
           <div className="text-center text-ink">
@@ -618,42 +566,23 @@ export function SftpPane(props: Props) {
       </div>
       </div>
 
-      {ctx ? (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onMouseDown={() => setCtx(null)}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              setCtx(null);
-            }}
-          />
-          <div
-            ref={ctxEl}
-            className="fixed z-[41] max-h-[calc(100vh-8px)] min-w-[176px] overflow-y-auto rounded-panel border border-line bg-surface p-1"
-            style={{ left: ctx.x, top: ctx.y }}
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <MenuActions
-              canCreate={props.canCreate}
-              canRemove={props.canRemove}
-              canOpen={canOpen}
-              selectedCount={selected.length}
-              shownCount={shown.length}
-              showHidden={showHidden}
-              onRun={runMenu}
-            />
-          </div>
-        </>
-      ) : null}
+      {ctx && (
+        <ActionMenu x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} label="文件操作" className={menuClass}>
+          {menu}
+        </ActionMenu>
+      )}
     </section>
   );
 }
+
+const menuClass = "min-w-[176px] overflow-y-auto rounded-panel border border-line bg-surface p-1 [&_button]:h-auto [&_button]:rounded-control [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-sm [&_button:disabled]:opacity-35";
 
 function MenuActions({
   canCreate,
   canRemove,
   canOpen,
+  isLocked,
+  isTransferReady,
   selectedCount,
   shownCount,
   showHidden,
@@ -662,6 +591,8 @@ function MenuActions({
   canCreate: boolean;
   canRemove: boolean;
   canOpen: boolean;
+  isLocked: boolean;
+  isTransferReady: boolean;
   selectedCount: number;
   shownCount: number;
   showHidden: boolean;
@@ -671,130 +602,23 @@ function MenuActions({
     <>
       {canCreate ? (
         <>
-          <MenuButton label="创建目录" onClick={() => onRun("mkdir")} />
-          <MenuButton label="创建文件" onClick={() => onRun("mkfile")} />
-          <div className="mx-1.5 my-1 h-px bg-line" />
+          <MenuItem label="创建目录" disabled={isLocked} onClick={() => onRun("mkdir")} />
+          <MenuItem label="创建文件" disabled={isLocked} onClick={() => onRun("mkfile")} />
+          <Menu.Separator className="mx-1.5 my-1 h-px bg-line" />
         </>
       ) : null}
-      <MenuButton label="打开" disabled={!canOpen} onClick={() => onRun("open")} />
-      <MenuButton label="传到对面" disabled={!selectedCount} onClick={() => onRun("send")} />
-      {canRemove ? <MenuButton label="删除" danger disabled={!selectedCount} onClick={() => onRun("remove")} /> : null}
-      <div className="mx-1.5 my-1 h-px bg-line" />
+      <MenuItem label="打开" disabled={!canOpen} onClick={() => onRun("open")} />
+      <MenuItem label="传到对面" disabled={isLocked || !isTransferReady || !selectedCount} onClick={() => onRun("send")} />
+      {canRemove ? <MenuItem label="删除" danger disabled={isLocked || !selectedCount} onClick={() => onRun("remove")} /> : null}
+      <Menu.Separator className="mx-1.5 my-1 h-px bg-line" />
       {(Object.keys(copyLabels) as CopyAction[]).map((action) => (
-        <MenuButton key={action} label={`复制${copyLabels[action]}`} disabled={!selectedCount} onClick={() => onRun(action)} />
+        <MenuItem key={action} label={`复制${copyLabels[action]}`} disabled={!selectedCount} onClick={() => onRun(action)} />
       ))}
-      <div className="mx-1.5 my-1 h-px bg-line" />
-      <MenuButton label="刷新" onClick={() => onRun("refresh")} />
-      <MenuButton label={showHidden ? "不显示隐藏文件" : "显示隐藏文件"} onClick={() => onRun("hidden")} />
-      <MenuButton label="全选" disabled={!shownCount} onClick={() => onRun("all")} />
+      <Menu.Separator className="mx-1.5 my-1 h-px bg-line" />
+      <MenuItem label="刷新" onClick={() => onRun("refresh")} />
+      <MenuItem label={showHidden ? "不显示隐藏文件" : "显示隐藏文件"} onClick={() => onRun("hidden")} />
+      <MenuItem label="全选" disabled={!shownCount} onClick={() => onRun("all")} />
     </>
-  );
-}
-
-function MenuButton({
-  label,
-  disabled,
-  danger,
-  onClick,
-}: {
-  label: string;
-  disabled?: boolean;
-  danger?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button variant="menu"
-      disabled={disabled}
-      className={cn(
-        "h-auto rounded-control px-2.5 py-1.5 text-sm",
-        danger ? "text-danger" : "text-ink",
-        disabled ? "cursor-default opacity-35" : "hover:bg-item-hover",
-      )}
-      onClick={onClick}
-    >
-      {label}
-    </Button>
-  );
-}
-
-function SortButton({
-  label,
-  active,
-  asc,
-  align,
-  onClick,
-}: {
-  label: string;
-  active: boolean;
-  asc: boolean;
-  align?: "right";
-  onClick: () => void;
-}) {
-  return (
-    <Button variant="unstyled" className={cn("truncate text-left text-xs text-muted", align === "right" && "text-right")} onClick={onClick}>
-      {label}
-      {active ? (asc ? " ↑" : " ↓") : ""}
-    </Button>
-  );
-}
-
-function IconButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Button variant="icon"
-      data-tip={label}
-      aria-label={label}
-      disabled={disabled}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-control text-ink hover:bg-item-hover disabled:cursor-default disabled:opacity-30"
-      onClick={onClick}
-    >
-      <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-        {children}
-      </svg>
-    </Button>
-  );
-}
-
-function FolderIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <path fill="var(--color-chart-1)" d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-    </svg>
-  );
-}
-
-function LocalIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0 text-ink" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="12" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-      <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M16 16l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function CaretIcon() {
-  return (
-    <svg viewBox="0 0 12 12" className="h-3 w-3" aria-hidden="true">
-      <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
   );
 }
 
@@ -817,11 +641,4 @@ function pathSegments(side: "local" | "remote", cwd: string, rootPath: string) {
     out.push({ name: part, path: acc });
   }
   return out;
-}
-
-function kindOf(entry: monitor.FileEntry) {
-  if (entry.isDir) return "文件夹";
-  const index = entry.name.lastIndexOf(".");
-  if (index <= 0 || index === entry.name.length - 1) return "文件";
-  return entry.name.slice(index + 1).toLowerCase();
 }

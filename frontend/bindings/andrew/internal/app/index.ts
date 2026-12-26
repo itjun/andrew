@@ -61,6 +61,7 @@ export type {
     ComponentSnapshot,
     ComponentTarget,
     DesktopNotify,
+    FileConflict,
     GroupOverview,
     HostAlertNotify,
     HostCardSnapshot,

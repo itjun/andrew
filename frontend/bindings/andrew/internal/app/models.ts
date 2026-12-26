@@ -293,6 +293,14 @@ export interface DesktopNotify {
 }
 
 /**
+ * FileConflict 只允许覆盖在冲突提示中核对过的文件。
+ */
+export interface FileConflict {
+    "name": string;
+    "revision": string;
+}
+
+/**
  * GroupOverview 一个分组的概览数据
  */
 export interface GroupOverview {

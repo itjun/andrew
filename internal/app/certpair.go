@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"path/filepath"
 	"time"
 
 	"andrew/internal/monitor"
@@ -104,13 +106,10 @@ func (s *Certs) CheckCertPair(localPaths []string) (CertPairCheck, error) {
 
 // UploadCertPair 把已校验配对的证书+私钥上传到远程 /etc/nginx/cert
 func (s *Certs) UploadCertPair(host, certPath, keyPath string) error {
-	var total int64
 	for _, p := range []string{certPath, keyPath} {
-		info, err := os.Stat(p)
-		if err != nil {
+		if _, err := os.Stat(p); err != nil {
 			return fmt.Errorf("本地文件不存在: %w", err)
 		}
-		total += info.Size()
 	}
 
 	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
@@ -119,10 +118,11 @@ func (s *Certs) UploadCertPair(host, certPath, keyPath string) error {
 	}
 	defer sc.Close()
 
-	// uploadFileSc 内部会 MkdirAll，远端没有 /etc/nginx/cert 也能自动创建
-	prog := &progressTracker{total: total}
+	if err := sc.MkdirAll(monitor.CertDir); err != nil {
+		return fmt.Errorf("创建远程目录失败: %w", err)
+	}
 	for _, p := range []string{certPath, keyPath} {
-		if _, err := uploadFileSc(sc, p, monitor.CertDir, false, prog); err != nil {
+		if err := uploadFile(sc, p, path.Join(monitor.CertDir, filepath.Base(p)), os.O_TRUNC, nil); err != nil {
 			return fmt.Errorf("上传 %s 失败: %w", p, err)
 		}
 	}

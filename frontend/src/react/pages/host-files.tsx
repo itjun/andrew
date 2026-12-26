@@ -18,7 +18,7 @@ import { nginxHighlightHtml } from "@/utils/nginxHighlight";
 import { formatErr } from "@/utils/format";
 
 export function HostFilePage({ host, tool }: { host: string; tool: Tool }) {
-  if (tool === "files") return <SftpPage host={host} />;
+  if (tool === "files") return <SftpPage key={host} host={host} />;
   if (tool === "nginx") return <RemoteCodePage key={host} host={host} kind="nginx" />;
   if (tool === "apt") return <RemoteCodePage host={host} kind="apt" />;
   if (tool === "hosts") return <RemoteCodePage host={host} kind="hosts" />;

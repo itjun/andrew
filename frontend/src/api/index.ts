@@ -282,14 +282,14 @@ const apiImpl = {
     host: string,
     localPaths: string[],
     remoteDir: string,
-    mode: "overwrite" | "rename"
+    mode: "overwrite" | "rename",
+    reviewed: main.FileConflict[]
   ): Promise<void> => {
-    await Files.UploadPathsAs(host, localPaths, remoteDir, mode);
+    await Files.UploadPathsAs(host, localPaths, remoteDir, mode, reviewed);
   },
   listSftp: (host: string, dir: string) => arr(Files.ListSftp(host, dir)),
-  sftpExistingNames: (host: string, dir: string, names: string[]) =>
-    arr(Files.SftpExistingNames(host, dir, names)),
-  localExistingNames: (dir: string, names: string[]) => arr(Files.LocalExistingNames(dir, names)),
+  sftpConflicts: Files.SftpConflicts,
+  localConflicts: Files.LocalConflicts,
   sftpHomeDir: (host: string): Promise<string> => str(Files.SftpHomeDir(host)),
   listLocalDir: (dir: string) => arr(Files.ListLocalDir(dir)),
   localHomeDir: (): Promise<string> => str(Files.LocalHomeDir()),
@@ -298,13 +298,14 @@ const apiImpl = {
     host: string,
     remotePaths: string[],
     localDir: string,
-    mode: "overwrite" | "rename"
+    mode: "overwrite" | "rename",
+    reviewed: main.FileConflict[]
   ): Promise<void> => {
-    await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode);
+    await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode, reviewed);
   },
   /** 用 SFTP 删除远程文件/目录（递归，不走 agent） */
-  deleteSftpPaths: async (host: string, paths: string[]): Promise<void> => {
-    await Files.DeleteSftpPaths(host, paths);
+  deleteSftpPaths: async (host: string, entries: monitor.FileEntry[]): Promise<void> => {
+    await Files.DeleteSftpPaths(host, entries);
   },
   /** 用 SFTP 在远程创建目录；名字已占用时报错 */
   sftpMkdir: async (host: string, dir: string): Promise<void> => {

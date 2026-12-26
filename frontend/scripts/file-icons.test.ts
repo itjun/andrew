@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { fileIconKind } from "../src/utils/fileIcon";
+import { fileIconKind, type FileIconKind } from "../src/utils/fileIcon";
 import catalog from "../src/assets/file-icons/catalog.json";
 
-const cases: [string, string][] = [
+const cases: [string, FileIconKind][] = [
   ["server.jar", "java"], ["SERVER.WAR", "java"], ["service.ear", "java"],
   ["report.PDF", "pdf"], ["报告.docx", "word"], ["预算.xlsx", "excel"],
   ["介绍.pptx", "powerpoint"], ["计划.xmind", "xmind"],
