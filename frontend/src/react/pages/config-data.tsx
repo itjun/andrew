@@ -4,7 +4,8 @@ import {
   Folder,
   ShieldCheck,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { api, type main } from "@/api";
 import { CodeSurface } from "@/react/components/code-surface";
 import { TextCopy, TextFileList, TextPage, TextReader, TextViewTabs, textReaderStyles } from "@/react/components/text-reader";
@@ -13,15 +14,15 @@ import { TH_STICKY_LINE } from "@/react/components/data-table";
 import { Notice, Page } from "@/react/components/page";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
-import { Button } from "@/react/components/ui/button";
+import { Button, confirmationGuard } from "@/react/components/ui/button";
 import { Alert } from "@/react/components/ui/alert";
 import { Badge } from "@/react/components/ui/badge";
-import { applicationPreferences } from "@/react/lib/application-data";
 import { panelConfigNeedsAttention, panelConfigOverviewQuery } from "@/react/lib/panel-config-overview";
+import { useApplicationBackups } from "@/react/lib/use-application-backups";
 import { cn } from "@/react/lib/utils";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr } from "@/utils/format";
 
 function time(value: number) {
@@ -63,17 +64,16 @@ export function ConfigDataPage() {
   const session = useSession();
   const section = session.configSection;
   const flash = useFlashMessage();
-  const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<main.ApplicationBackup | null>(null);
+  const { backups, preview, closePreview, backup, showPreview, restore, removeBackup, isBusy: isBackupBusy } =
+    useApplicationBackups(section === "backups", flash);
+  const syncLock = useRef(false);
+  const syncKeys = ["ssh-config-sync"];
+  const isSyncingSSH = useIsSubmitting(syncKeys);
+  const isBusy = isSyncingSSH || isBackupBusy;
   const [selectedSSH, setSelectedSSH] = useState("");
   const [sshView, setSSHView] = useState<"diff" | "file">("diff");
 
   const overview = useQuery(panelConfigOverviewQuery);
-  const backups = useQuery({
-    queryKey: ["application-backups"],
-    queryFn: () => api.listApplicationBackups(),
-    enabled: section === "backups",
-  });
   const restoreError = useQuery({
     queryKey: ["application-restore-error"],
     queryFn: () => api.applicationRestoreError(),
@@ -129,10 +129,9 @@ export function ConfigDataPage() {
     return true;
   }
 
-  async function resolveSSH(source: "local" | "app") {
+  const resolveSSH = (source: "local" | "app") => submitOnce(syncLock, async () => {
     const reviewed = overview.data;
-    if (busy || !reviewed?.configHash) return;
-    setBusy(true);
+    if (isBusy || !reviewed?.configHash) return;
     flash.clear();
     try {
       const local = source === "local";
@@ -159,108 +158,13 @@ export function ConfigDataPage() {
       flash.showToast(local ? "已采用本机 SSH 配置" : "已按应用记录恢复 SSH 配置");
     } catch (error) {
       flash.showError(formatErr(error));
-    } finally {
-      setBusy(false);
     }
-  }
-
-  async function backup() {
-    setBusy(true);
-    flash.clear();
-    try {
-      const result = await api.pickAndBackupApplicationData(applicationPreferences());
-      if (result) {
-        await Promise.all([backups.refetch(), overview.refetch()]);
-        flash.showToast(result.missingSSHFiles > 0
-          ? `已创建备份并保留本地副本。${result.missingSSHFiles} 个 SSH 引用文件在备份时不存在。`
-          : "已创建完整备份，并在本地保留一份副本。");
-      }
-    } catch (error) {
-      flash.showError(formatErr(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function showPreview(path: string) {
-    setBusy(true);
-    flash.clear();
-    try {
-      setPreview(await api.previewApplicationBackup(path));
-    } catch (error) {
-      flash.showError(formatErr(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function chooseRestore() {
-    setBusy(true);
-    flash.clear();
-    try {
-      const path = await api.pickApplicationBackup();
-      if (path) setPreview(await api.previewApplicationBackup(path));
-    } catch (error) {
-      flash.showError(formatErr(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function restore() {
-    if (!preview) return;
-    setBusy(true);
-    flash.clear();
-    try {
-      await api.restoreApplicationData(
-        preview.path,
-        preview.fingerprint,
-        applicationPreferences(),
-      );
-      flash.showToast("当前数据已自动备份，正在重新启动应用以完成恢复…");
-    } catch (error) {
-      flash.showError(formatErr(error));
-      setBusy(false);
-    }
-  }
-
-  async function removeBackup(item: main.ApplicationBackup) {
-    const ok = await confirmDialog({
-      title: "删除这份备份？",
-      body: `${item.name} 将从本机备份目录删除，删除后不能恢复。`,
-      theme: "danger",
-      confirmText: "删除",
-      cancelText: "取消",
-    });
-    if (!ok) return;
-    setBusy(true);
-    flash.clear();
-    try {
-      await api.deleteApplicationBackup(item.path);
-      if (preview?.path === item.path) setPreview(null);
-      await backups.refetch();
-      flash.showToast("已删除备份");
-    } catch (error) {
-      flash.showError(formatErr(error));
-    } finally {
-      setBusy(false);
-    }
-  }
+  }, syncKeys);
 
   async function openBackupDir() {
     flash.clear();
     try {
       await api.openApplicationBackupDirectory();
-    } catch (error) {
-      flash.showError(formatErr(error));
-    }
-  }
-
-  async function copy(value: string, message: string) {
-    if (!value) return;
-    try {
-      await copyText(value);
-      flash.showToast(message);
     } catch (error) {
       flash.showError(formatErr(error));
     }
@@ -287,9 +191,9 @@ export function ConfigDataPage() {
           <p className="mt-2 text-xs leading-5 text-muted">恢复前会自动保存当前数据，完成后应用重新启动。备份包含密码和密钥，请确认来源可信。</p>
         </div>
         <div className="flex flex-wrap justify-end gap-2 @max-[761px]/config-data:justify-start">
-          <Button disabled={busy} onClick={() => setPreview(null)}>取消</Button>
-          <Button variant="primary" disabled={busy} onClick={() => void restore()}>
-            {busy ? "恢复中" : "确认恢复"}
+          <Button disabled={isBusy} onClick={closePreview}>取消</Button>
+          <Button variant="primary" {...confirmationGuard} disabled={isBusy} onClick={restore}>
+            {isBusy ? "恢复中" : "确认恢复"}
           </Button>
         </div>
       </div>
@@ -309,7 +213,7 @@ export function ConfigDataPage() {
       : "应用数据已变更，本机 SSH 配置尚未同步。";
     return (
       <TextPage title={isJson ? "应用 JSON" : "SSH 配置"} onRefresh={refresh}
-        isRefreshing={busy || overview.isFetching || activeFetching}>
+        isRefreshing={isBusy || overview.isFetching || activeFetching}>
         {overview.error ? <Notice text={isJson ? formatErr(overview.error)
           : `无法读取 SSH 配置。请检查错误中提到的本机路径和文件权限，修正后刷新。${formatErr(overview.error)}`} /> : null}
         {isJson ? <>
@@ -324,9 +228,9 @@ export function ConfigDataPage() {
           {!overview.error && needsAttention ? <Notice tone="warning"
             text={canUseLocal ? sshWarning : `${sshWarning} 也可以修正本机文件后刷新。`}
             actions={<>
-              {canUseLocal ? <Button size="sm" disabled={busy} onClick={() => void resolveSSH("local")}>采用本机配置</Button> : null}
+              {canUseLocal ? <Button size="sm" disabled={isBusy} onClick={resolveSSH("local")}>采用本机配置</Button> : null}
               {(fileDiffs.length || overview.data?.configStale) ?
-                <Button size="sm" disabled={busy} onClick={() => void resolveSSH("app")}>按应用记录恢复</Button> : null}
+                <Button size="sm" disabled={isBusy} onClick={resolveSSH("app")}>按应用记录恢复</Button> : null}
             </>} /> : null}
           {conflicts.length || lastError ? <details className="max-h-40 shrink-0 overflow-auto text-[13px] text-warn" open={!canUseLocal || undefined}>
             <summary className="cursor-pointer">{conflicts.length ? `${conflicts.length} 项需要检查` : "上次同步失败的原因"}</summary>
@@ -350,7 +254,7 @@ export function ConfigDataPage() {
               </div> : null}
               {currentDiff && sshView === "diff" ? <section className={textReaderStyles.reader} aria-label="配置对比">
                 <div className={textReaderStyles.location}>
-                  <span className="truncate font-mono" title={currentFile?.absolutePath || currentDiff.path}>{currentDiff.path}</span>
+                  <span className="truncate font-mono" data-tip={currentFile?.absolutePath || currentDiff.path}>{currentDiff.path}</span>
                   <TextCopy text={currentFile?.absolutePath || currentDiff.path} label="复制路径" />
                 </div>
                 {files.error ? <p className={textReaderStyles.error} role="alert">读取失败：{formatErr(files.error)}</p> : null}
@@ -374,7 +278,7 @@ export function ConfigDataPage() {
       heading={false}
       flush
       onRefresh={refresh}
-      refreshing={busy || overview.isFetching || activeFetching}
+      refreshing={isBusy || overview.isFetching || activeFetching}
     >
 
       {section === "backups" ? (
@@ -385,10 +289,10 @@ export function ConfigDataPage() {
               <p className="mt-1.5 max-w-[720px] text-muted">保存主机、分组、应用设置、通知历史和可用的 SSH 凭据，可跨设备恢复。</p>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2 @max-[521px]/config-data:w-full @max-[521px]/config-data:*:flex-1">
-              <Button variant="primary" disabled={busy} onClick={() => void backup()}>
+              <Button variant="primary" {...confirmationGuard} disabled={isBusy} onClick={backup}>
                 备份应用数据
               </Button>
-              <Button disabled={busy} onClick={() => void chooseRestore()}>
+              <Button {...confirmationGuard} disabled={isBusy} onClick={showPreview()}>
                 从文件恢复
               </Button>
             </div>
@@ -409,7 +313,7 @@ export function ConfigDataPage() {
               <div className="flex items-start justify-between gap-4 border-b border-line p-4">
                 <div>
                   <h2 className="text-base font-semibold">已选择外部备份</h2>
-                  <p className="mt-1 min-w-0 font-mono text-xs leading-5 wrap-anywhere text-muted" title={preview.path}>{preview.path}</p>
+                  <p className="mt-1 min-w-0 font-mono text-xs leading-5 wrap-anywhere text-muted" data-tip={preview.path}>{preview.path}</p>
                 </div>
                 <Badge variant="info">{time(preview.createdAt)}</Badge>
               </div>
@@ -426,7 +330,7 @@ export function ConfigDataPage() {
                   <div className="mt-2 flex min-w-0 items-center gap-2">
                     <Folder className="shrink-0 text-muted" size={15} strokeWidth={1.5} aria-hidden />
                     <span className="shrink-0 text-xs leading-5 text-muted">存储位置</span>
-                    <span className="min-w-0 truncate font-mono text-xs leading-5 text-ink select-text" title={backupDir}>{backupDir}</span>
+                    <span className="min-w-0 truncate font-mono text-xs leading-5 text-ink select-text" data-tip-overflow data-tip={backupDir}>{backupDir}</span>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -439,7 +343,7 @@ export function ConfigDataPage() {
                       variant="ghost"
                       size="sm"
                       className="config-data-backup-location-action shrink-0 text-accent"
-                      onClick={() => void copy(backupDir, "已复制备份目录")}
+                      onClick={() => void copyWithFeedback(backupDir, flash, "已复制备份目录", formatErr)}
                     >
                       复制
                     </Button>
@@ -488,7 +392,7 @@ export function ConfigDataPage() {
                           expanded && "bg-item-selected hover:bg-item-selected",
                         )}
                       >
-                        <TableCell className="px-3 tabular-nums text-ink" title={item.path}>{time(item.createdAt)}</TableCell>
+                        <TableCell className="px-3 tabular-nums text-ink" data-tip={item.path}>{time(item.createdAt)}</TableCell>
                         <TableCell className="px-3 text-center tabular-nums">{item.hosts}</TableCell>
                         <TableCell className="px-3 text-center tabular-nums">{item.groups}</TableCell>
                         <TableCell className="px-3 text-center tabular-nums">{item.dataFiles + item.sshFiles}</TableCell>
@@ -500,8 +404,8 @@ export function ConfigDataPage() {
                               variant="ghost"
                               size="sm"
                               className="config-data-backup-action text-accent focus-visible:-outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-default"
-                              disabled={busy}
-                              onClick={() => expanded ? setPreview(null) : void showPreview(item.path)}
+                              disabled={isBusy}
+                              onClick={expanded ? closePreview : showPreview(item.path)}
                             >
                               {expanded ? "收起" : "恢复"}
                             </Button>
@@ -509,8 +413,9 @@ export function ConfigDataPage() {
                               variant="ghost"
                               size="sm"
                               className="text-danger focus-visible:-outline-offset-2 focus-visible:outline-accent-focus disabled:cursor-default"
-                              disabled={busy}
-                              onClick={() => void removeBackup(item)}
+                              {...confirmationGuard}
+                              disabled={isBusy}
+                              onClick={removeBackup(item)}
                             >
                               删除
                             </Button>
