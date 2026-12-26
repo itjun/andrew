@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { usePrefetchQuery, useQuery } from "@tanstack/react-query";
+import { chartEngineQuery } from "@/react/lib/chart-query";
 import { useState } from "react";
 import { api } from "@/api";
 import { ChartHost, lineOption, MonitorPanel } from "@/react/components/monitor/charts";
@@ -31,6 +32,7 @@ export function JavaHistory({ group, child, host, history, onClose }: Props) {
   const selected = child ?? (!isApp ? group.rows[0] : undefined);
   const [run, setRun] = useState(selected ? javaRun(selected.bootId || "", selected) : "");
   const [legacy, setLegacy] = useState(false);
+  usePrefetchQuery(chartEngineQuery);
   const query = useQuery({
     queryKey: ["java-history", host, group.key],
     queryFn: () => api.javaFrames(host, group.key, 3600),
@@ -41,7 +43,7 @@ export function JavaHistory({ group, child, host, history, onClose }: Props) {
   for (const f of frames) {
     for (const p of f.processes || []) {
       const key = javaRun(f.bootId, p);
-      if (!runs.has(key)) runs.set(key, "PID " + p.pid + " · " + clock(f.ts));
+      if (!runs.has(key)) runs.set(key, "PID " + p.pid + "，" + clock(f.ts));
     }
   }
   if (selected && run && !runs.has(run)) runs.set(run, "PID " + selected.pid);
@@ -67,7 +69,7 @@ export function JavaHistory({ group, child, host, history, onClose }: Props) {
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent aria-describedby={undefined} className="max-h-[85vh] w-[min(900px,90vw)] max-w-[90vw] overflow-auto">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <DialogTitle className="truncate">{group.name} · 监控曲线</DialogTitle>
+        <DialogTitle className="truncate">{group.name} 监控曲线</DialogTitle>
         {group.rule?.legacy && <Button size="sm" onClick={() => setLegacy(true)}>旧服务曲线</Button>}
         {isApp && <Select aria-label="曲线范围" className="ml-auto w-56" value={run || "all"}
           options={[{ value: "all", label: "应用合计" }, ...Array.from(runs, ([value, label]) => ({ value, label }))]}
@@ -78,8 +80,8 @@ export function JavaHistory({ group, child, host, history, onClose }: Props) {
         {(!frames.length || isLocal) && <Notice tone="warn" text={isLocal ? "没有 Agent 历史，仅显示本次查看期间的进程采样。" : "暂无历史，请检查 Agent 版本和主机上的 jps。"} />}
         {!!frames.length && (query.isError || frames[frames.length - 1].error) && <Notice tone="warn" text="最近一次采集失败，以下为历史记录。" />}
         {points.length > 0 && <>
-          <p className="text-xs text-muted">{isLocal ? "本次查看" : "最近 1 小时"} · {run ? runs.get(run) : "应用合计"}
-            {run && latest && " · 最后采样 " + clock(latest.ts)}</p>
+          <p className="text-xs text-muted">{isLocal ? "本次查看" : "最近 1 小时"}，{run ? runs.get(run) : "应用合计"}
+            {run && latest && "，最后采样 " + clock(latest.ts)}</p>
           {panel(isLocal ? "启动以来平均 CPU" : "CPU", "cpu", (n) => n.toFixed(1) + "%")}
           {panel("内存 RSS", "rss", (n) => formatBytes(n))}
           {!run && !isLocal && panel("运行实例数", "count", (n) => String(n))}

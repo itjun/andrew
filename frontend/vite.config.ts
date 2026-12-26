@@ -10,6 +10,8 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
+  // 让 ECharts 动态加载的组件和核心共用同一次预构建，避免旧缓存切换时轴组件注册到另一份实例。
+  optimizeDeps: { include: ["echarts/core", "echarts/charts", "echarts/components", "echarts/features", "echarts/renderers"] },
   plugins: [tailwindcss(), react({ include: /\.(jsx|tsx)$/ }), wails("./bindings")],
   resolve: {
     alias: {

@@ -17,10 +17,23 @@ export function readThemeKey(): string {
   return `${readThemeSignature()}:${readColorTheme()}`;
 }
 
+// 系统外观和原生窗口通知都会改根节点，所有图表共用一个观察器。
+const subscribers = new Set<() => void>();
+let observer: MutationObserver | undefined;
+
 function subscribe(listener: () => void) {
-  const observer = new MutationObserver(listener);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  return () => observer.disconnect();
+  if (!observer) {
+    observer = new MutationObserver(() => subscribers.forEach(notify => notify()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  }
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+    if (!subscribers.size) {
+      observer?.disconnect();
+      observer = undefined;
+    }
+  };
 }
 
 /** 图表读取 CSS 色值后会缓存 option；明暗变化都必须重新构建。 */

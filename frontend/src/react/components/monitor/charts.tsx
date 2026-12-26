@@ -1,4 +1,10 @@
-import * as echarts from "echarts";
+import type * as echarts from "echarts";
+import { graphic } from "echarts/core";
+import { useQuery } from "@tanstack/react-query";
+import { chartEngineQuery } from "@/react/lib/chart-query";
+import { Notice } from "@/react/components/page";
+import { formatErr } from "@/utils/format";
+import { LiveReading } from "./live-reading";
 import type { PaletteMode } from "@/react/lib/color-palettes";
 import { useEffect, useRef, type ReactNode } from "react";
 import { bandTone, type UsageBands, type UsageTone } from "@/react/lib/usage-tone";
@@ -28,7 +34,7 @@ function anchorUsageAreas(chart: echarts.EChartsType) {
     const top = chart.convertToPixel(axis, peak);
     const bottom = chart.convertToPixel(axis, 0);
     if (typeof top !== "number" || typeof bottom !== "number" || !Number.isFinite(top) || !Number.isFinite(bottom)) return {};
-    return { areaStyle: { color: new echarts.graphic.LinearGradient(0, top, 0, bottom, color.colorStops, true) } };
+    return { areaStyle: { color: new graphic.LinearGradient(0, top, 0, bottom, color.colorStops, true) } };
   });
   chart.setOption({ series }, { silent: true });
 }
@@ -44,16 +50,17 @@ export function ChartHost({
   height?: number;
   className?: string;
 }) {
+  const { data: engine, error } = useQuery(chartEngineQuery);
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.EChartsType | null>(null);
 
   useEffect(() => {
-    if (!ref.current) return;
-    const chart = echarts.init(ref.current);
+    if (!ref.current || !engine) return;
+    const chart = engine.init(ref.current);
     chartRef.current = chart;
     if (connectGroup) {
       chart.group = connectGroup;
-      echarts.connect(connectGroup);
+      engine.connect(connectGroup);
     }
     // 侧栏拖宽、窗口缩放都会改容器宽度，跟着容器而不是窗口
     const observer = new ResizeObserver(() => {
@@ -67,7 +74,7 @@ export function ChartHost({
       chart.dispose();
       chartRef.current = null;
     };
-  }, [connectGroup]);
+  }, [connectGroup, engine]);
 
   useEffect(() => {
     chartRef.current?.setOption(
@@ -80,9 +87,13 @@ export function ChartHost({
       { notMerge: true },
     );
     if (chartRef.current) anchorUsageAreas(chartRef.current);
-  }, [option]);
+  }, [option, connectGroup, engine]);
 
-  return <div ref={ref} style={height == null ? undefined : { height }} className={cn("h-full w-full min-h-0 min-w-0", className)} />;
+  return (
+    <div ref={ref} style={height == null ? undefined : { height }} className={cn("h-full w-full min-h-0 min-w-0", className)}>
+      {error ? <Notice text={formatErr(error)} /> : null}
+    </div>
+  );
 }
 
 /**
@@ -264,6 +275,7 @@ function ReadoutSwatch({ swatch }: { swatch: NonNullable<MonitorReadout["swatch"
 export function MonitorPanel({
   title,
   readouts,
+  isLive = false,
   note,
   className = "",
   grow = false,
@@ -271,6 +283,7 @@ export function MonitorPanel({
 }: {
   title: string;
   readouts: MonitorReadout[];
+  isLive?: boolean;
   note?: string;
   className?: string;
   /** 曲线区撑满单元剩余高度（至少 200px），用于最后一行填满页面 */
@@ -301,7 +314,7 @@ export function MonitorPanel({
                 item.tone === "danger" ? "text-danger" : "text-ink",
               )}
             >
-              {item.value}
+              {isLive ? <LiveReading text={item.value} /> : item.value}
             </span>
           </span>
         ))}

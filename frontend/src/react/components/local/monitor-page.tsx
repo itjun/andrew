@@ -139,7 +139,7 @@ export function LocalMonitorPage() {
   if (data) {
     cpuNote = `${data.cpuCount} 核`;
     if ((data.perfCores || 0) > 0 || (data.effCores || 0) > 0) {
-      cpuNote = `${data.cpuCount} 核 · 性能 ${(data.perfCpuPercent || 0).toFixed(1)}% · 能效 ${(data.effCpuPercent || 0).toFixed(1)}%`;
+      cpuNote = `${data.cpuCount} 核，性能 ${(data.perfCpuPercent || 0).toFixed(1)}%，能效 ${(data.effCpuPercent || 0).toFixed(1)}%`;
     }
   }
 
@@ -168,7 +168,7 @@ export function LocalMonitorPage() {
   if (data) {
     memNote = `总量 ${formatMemCapacity(data.memTotal || 0)}`;
     if ((data.swapTotal || 0) > 0) {
-      memNote += ` · 交换 ${formatBytes(data.swapTotal)}`;
+      memNote += `，交换 ${formatBytes(data.swapTotal)}`;
     }
   }
 
@@ -179,6 +179,7 @@ export function LocalMonitorPage() {
       {/* 单元之间 1px 细线分隔（容器 line 底 + 1px 间隙）；宽屏时最后一行（磁盘 IO）吃掉剩余高度 */}
       <div className="grid grid-cols-1 gap-px bg-line lg:@min-[721px]/page-content:flex-1 lg:@min-[721px]/page-content:grid-cols-2 lg:@min-[721px]/page-content:grid-rows-[auto_auto_1fr] @max-[721px]/page-content:[&>section]:col-auto">
         <MonitorPanel
+          isLive
           title="CPU"
           note={cpuNote}
           readouts={[
@@ -191,10 +192,11 @@ export function LocalMonitorPage() {
         >
           <ChartHost option={cpuOpt} connectGroup={CONNECT_GROUP} />
         </MonitorPanel>
-        <MonitorPanel title="负载" note={loadNote} readouts={loadReadouts}>
+        <MonitorPanel isLive title="负载" note={loadNote} readouts={loadReadouts}>
           <ChartHost option={loadOpt} connectGroup={CONNECT_GROUP} />
         </MonitorPanel>
         <MonitorPanel
+          isLive
           title="内存"
           note={memNote}
           readouts={[
@@ -214,6 +216,7 @@ export function LocalMonitorPage() {
           <ChartHost option={memOpt} connectGroup={CONNECT_GROUP} />
         </MonitorPanel>
         <MonitorPanel
+          isLive
           title="流量"
           readouts={[
             {
@@ -233,6 +236,7 @@ export function LocalMonitorPage() {
           <ChartHost option={netOpt} connectGroup={CONNECT_GROUP} />
         </MonitorPanel>
         <MonitorPanel
+          isLive
           title="磁盘 IO"
           className="lg:col-span-2"
           grow

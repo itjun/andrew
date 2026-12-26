@@ -1,4 +1,5 @@
-import * as echarts from "echarts";
+import type * as echarts from "echarts";
+import { color as chartColor, graphic } from "echarts/core";
 import { paletteTokens, type ColorTokens, type PaletteMode } from "./color-palettes";
 import { readColorTheme, readThemeSignature } from "./use-theme-mode";
 import { bandTone, type UsageBands } from "./usage-tone";
@@ -7,7 +8,7 @@ import { readThemeColor } from "./utils";
 export type TrendDirection = "read" | "write";
 export const TREND_DOT = [2, 4]; // 应用事件的竖向参考线。
 
-/** DESGIN.md：所有趋势图共用的笔触、面积填充与浮层。每次构建 option 时重读主题。 */
+/** 所有趋势图共用的笔触、面积填充与浮层。每次构建 option 时重读主题。 */
 export function chartPalette(mode?: PaletteMode) {
   const resolved = mode ?? readThemeSignature();
   const fallback = paletteTokens(resolved, readColorTheme());
@@ -34,7 +35,7 @@ export function chartPalette(mode?: PaletteMode) {
 export function trendArea(color: string, peak = 0, bands?: UsageBands, mode?: PaletteMode) {
   const palette = chartPalette(mode);
   const peakOpacity = 0.28;
-  const alpha = (value: string, opacity: number) => echarts.color.modifyAlpha(value, opacity);
+  const alpha = (value: string, opacity: number) => chartColor.modifyAlpha(value, opacity);
   const toneColor = (value: number) => bands ? palette[bandTone(value, bands)] : color;
   const stops = [{ offset: 0, color: alpha(toneColor(peak), peakOpacity) }];
   if (bands && peak > 0) {
@@ -48,7 +49,7 @@ export function trendArea(color: string, peak = 0, bands?: UsageBands, mode?: Pa
     }
   }
   stops.push({ offset: 1, color: alpha(color, 0) });
-  return { opacity: 1, color: new echarts.graphic.LinearGradient(0, 0, 0, 1, stops) };
+  return { opacity: 1, color: new graphic.LinearGradient(0, 0, 0, 1, stops) };
 }
 
 export function trendLineStyle({ color, values, bands, muted = false, fill = true, mode }: {

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api, type localsys } from "@/api";
 import { bytesToKBps } from "@/utils/format";
@@ -52,8 +53,6 @@ const useMetrics = create<LocalMetricsState>(() => ({
   ioSeries: [],
 }));
 const setState = useMetrics.setState;
-let timer: ReturnType<typeof setInterval> | null = null;
-let inflight: Promise<void> | null = null;
 let lastChartAt = 0;
 let lastDisk: { read: number; write: number; ts: number } | null = null;
 let lastNet: { rx: number; tx: number; ts: number } | null = null;
@@ -121,33 +120,34 @@ function ingest(data: localsys.Overview) {
   });
 }
 
-function tick(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = api
-    .localSysOverview()
-    .then(ingest)
-    .catch((e: unknown) => {
-      setState({ error: e instanceof Error ? e.message : String(e) });
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
+// 本机采样独立于当前页面，避免刷新远程工作区的所有活动查询时也打断本机采样。
+const sampler = new QueryObserver(new QueryClient(), {
+  queryKey: ["local-metrics"],
+  queryFn: () => api.localSysOverview(),
+  refetchInterval: POLL_MS,
+  refetchIntervalInBackground: true,
+  networkMode: "always",
+  retry: false,
+  gcTime: Infinity,
+});
 
 /** 立即采一次（页面刷新按钮用），与定时轮询共用同一次请求 */
 export async function refreshLocalMetrics(): Promise<void> {
-  await tick();
-  const { error } = useMetrics.getState();
-  if (error) throw new Error(error);
+  await sampler.refetch({ cancelRefetch: false, throwOnError: true });
 }
 
 /** 本机指标：最新 Overview + CPU / 负载 / 内存 / 流量 / 磁盘 IO 滑动窗口（概览与监控页共享） */
 export function useLocalMetrics(): LocalMetricsState {
   useEffect(() => {
-    if (timer) return;
-    void tick();
-    timer = setInterval(() => void tick(), POLL_MS);
+    if (sampler.hasListeners()) return;
+    sampler.subscribe(result => {
+      if (result.isFetching) return;
+      if (result.isSuccess) ingest(result.data);
+      if (result.isError) {
+        const { error } = result;
+        setState({ error: error instanceof Error ? error.message : String(error) });
+      }
+    });
   }, []);
   return useMetrics();
 }
