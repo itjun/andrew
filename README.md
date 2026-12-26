@@ -32,7 +32,7 @@ Andrew 负责看主机。它把 SSH 配置里的主机分组，直接显示 CPU�
   - 服务：systemd 运行中的服务
   - 定时任务读取 `/etc/crontab`、`/etc/cron.d/*` 和 Agent 可读的 `/var/spool/cron/crontabs/<用户>`、`/var/spool/cron/<用户>`。未直接读到自身任务表时，通过 `crontab -l` 补读。
   - 软件包：已安装的 apt 包
-  - 终端：内嵌 xterm.js + 系统 ssh，可直接敲 Linux 命令
+  - 从主机菜单打开设置中选定的终端，通过 SSH 连接主机。
 - **添加主机**：输入 IP/用户/密码后自动 `ssh-copy-id` 公钥并回写 `~/.ssh/config`
 - **本机工作区**（不经 SSH，直接读本机）：
   - 定时任务按当前权限读取。Linux 与主机页使用相同的 Cron 扫描规则。macOS 还读取用户和系统的 LaunchAgents、LaunchDaemons 中设置了 StartInterval 或 StartCalendarInterval 的 plist。Windows 通过 Get-ScheduledTask 查询任务计划程序。
@@ -162,7 +162,7 @@ tar.gz 与单个 deb 仍可从 GitHub Releases 下载。两种形态都支持应
 ## 技术栈
 
 - **后端**：Go 1.27+、Wails v3、`golang.org/x/crypto/ssh`
-- **前端**：React 19、TypeScript、Tailwind CSS 4（自研 TDesign 风格组件）、xterm.js、ECharts
+- **前端**使用 React 19、TypeScript、Tailwind CSS 4、shadcn/ui、Radix、TanStack、Zustand 和 ECharts。
 - **本机采集**：macOS 走 sysctl/libproc 等；Windows 走 `NtQuerySystemInformation`、注册表、IP Helper（`GetAdaptersAddresses` / `GetExtendedTcpTable`）等系统 API
 - **目标主机**：通过系统 `ssh` 二进制建立长连接，运行只读采集命令（`/proc/*`、`free`、`df`、`ps`、`systemctl`、`crontab -l`、`docker ps/stats` 等）
 
