@@ -233,10 +233,6 @@ function readScreen(key: string): NormalizedScreen | null {
   }
 }
 
-export function readLastScreen(): NormalizedScreen | null {
-  return readScreen(KEY);
-}
-
 /** 主窗口恢复主机工作区；旧版本单屏记录作为兼容回退。 */
 export function readMainScreen(): NormalizedScreen | null {
   const screen = readScreen(MAIN_KEY) || readScreen(KEY);
@@ -266,10 +262,6 @@ function writeScreen(key: string, screen: NormalizedScreen) {
   } catch {
     /* ignore */
   }
-}
-
-export function writeLastScreen(screen: NormalizedScreen) {
-  writeScreen(KEY, screen);
 }
 
 export function writeMainScreen(screen: NormalizedScreen) {
