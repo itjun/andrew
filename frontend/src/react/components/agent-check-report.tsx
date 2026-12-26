@@ -12,7 +12,7 @@ export function AgentCheckReport({ report }: { report: agentcli.CheckReport }) {
           {report.items.map(item => (
             <li key={item.key} className="space-y-1.5">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-medium">{item.name}</span>
+                <span className="text-sm font-semibold">{item.name}</span>
                 <Badge variant={item.ok ? "ok" : "danger"}>{item.ok ? "正常" : "异常"}</Badge>
               </div>
               {item.detail ? (

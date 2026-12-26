@@ -13,7 +13,7 @@ test("检查结果逐项展示状态和原因，版本异常不会变成 object 
     { key: "memory", name: "内存", ok: true, detail: "RSS 8192 KB" },
   ];
   const html = renderToStaticMarkup(createElement(AgentCheckReport, {
-    report: { ok: false, summary: "1 项异常", items },
+    report: { ok: false, binaryState: "installed", agentVersion: "0.2.29", summary: "1 项异常", items },
   }));
   expect(html).toContain("1 项异常");
   expect(html).not.toContain("[object Object]");
@@ -28,7 +28,7 @@ test("检查结果逐项展示状态和原因，版本异常不会变成 object 
 
 test("正常报告保留摘要，缺失明细时明确提示", () => {
   const html = renderToStaticMarkup(createElement(AgentCheckReport, {
-    report: { ok: true, summary: "Agent 工作正常", items: [] },
+    report: { ok: true, binaryState: "installed", agentVersion: "0.2.53", summary: "Agent 工作正常", items: [] },
   }));
   expect(html).toContain("Agent 工作正常");
   expect(html).toContain("未返回检查明细");
@@ -37,7 +37,7 @@ test("正常报告保留摘要，缺失明细时明确提示", () => {
 
 test("远端错误中的标记作为普通文本展示", () => {
   const html = renderToStaticMarkup(createElement(AgentCheckReport, {
-    report: { ok: false, summary: "1 项异常", items: [
+    report: { ok: false, binaryState: "unknown", agentVersion: "", summary: "1 项异常", items: [
       { key: "comm", name: "通信", ok: false, detail: "连接失败\n<script>alert(1)</script>" },
     ] },
   }));
