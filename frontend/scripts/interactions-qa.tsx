@@ -9,6 +9,7 @@ import { MessagesPage } from "@/react/components/notify/messages-page";
 import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
 import { HostContextMenu, type HostContextMenuState } from "@/react/components/host-context-menu";
 import { HostSetupDialogHost, openHostSetup } from "@/react/components/host-setup-dialog";
+import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
 import { AgentFleetCheckDialog } from "@/react/components/agent-fleet-check-dialog";
 import { RunLogPage } from "@/react/components/local/run-log-page";
 import { OverviewDetails } from "@/react/components/local/overview-details";
@@ -256,6 +257,7 @@ if (params.has("setup")) {
 }
 if (params.has("fleetCheck")) {
   Object.assign(api, {
+    agentLatestVersion: async () => "1.0",
     checkAgent: params.has("slow") ? window.fleetCheck : async (host: string) => {
       if (host === "qa-7") throw new Error("检查失败");
       const isOld = host === "qa-2";
@@ -484,6 +486,7 @@ function Fixture() {
     <button onClick={() => openHostSetup("demo.invalid")}>打开初始化</button>
     <HostSetupDialogHost />
   </>;
+  if (params.has("singleAgent")) return <AgentCheckDialog host="qa-host" onClose={() => setFocus("closed")} />;
   if (params.has("fleetCheck")) return focus ? null : <AgentFleetCheckDialog
     latestVersion="1.0" hosts={Array.from({ length: 500 }, (_, i) => "qa-" + i)} onClose={() => setFocus("closed")} />;
   if (params.has("runLog")) return <>

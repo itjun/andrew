@@ -1,5 +1,5 @@
 import { lazy, startTransition, Suspense, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api";
 import { AgentCheckReport } from "@/react/components/agent-check-report";
 import { Button, type ButtonProps } from "@/react/components/ui/button";
@@ -44,18 +44,26 @@ export function AgentCheckDialog({ host, onClose }: { host: string; onClose: () 
 
 function AgentCheckContent({ host, onClose }: { host: string; onClose: () => void }) {
   // 按主机隔离结果；关闭后切换主机，旧请求的迟到结果不会覆盖当前报告。
+  const client = useQueryClient();
+  const queryKey = ["agent-check", host];
   const query = useQuery({
-    queryKey: ["agent-check", host],
+    queryKey,
     queryFn: () => api.checkAgent(host),
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const isChecking = query.isPending || query.isFetching;
+  const isChecking = query.isPending || query.fetchStatus !== "idle";
+  const report = query.isSuccess && query.isFetchedAfterMount && !isChecking ? query.data : undefined;
+  // 复查已经开始但 React 尚未更新按钮时，也不能按旧报告操作。
+  function isCurrent() {
+    const current = client.getQueryState(queryKey);
+    return report && current?.status === "success" && current.fetchStatus === "idle" && current.data === report;
+  }
   const installTask = useAgentInstall();
   const latest = useQuery({ queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion() });
-  const repair = query.data ? agentRepairFor(query.data, latest.data || "") : "none";
+  const repair = report ? agentRepairFor(report, latest.isSuccess ? latest.data : "") : "none";
 
   return (
     <DialogContent aria-describedby={undefined} className="w-[min(560px,calc(100vw-32px))]">
@@ -66,15 +74,17 @@ function AgentCheckContent({ host, onClose }: { host: string; onClose: () => voi
         <p role="alert" className="mt-4 whitespace-pre-wrap break-words text-sm text-danger">
           检查失败：{formatErr(query.error)}
         </p>
-      ) : query.data ? <AgentCheckReport report={query.data} /> : null}
+      ) : report ? <AgentCheckReport report={report} /> : null}
       <DialogFooter>
         <Button disabled={isChecking} onClick={() => void query.refetch({ cancelRefetch: false })}>
           {isChecking ? "检查中" : "重新检查"}
         </Button>
         <Button onClick={onClose}>关闭</Button>
-        {query.data?.binaryState === "installed" ? <Button disabled={isChecking || installTask.phase === "running"}
-          onClick={() => void confirmAgentUninstall([host]).then(isStarted => { if (isStarted) onClose(); })}>卸载</Button> : null}
-        {repair !== "none" ? <Button variant="primary" disabled={isChecking || installTask.phase === "running"} onClick={() => {
+        {report?.binaryState === "installed" ? <Button disabled={installTask.phase === "running"} onClick={async () => {
+          if (isCurrent() && await confirmAgentUninstall([host])) onClose();
+        }}>卸载</Button> : null}
+        {repair !== "none" ? <Button variant="primary" disabled={installTask.phase === "running"} onClick={() => {
+          if (!isCurrent()) return;
           startAgentRepair([{ host, action: repair }]);
           onClose();
         }}>立即处理</Button> : null}

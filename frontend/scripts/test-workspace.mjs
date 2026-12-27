@@ -1234,4 +1234,31 @@ export async function checkFleetTable(page, url, engine) {
   for (let i = 0; i < 5; i++) (await checks.at(i)).resolve({ ok: true, binaryState: "installed", items: [] });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(checks.calls.length, 5, "关闭后不再启动队列里的检查");
+
+  await page.goto(url + "?fleetCheck&singleAgent&slow");
+  const installed = { ok: true, binaryState: "installed", agentVersion: "0.9", items: [] };
+  const retry = page.getByRole("button", { name: "重新检查" });
+  const actions = page.getByRole("button", { name: /^(立即处理|卸载)$/ });
+  (await checks.at(5)).resolve(installed);
+  await actions.last().waitFor();
+  assert.equal(await actions.count(), 2);
+  await retry.click();
+  (await checks.at(6)).reject(new Error("模拟复查失败"));
+  await page.getByRole("alert").filter({ hasText: "模拟复查失败" }).waitFor();
+  assert.equal(await actions.count(), 0, "复查失败后应隐藏旧报告上的处理与卸载");
+  await retry.click();
+  (await checks.at(7)).resolve(installed);
+  await actions.last().waitFor();
+  await page.context().setOffline(true);
+  try {
+    await retry.click();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(checks.calls.length, 8);
+    assert.equal(await actions.count(), 0, "离线暂停的检查也不能保留原操作");
+  } finally {
+    await page.context().setOffline(false);
+  }
+  (await checks.at(8)).resolve({ ...installed, agentVersion: "1.0" });
+  await page.getByRole("button", { name: "卸载" }).waitFor();
+  assert.equal(await actions.count(), 1, "恢复后只能按最新版本提供操作");
 }
