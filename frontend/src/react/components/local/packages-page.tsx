@@ -135,6 +135,7 @@ export function LocalPackagesPage() {
     ],
   });
   const rows = table.getRowModel().rows;
+  const focusableRows = useMemo(() => rows.flatMap(({ original }, index) => original.item.path ? [index] : []), [rows]);
 
   return (
     <Page
@@ -200,7 +201,7 @@ export function LocalPackagesPage() {
                 <TableHead className="px-3">路径</TableHead>
               </TableRow>
             </TableHeader>
-            <VirtualTableBody rows={rows} colSpan={showSizes ? 7 : 5} empty={
+            <VirtualTableBody rows={rows} colSpan={showSizes ? 7 : 5} focusableRows={focusableRows} empty={
                 <TableRow className="h-table-row border-b border-line">
                   <TableCell className="px-3 text-muted" colSpan={showSizes ? 7 : 5}>
                     {query.isLoading

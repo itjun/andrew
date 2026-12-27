@@ -35,30 +35,28 @@ export function SimpleRows({
   headers,
   rows,
   indexed = false,
-  containerClassName,
   headNoWrap = false,
   onRowClick,
   onRowContextMenu,
   selectedId,
-  indexOffset = 0,
 }: {
   headers: SimpleRowHeader[];
-  rows: { id: string; cells: ReactNode[]; className?: string }[];
+  rows: { id: string; cells: ReactNode[]; className?: string; isFocusable?: boolean }[];
   indexed?: boolean;
-  containerClassName?: string;
   headNoWrap?: boolean;
   onRowClick?: (id: string) => void;
   onRowContextMenu?: (id: string, position: MenuPosition) => void;
   selectedId?: string | null;
-  indexOffset?: number;
 }) {
   const colCount = Math.max(1, headers.length + (indexed ? 1 : 0));
   const interactive = Boolean(onRowClick || onRowContextMenu);
   // 原生表格只会按已挂载的行定宽。保留每列最长的文本样本，避免滚动时列宽跳动。
-  const widthSamples = useMemo(() => {
+  const { widthSamples, focusableRows } = useMemo(() => {
     const samples: string[] = [];
+    const focusable: number[] = [];
     if (indexed && rows.length > VIRTUAL_TABLE_THRESHOLD) {
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
+        if (row.isFocusable) focusable.push(index);
         row.cells.forEach((cell, i) => {
           if (typeof cell !== "string" && typeof cell !== "number") return;
           const text = String(cell);
@@ -66,10 +64,10 @@ export function SimpleRows({
         });
       }
     }
-    return samples;
+    return { widthSamples: samples, focusableRows: focusable };
   }, [indexed, rows]);
   return (
-    <div data-table-viewport={indexed ? "" : undefined} className={containerClassName ?? (indexed ? "surface-float min-h-48 flex-1 overflow-auto" : "surface-float overflow-auto")}>
+    <div data-table-viewport={indexed ? "" : undefined} className={indexed ? "surface-float min-h-48 flex-1 overflow-auto" : "surface-float overflow-auto"}>
       <Table>
         <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
           <TableRow className="h-table-head border-b border-line">
@@ -94,7 +92,7 @@ export function SimpleRows({
             ))}
           </TableRow>
         </TableHeader>
-        <VirtualTableBody rows={rows} colSpan={colCount} enabled={indexed}
+        <VirtualTableBody rows={rows} colSpan={colCount} enabled={indexed} focusableRows={interactive ? "all" : focusableRows}
           empty={
             <TableRow className="h-table-row">
               <TableCell className="px-3 text-muted" colSpan={colCount}>
@@ -119,7 +117,7 @@ export function SimpleRows({
             >
               {indexed && (
                 <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">
-                  {indexOffset + rowIndex + 1}
+                  {rowIndex + 1}
                 </TableCell>
               )}
               {row.cells.map((cell, index) => {

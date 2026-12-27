@@ -189,6 +189,7 @@ export function PackagesPage({ host }: { host: string }) {
             const rdepN = pkgDependedBy(item, reverse);
             return {
               id: item.name,
+              isFocusable: depN > 0 || rdepN > 0,
               cells: [
                 item.name,
                 <span key="v" className="font-mono text-muted">

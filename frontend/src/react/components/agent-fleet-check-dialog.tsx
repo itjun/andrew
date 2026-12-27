@@ -26,7 +26,6 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
   const [data] = useState(() => targets.map(host => ({ host })));
   const [checks, setChecks] = useState(() => new Map<string, CheckRow>());
   const [isChecking, setIsChecking] = useState(true);
-  const [focus, setFocus] = useState(-1);
   const generation = useRef(0);
   const frame = useRef(0);
   const installTask = useAgentInstall();
@@ -43,7 +42,6 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
     const results = new Map<string, CheckRow>();
     let upgrades: string[] = [];
     table.resetRowSelection();
-    setFocus(-1);
     setChecks(new Map());
     setIsChecking(true);
     // 同一帧完成的结果一起发布。只新增本次需要升级的勾选，不能覆盖用户已做的选择。
@@ -89,10 +87,6 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
     return { upgradable, missing, needsReview, selectable };
   }, [targets, checks, latestVersion]);
 
-  // 保留首尾和焦点前后可选行。连续 Tab 和 Shift+Tab 由浏览器处理，不必等滚动事件。
-  const position = selectable.indexOf(focus);
-  const keepMounted = selectable.length ? [selectable[0], selectable[selectable.length - 1],
-    ...selectable.slice(Math.max(0, position - 1), position + 2)] : [];
   const selectedRows = table.getSelectedRowModel().rows.map(item => checks.get(item.id)!).filter(isSelectable);
   const installTargets = selectedRows.map(row => ({
     host: row.host, action: row.report?.binaryState === "missing" ? "install" as const : "upgrade" as const,
@@ -121,7 +115,7 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
               </TableHead>
               <TableHead scope="col" className="w-[24%]">主机</TableHead><TableHead scope="col" className="w-[14%]">状态</TableHead><TableHead scope="col" className="w-[22%]">版本检查</TableHead><TableHead scope="col">未通过的检查</TableHead>
             </TableRow></TableHeader>
-            <VirtualTableBody rows={rows} colSpan={5} anchorTo="end" keepMounted={keepMounted}>{(item, index, measure) => {
+            <VirtualTableBody rows={rows} colSpan={5} anchorTo="end" focusableRows={selectable}>{(item, _index, measure) => {
               const row: CheckRow = checks.get(item.id) ?? item.original;
               const repair = row.report ? agentRepairFor(row.report, latestVersion) : "none";
               const label = row.error ? "检查失败" : !row.report ? "检查中…" : repair === "install" ? "未安装"
@@ -134,7 +128,7 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
               const isVersionWarning = !!row.error || (!!row.report && !isMissing && (!currentVersion || versionCheck?.ok === false));
               return <TableRow key={row.host} {...measure}>
                 <TableCell>
-                  <Checkbox aria-label={`选择 ${row.host}`} disabled={!item.getCanSelect()} onFocus={() => setFocus(index)}
+                  <Checkbox aria-label={`选择 ${row.host}`} disabled={!item.getCanSelect()}
                     checked={item.getIsSelected()} onChange={isChecked => item.toggleSelected(isChecked)} />
                 </TableCell>
                 <TableHead scope="row" className="font-semibold text-ink">{row.host}</TableHead>

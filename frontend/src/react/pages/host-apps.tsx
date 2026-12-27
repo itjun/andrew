@@ -486,7 +486,7 @@ function AppsTable({
               ))}
             </TableRow>
           </TableHeader>
-          <VirtualTableBody rows={table.getRowModel().rows} colSpan={11}>
+          <VirtualTableBody rows={table.getRowModel().rows} colSpan={11} focusableRows="all">
             {({ original: row }, idx, measure) => {
               const latest = latestDeployVerForRow(row, latestByService);
               const latestHit = isLatestDeploy(row.deployVer || "", latest);

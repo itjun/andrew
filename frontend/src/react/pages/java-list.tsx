@@ -1,4 +1,5 @@
-import { createExpandedRowModel, rowExpandingFeature, tableFeatures, useTable, type ExpandedState } from "@tanstack/react-table";
+import { useTable, type ExpandedState } from "@tanstack/react-table";
+import { expandedTableFeatures } from "@/utils/tableFeatures";
 import { useQueryClient } from "@tanstack/react-query";
 import { chartEngineQuery } from "@/react/lib/chart-query";
 import { MenuItem, rowMenu, type MenuPosition } from "@/react/components/ui/action-menu";
@@ -17,7 +18,6 @@ import { AppMenu, serviceNameColors } from "./host-apps";
 import { JavaSubscription } from "./java-subscription";
 import { JavaHistory } from "./java-history";
 
-const javaFeatures = tableFeatures({ rowExpandingFeature, expandedRowModel: createExpandedRowModel() });
 type Line = { id: string; group: JavaGroup; index: number; child?: Instance; children?: Line[] };
 type Props = {
   host: string;
@@ -58,7 +58,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
     return lines;
   }, [scope, term, groups, isUnknown]);
   const table = useTable({
-    features: javaFeatures, columns: [], data,
+    features: expandedTableFeatures, columns: [], data,
     getRowId: (line) => line.id, getSubRows: (line) => line.children,
     state: { expanded: term ? true : expanded }, onExpandedChange: setExpanded, autoResetExpanded: false,
   });
@@ -84,7 +84,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
               <TableHead key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : i === 9 ? "text-center" : ""}`}>{name}</TableHead>)}
           </TableRow>
         </TableHeader>
-        <VirtualTableBody rows={lines} colSpan={10}>
+        <VirtualTableBody rows={lines} colSpan={10} focusableRows="all">
           {(item, _, measure) => {
             const { group, id, child, index } = item.original;
             const count = group.rows.length;
