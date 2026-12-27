@@ -1612,6 +1612,7 @@ export function CronPage({ host }: { host?: string }) {
   const flash = useFlashMessage();
   const query = useQuery({
     queryKey: ["cron", host],
+    networkMode: host === undefined ? "always" : "online",
     queryFn: () => host === undefined ? api.localCrons() : api.collectCrons(host),
   });
 

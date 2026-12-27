@@ -42,8 +42,6 @@ const LINUX_SOURCE_LABELS: Record<string, string> = {
   snap: "Snap",
 };
 
-const SOURCE_OPTS = isWindowsPlatform() ? WIN_SOURCE_OPTS : MAC_SOURCE_OPTS;
-
 /** 来源标签与筛选选项同源派生，避免双份维护 */
 const SOURCE_LABELS: Record<string, string> = Object.fromEntries(
   [...MAC_SOURCE_OPTS, ...WIN_SOURCE_OPTS]
@@ -63,11 +61,13 @@ export function LocalPackagesPage() {
   const query = useQuery({
     queryKey: ["local-pkgs"],
     queryFn: () => api.localSysPackages(),
+    networkMode: "always",
   });
   const showSizes = isMacPlatform();
   const sizesQuery = useQuery({
     queryKey: ["local-pkg-sizes"],
     queryFn: () => api.localSysPackageSizes(),
+    networkMode: "always",
     enabled: showSizes,
     staleTime: 5 * 60_000,
   });
@@ -97,9 +97,10 @@ export function LocalPackagesPage() {
 
   // Linux 来源随包管理器存在性动态出现，其余平台用固定选项
   const sourceOptions = useMemo(() => {
-    if (!isLinuxPlatform()) return SOURCE_OPTS;
+    if (isWindowsPlatform()) return WIN_SOURCE_OPTS;
+    if (!isLinuxPlatform()) return MAC_SOURCE_OPTS;
     const present = LINUX_SOURCE_ORDER.filter((value) => counts[value] > 0);
-    if (present.length === 0) return SOURCE_OPTS;
+    if (present.length === 0) return MAC_SOURCE_OPTS;
     return [
       { value: "all", label: "全部" },
       ...present.map((value) => ({ value, label: LINUX_SOURCE_LABELS[value] || value })),

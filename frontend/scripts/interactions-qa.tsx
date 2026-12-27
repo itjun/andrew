@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CancellablePromise, objectNames, setTransport } from "@wailsio/runtime";
 import { api } from "@/api";
 import { InteractiveDataTable, type InteractiveSortOrder } from "@/react/components/data-table";
@@ -19,6 +19,11 @@ import { HostToolPage } from "@/react/pages/host-ops";
 import { refreshLocalMetrics, useLocalMetrics } from "@/react/components/local/use-local-metrics";
 import { LocalSunburstPage } from "@/react/components/local/sunburst-page";
 import { LocalStoragePage } from "@/react/components/local/storage-page";
+import { LocalHostsPage } from "@/react/components/local/hosts-page";
+import { LocalAptPage } from "@/react/components/local/apt-page";
+import { LocalNginxPage } from "@/react/components/local/nginx-page";
+import { LocalPackagesPage } from "@/react/components/local/packages-page";
+import { LocalNetworkPage } from "@/react/components/local/network-page";
 import { LocalAppsPage } from "@/react/components/local/apps-page";
 import { DialogHost, confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { JavaList } from "@/react/pages/java-list";
@@ -463,10 +468,27 @@ function Choices() {
   </main>;
 }
 
+const offlinePages = {
+  localSysHosts: LocalHostsPage, localSysAptSources: LocalAptPage, localSysNginx: LocalNginxPage,
+  localSysPackages: LocalPackagesPage, localSysNetwork: LocalNetworkPage,
+};
+const localRead = params.get("offline") as keyof typeof offlinePages | null;
+if (localRead) {
+  onlineManager.setOnline(false);
+  Object.assign(api, { [localRead]: async () => {
+    document.documentElement.dataset.localRead = localRead;
+    return localRead === "localSysPackages" ? [] : {};
+  } });
+}
+
 function Fixture() {
   const [focus, setFocus] = useState(params.get("focus") ?? "");
   const [range, setRange] = useState<DateRangeValue>(["2026-12-10T11:13", "2026-12-20T22:18"]);
   const [isSubscribed, setSubscribed] = useState(false);
+  if (localRead) {
+    const LocalPage = offlinePages[localRead];
+    return <LocalPage />;
+  }
   if (params.has("nginx")) return <main className="p-4">
     <Suspense>{params.get("nginx") === "remote" ? <NginxLogDownload host="demo.invalid" />
       : <NginxLogDownload isLocal logPath="/demo/log/access.log" />}</Suspense>

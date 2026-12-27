@@ -16,6 +16,7 @@ export function LocalNginxPage() {
   const info = useQuery({
     queryKey: ["local-nginx"],
     queryFn: () => api.localSysNginx(),
+    networkMode: "always",
     retry: false,
   });
   const [view, setView] = useState<NginxView>("config");
@@ -28,6 +29,7 @@ export function LocalNginxPage() {
   const body = useQuery({
     queryKey: ["local-nginx-file", chosen],
     queryFn: () => api.localSysNginxRead(chosen),
+    networkMode: "always",
     enabled: !!chosen && !isShowingLogs,
     // 读取被拒/文件缺失是确定性失败，重试只会让「加载中…」假象更久
     retry: false,

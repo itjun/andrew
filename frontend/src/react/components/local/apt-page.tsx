@@ -17,6 +17,7 @@ export function LocalAptPage() {
   const query = useQuery({
     queryKey: ["local-apt"],
     queryFn: () => api.localSysAptSources(),
+    networkMode: "always",
   });
   const [path, setSelected] = useState("");
 

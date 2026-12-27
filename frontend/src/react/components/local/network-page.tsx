@@ -44,6 +44,7 @@ export function LocalNetworkPage() {
   const query = useQuery({
     queryKey: ["local-net"],
     queryFn: () => api.localSysNetwork(),
+    networkMode: "always",
     refetchInterval: 8000,
   });
   const snap = query.data;

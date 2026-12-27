@@ -1301,6 +1301,13 @@ async function checkNavigation(page, origin, theme, engine) {
   }
 }
 
+async function checkOffline(page, url) {
+  for (const method of ["localSysHosts", "localSysAptSources", "localSysNginx", "localSysPackages", "localSysNetwork"]) {
+    await page.goto(url + "?offline=" + method);
+    await page.locator(`html[data-local-read="${method}"]`).waitFor({ state: "attached" });
+  }
+}
+
 async function checkSettings(page, origin, theme) {
   await page.goto(origin + "/scripts/settings-qa.html?theme=" + theme);
   const fonts = page.getByPlaceholder("搜索本机字体");
@@ -1511,6 +1518,7 @@ try {
       await checkHostSearch(page, origin, theme);
       await checkNavigation(page, origin, theme, engine);
       await checkShell(page, origin, theme);
+      await checkOffline(page, url);
       await checkSettings(page, origin, theme);
       await checkBackupPreview(page, url);
       await checkBackupRows(page, url, theme, engine);

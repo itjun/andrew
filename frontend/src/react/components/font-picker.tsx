@@ -42,6 +42,7 @@ export function FontListPanel({
   const fonts = useQuery({
     queryKey: ["system-fonts"],
     queryFn: () => api.listSystemFonts(),
+    networkMode: "always",
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,

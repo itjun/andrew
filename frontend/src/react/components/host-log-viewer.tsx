@@ -25,6 +25,7 @@ function useLogReader(key: string[], read: (lines: number) => Promise<{ source: 
     queryKey: [...key, lines],
     queryFn: () => read(lines),
     enabled: isEnabled,
+    networkMode: key[0] === "local-nginx-log" ? "always" : "online",
     retry: key[0] === "local-nginx-log" || key[2]?.startsWith("nginx_") ? false : undefined,
   });
   const text = useMemo(() => {

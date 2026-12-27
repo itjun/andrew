@@ -11,6 +11,7 @@ export function LocalHostsPage() {
   const query = useQuery({
     queryKey: ["local-hosts"],
     queryFn: () => api.localSysHosts(),
+    networkMode: "always",
     retry: false,
   });
   const raw = query.data?.raw || "";

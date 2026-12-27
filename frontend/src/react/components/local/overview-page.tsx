@@ -44,11 +44,13 @@ export function LocalOverviewPage() {
   const network = useQuery({
     queryKey: ["local-net"],
     queryFn: () => api.localSysNetwork(),
+    networkMode: "always",
     refetchInterval: 20000,
   });
   const processes = useQuery({
     queryKey: ["local-apps"],
     queryFn: () => api.localAppsScan(),
+    networkMode: "always",
     refetchInterval: 5000,
   });
   const diskItems = useMemo(() => buildDiskSummaryItems(data?.disks || []), [data?.disks]);
