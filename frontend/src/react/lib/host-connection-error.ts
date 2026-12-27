@@ -1,5 +1,17 @@
 import { formatErr } from "@/utils/format";
 
+export function isConnectionLost(err: unknown) {
+  const text = formatErr(err).toLowerCase();
+  return (
+    text.includes("eof") ||
+    text.includes("closed") ||
+    text.includes("reset") ||
+    text.includes("broken pipe") ||
+    text.includes("会话创建失败") ||
+    text.includes("connection lost")
+  );
+}
+
 export function isTimeout(message: string) {
   return /deadline exceeded|timed? out|timeout|超时/i.test(message);
 }

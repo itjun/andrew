@@ -165,11 +165,10 @@ const apiImpl = {
     from: number,
     to: number
   ) => arr(Agent.AgentWatchEvents(host, service, from, to)),
-  agentGetWatch: (host: string): Promise<agentcli.WatchYAML> =>
-    must(Agent.AgentGetWatch(host)),
-  agentPutWatch: async (host: string, yamlText: string): Promise<void> => {
-    await Agent.AgentPutWatch(host, yamlText);
-  },
+  agentGetWatch: (host: string, connectionId: string): Promise<agentcli.WatchYAML> =>
+    must(Agent.AgentGetWatch(host, connectionId)),
+  agentPutWatch: (host: string, yamlText: string, connectionId: string): Promise<main.WatchSaveResult> =>
+    must(Agent.AgentPutWatch(host, yamlText, connectionId)),
 
   agentLatestVersion: (): Promise<string> => str(Agent.AgentLatestVersion()),
   checkAgent: (host: string, connectionId: string): Promise<agentcli.CheckReport> =>

@@ -1,14 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { isTimeout } from "@/react/lib/host-connection-error";
+import { useSession } from "@/react/state/session";
+import { useHostConnections } from "@/react/lib/host-queries";
+import { isConnectionLost, isTimeout } from "@/react/lib/host-connection-error";
 import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery } from "@/react/lib/process-queries";
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { Table, TableHeader, TableRow, TableHead, TableBody, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { Textarea } from "@/react/components/ui/textarea";
-import { useIsFetching, usePrefetchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePrefetchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chartEngineQuery } from "@/react/lib/chart-query";
 import type * as echarts from "echarts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -679,13 +681,19 @@ const watchSchema = z.object({
 export function AppsPage({ host }: { host: string }) {
   const settings = useSettings(({ hostAppNotifySubs, javaSubscriptions }) => ({ hostAppNotifySubs, javaSubscriptions }));
   const flash = useFlashMessage();
-  const [cfgOpen, setCfgOpen] = useState(false);
-  const configLock = useRef(false);
+  const connection = useSession().hostsByName.get(host);
+  const connectionId = connection?.connectionId ?? "";
+  const { signal, revision } = useHostConnections(connection ? [connection] : []);
+  const [draft, setDraft] = useState<{ request: AbortSignal; revision: number } | null>(null);
+  const isDraftStale = !!draft && draft.revision !== revision;
+  const configLock = useMemo(() => ({ current: false }), [revision]);
   const client = useQueryClient();
-  const watchKey = ["app-watch-config", host];
-  const isLoadingConfig = useIsFetching({ queryKey: watchKey }) > 0;
+  const watchKey = ["app-watch-config", host, connectionId];
+  const configKeys = [JSON.stringify(watchKey)];
+  const isConfigBusy = useIsSubmitting(configKeys);
+  const pendingConfig = useRef<{ before: string; submitted: string } | null>(null);
   const config = useForm({ resolver: zodResolver(watchSchema), defaultValues: { yaml: "" } });
-  const { isSubmitting: isSavingConfig } = config.formState;
+  const originalConfig = config.formState.defaultValues?.yaml ?? "";
   const [shutdownTarget, setShutdownTarget] = useState<InstRow | null>(null);
   const shutdownLock = useRef(false);
   const shutdownKeys = processKeys(host, shutdownTarget?.pid);
@@ -834,34 +842,79 @@ export function AppsPage({ host }: { host: string }) {
     return () => window.clearTimeout(timer);
   }, [refreshVersion, refreshApps]);
 
+  async function readConfig() {
+    if (!connectionId) throw new Error("主机不存在，请刷新主机列表");
+    const { yaml } = await client.fetchQuery({
+      queryKey: watchKey, queryFn: () => api.agentGetWatch(host, connectionId),
+      gcTime: 0, staleTime: 0, retry: false, networkMode: "always",
+    });
+    if (typeof yaml !== "string") throw new Error("读取监视配置失败");
+    return yaml;
+  }
+
   const openCfg = submitOnce(configLock, async () => {
+    const request = signal.current;
+    if (!request || request.aborted) return;
     flash.clear();
     try {
-      const w = await client.fetchQuery({
-        queryKey: watchKey, queryFn: () => api.agentGetWatch(host),
-        gcTime: 0, retry: false, networkMode: "always",
-      });
-      config.reset({ yaml: w.yaml || "" });
-      setCfgOpen(true);
+      const yaml = await readConfig();
+      if (request.aborted) return;
+      pendingConfig.current = null;
+      config.reset({ yaml });
+      setDraft({ request, revision });
     } catch (e) {
-      flash.showError(formatErr(e));
+      if (!request.aborted) flash.showError(formatErr(e));
     }
-  });
+  }, configKeys);
+
+  // Agent 按原文保存 watch.yml。超时后只核对，用户再次下发前也要防止覆盖别人的修改。
+  async function verifyConfig(merged: string) {
+    const pending = pendingConfig.current;
+    if (!pending) return originalConfig;
+    let current: string;
+    try {
+      current = await readConfig();
+    } catch (cause) {
+      throw Object.assign(new Error("无法核对监视配置，请重试读取。"), { cause });
+    }
+    if (current !== merged && current !== pending.before && current !== pending.submitted) {
+      throw new Error("远端监视配置已变化，请重新打开后核对。");
+    }
+    return current;
+  }
 
   const saveCfg = submitOnce(configLock, config.handleSubmit(async ({ yaml }) => {
+    if (!draft || isDraftStale || draft.request.aborted) return;
+    flash.clear();
     try {
       const merged = patchWatchNotify(yaml, {
         wecomWebhook: settingsAccess().effectiveWecomWebhook(),
       });
       config.setValue("yaml", merged);
-      await api.agentPutWatch(host, merged);
-      setCfgOpen(false);
+      const before = await verifyConfig(merged);
+      if (draft.request.aborted) return;
+      if (!pendingConfig.current || before !== merged) {
+        // 下发只有一次。原生端会区分明确拒绝和写入后没有收到完整回执。
+        const receipt = await api.agentPutWatch(host, merged, connectionId).catch(error => {
+          const reason = formatErr(error);
+          if (!isTimeout(reason) && !isConnectionLost(error) && !/unexpected end of JSON input/i.test(reason)) throw error;
+          return { isConfirmed: false, message: reason };
+        });
+        if (draft.request.aborted) return;
+        if (receipt?.isConfirmed !== true) {
+          pendingConfig.current = { before, submitted: merged };
+          if (await verifyConfig(merged) !== merged) throw new Error(receipt?.message || "未收到监视配置的保存确认");
+        }
+      }
+      if (draft.request.aborted) return;
+      pendingConfig.current = null;
+      setDraft(null);
       flash.showToast("监视配置已下发");
       await refreshApps();
     } catch (e) {
-      flash.showError(formatErr(e));
+      if (!draft.request.aborted) flash.showError(formatErr(e));
     }
-  }, (errors) => flash.showError(errors.yaml?.message || "请检查监视配置")));
+  }, (errors) => flash.showError(errors.yaml?.message || "请检查监视配置")), configKeys);
 
   const confirmShutdown = submitOnce(shutdownLock, async () => {
     if (!shutdownTarget) return;
@@ -916,7 +969,7 @@ export function AppsPage({ host }: { host: string }) {
       title="应用"
       onRefresh={async () => { await refreshApps(true); return true; }}
       actions={
-        <Button variant="ghost" size="sm" disabled={isLoadingConfig || isSavingConfig} onClick={openCfg}>
+        <Button variant="ghost" size="sm" disabled={isConfigBusy} onClick={openCfg}>
           监视配置
         </Button>
       }
@@ -1080,18 +1133,19 @@ export function AppsPage({ host }: { host: string }) {
         <AppChartsDialog host={host} selectedService={selectedService} isBun={isBun} onClose={() => setSelectedService("")} />
       )}
 
-      <Dialog open={cfgOpen} onOpenChange={(v) => !v && !configLock.current && setCfgOpen(false)}>
-        <DialogContent aria-busy={isSavingConfig || undefined} className="w-[min(720px,calc(100%-32px))]">
+      <Dialog open={!!draft} onOpenChange={(v) => !v && !configLock.current && setDraft(null)}>
+        <DialogContent aria-busy={isConfigBusy || undefined} className="w-[min(720px,calc(100%-32px))]">
           <DialogTitle>下发 watch.yml</DialogTitle>
           <form onSubmit={saveCfg}>
+          {isDraftStale && <div role="alert" className="mt-3"><Notice text="主机连接已变化。可复制原草稿，关闭后请重新打开。" /></div>}
           <Textarea
             className="mt-3 h-64 w-full rounded-control p-3 font-mono text-xs text-ink"
             {...config.register("yaml")}
-            readOnly={isSavingConfig}
+            readOnly={isConfigBusy || isDraftStale}
           />
           <DialogFooter>
-            <Button disabled={isSavingConfig} onClick={() => setCfgOpen(false)}>取消</Button>
-            <Button type="submit" variant="primary" disabled={isSavingConfig}>
+            <Button disabled={isConfigBusy} onClick={() => setDraft(null)}>取消</Button>
+            <Button type="submit" variant="primary" disabled={isConfigBusy || isDraftStale}>
               下发
             </Button>
           </DialogFooter>

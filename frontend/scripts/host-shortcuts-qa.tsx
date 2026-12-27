@@ -17,6 +17,12 @@ const groups = [
   { id: "apps", name: "业务服务", order: 1, hosts: [names[1], names[2]] },
 ];
 const gb = 1024 ** 3;
+window.addEventListener("qa-replace-connection", event => {
+  const host = hosts.find(item => item.name === (event as CustomEvent<string>).detail);
+  if (!host) throw new Error("主机不存在");
+  host.hostName = "replacement.invalid";
+  host.connectionId = "next-" + host.name;
+});
 if (params.has("fleet")) groups[0].hosts.push(...names.slice(6));
 let diskReads = 0;
 let hostReads = 0;
@@ -106,7 +112,10 @@ if (params.has("dialogs")) {
   const { remoteWrite } = window as typeof window & { remoteWrite: (...args: string[]) => Promise<void> };
   Object.assign(api, {
     agentGetWatch: async () => ({ yaml: "services: []" }),
-    agentPutWatch: (host: string) => remoteWrite("监视配置", host),
+    agentPutWatch: async (host: string) => {
+      await remoteWrite("监视配置", host);
+      return { isConfirmed: true };
+    },
     checkCertPair: async (paths: string[]) => {
       await remoteWrite("校验", ...paths);
       return { certPath: paths[0], keyPath: paths[1] };
@@ -135,12 +144,14 @@ if (params.has("inspectApp")) {
     readAppRuntime: typeof api.collectRuntimeProcs;
     readAppDetail: typeof api.collectJavaDetail;
     readAppWatch: typeof api.agentGetWatch;
+    writeAppWatch: typeof api.agentPutWatch;
     killAppProc: typeof api.killProcess;
   };
   Object.assign(api, {
     collectRuntimeProcs: qa.readAppRuntime,
     collectJavaDetail: qa.readAppDetail,
     agentGetWatch: qa.readAppWatch,
+    agentPutWatch: qa.writeAppWatch ?? api.agentPutWatch,
     killProcess: qa.killAppProc,
   });
 }

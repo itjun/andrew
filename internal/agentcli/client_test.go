@@ -3,6 +3,7 @@ package agentcli
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -11,6 +12,42 @@ import (
 
 	"andrew/internal/sshd"
 )
+
+func TestWatchPostNeedsConfirmationAfterIncompleteResponse(t *testing.T) {
+	for _, response := range []struct {
+		status int
+		body   string
+	}{
+		{http.StatusOK, `{"ok":true}`}, {http.StatusOK, `{"ok":`}, {http.StatusOK, ""},
+		{http.StatusNoContent, ""}, {http.StatusBadRequest, `{"error":"invalid"}`},
+	} {
+		calls := 0
+		client := &Client{token: "fixture", client: &http.Client{Transport: scanTransport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			if r.Method != http.MethodPost || r.URL.Path != "/admin/watch" {
+				t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+			}
+			return &http.Response{StatusCode: response.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(response.body))}, nil
+		})}}
+		var receipt struct{ OK bool }
+		err := client.PostJSON(t.Context(), "/admin/watch", WatchYAML{YAML: "services: []"}, &receipt)
+		var unknown *UnconfirmedWrite
+		if response.status == http.StatusBadRequest {
+			if !errors.Is(err, ErrAgentResponse) || errors.As(err, &unknown) {
+				t.Fatalf("明确拒绝应直接返回: %v", err)
+			}
+		} else if response.body == `{"ok":true}` {
+			if err != nil || !receipt.OK {
+				t.Fatalf("正常回执: %v", err)
+			}
+		} else if !errors.As(err, &unknown) {
+			t.Fatalf("HTTP %d 缺少完整回执时应先回读: %v", response.status, err)
+		}
+		if calls != 1 {
+			t.Fatalf("不能自动重发写入，共发送 %d 次", calls)
+		}
+	}
+}
 
 func TestLateProbeCannotRestoreStaleStatus(t *testing.T) {
 	for _, mode := range []string{"refresh", "invalidate"} {

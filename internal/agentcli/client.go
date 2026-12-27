@@ -40,6 +40,12 @@ var ErrNotInstalled = errors.New("agent 未安装")
 var ErrSSHConnection = errors.New("SSH 连接失败")
 var ErrAgentResponse = errors.New("agent 响应异常")
 
+// UnconfirmedWrite 表示已尝试写入，但没有拿到可用的回执。调用方应先回读。
+type UnconfirmedWrite struct{ Cause error }
+
+func (e *UnconfirmedWrite) Error() string { return e.Cause.Error() }
+func (e *UnconfirmedWrite) Unwrap() error { return e.Cause }
+
 // HTTP JSON 契约类型定义在 internal/agentapi；别名保持 Wails 绑定名不变。
 
 type Health = agentapi.Health
@@ -686,11 +692,23 @@ func (c *Client) readResponse(req *http.Request, read func(*http.Response) error
 		if strings.Contains(err.Error(), "connect failed") {
 			return fmt.Errorf("%w: %v", ErrAgentUnreachable, err)
 		}
-		return c.stageError("请求 Agent 数据", err)
+		err = c.stageError("请求 Agent 数据", err)
+		if req.Method == http.MethodPost {
+			return &UnconfirmedWrite{Cause: err}
+		}
+		return err
 	}
 	defer resp.Body.Close()
+	// 写入协议要求 200 和有效回执。204 等响应不能证明写入失败，重试前仍要核对实际配置。
+	if req.Method == http.MethodPost && resp.StatusCode > http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		return &UnconfirmedWrite{Cause: fmt.Errorf("%w: HTTP %d", ErrAgentResponse, resp.StatusCode)}
+	}
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNotModified {
-		return read(resp)
+		err = read(resp)
+		if req.Method == http.MethodPost && err != nil {
+			return &UnconfirmedWrite{Cause: err}
+		}
+		return err
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {

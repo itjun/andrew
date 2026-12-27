@@ -42,8 +42,8 @@ export function AgentBatchUninstall(targets: $models.AgentTarget[] | null, keepD
 /**
  * AgentGetWatch 拉取 watch.yml
  */
-export function AgentGetWatch(host: string): $CancellablePromise<agentcli$0.WatchYAML> {
-    return $Call.ByID(21370847, host);
+export function AgentGetWatch(host: string, connectionID: string): $CancellablePromise<agentcli$0.WatchYAML> {
+    return $Call.ByID(21370847, host, connectionID);
 }
 
 /**
@@ -56,8 +56,8 @@ export function AgentLatestVersion(): $CancellablePromise<string> {
 /**
  * AgentPutWatch 下发并热加载 watch.yml
  */
-export function AgentPutWatch(host: string, yamlText: string): $CancellablePromise<void> {
-    return $Call.ByID(4103355228, host, yamlText);
+export function AgentPutWatch(host: string, yamlText: string, connectionID: string): $CancellablePromise<$models.WatchSaveResult> {
+    return $Call.ByID(4103355228, host, yamlText, connectionID);
 }
 
 /**

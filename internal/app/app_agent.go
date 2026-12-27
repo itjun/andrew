@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -102,18 +103,49 @@ func (s *Agent) resolveTarget(host, connectionID string) (*agentcli.Client, sshd
 }
 
 // AgentGetWatch 拉取 watch.yml
-func (s *Agent) AgentGetWatch(host string) (agentcli.WatchYAML, error) {
-	return agentPoolGet[agentcli.WatchYAML](s, host, "/admin/watch")
+func (s *Agent) AgentGetWatch(host, connectionID string) (agentcli.WatchYAML, error) {
+	cli, opt, err := s.resolveTarget(host, connectionID)
+	if err != nil {
+		return agentcli.WatchYAML{}, err
+	}
+	var out struct {
+		YAML *string `json:"yaml"`
+	}
+	if err := cli.GetJSON(context.Background(), "/admin/watch", &out); err != nil {
+		return agentcli.WatchYAML{}, err
+	}
+	if out.YAML == nil {
+		return agentcli.WatchYAML{}, fmt.Errorf("读取监视配置失败")
+	}
+	return agentcli.WatchYAML{YAML: *out.YAML}, opt.CheckCurrent()
+}
+
+type WatchSaveResult struct {
+	IsConfirmed bool   `json:"isConfirmed"`
+	Message     string `json:"message,omitempty"`
 }
 
 // AgentPutWatch 下发并热加载 watch.yml
-func (s *Agent) AgentPutWatch(host, yamlText string) error {
-	cli, err := s.agentPool.Get(host)
+func (s *Agent) AgentPutWatch(host, yamlText, connectionID string) (WatchSaveResult, error) {
+	cli, opt, err := s.resolveTarget(host, connectionID)
 	if err != nil {
-		return err
+		return WatchSaveResult{}, err
 	}
-	var out map[string]any
-	return cli.PostJSON(context.Background(), "/admin/watch", map[string]string{"yaml": yamlText}, &out)
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	err = cli.PostJSON(context.Background(), "/admin/watch", agentcli.WatchYAML{YAML: yamlText}, &out)
+	if err != nil {
+		var unknown *agentcli.UnconfirmedWrite
+		if errors.As(err, &unknown) {
+			return WatchSaveResult{Message: err.Error()}, nil
+		}
+		return WatchSaveResult{}, err
+	}
+	if !out.OK {
+		return WatchSaveResult{Message: "未收到监视配置的保存确认"}, nil
+	}
+	return WatchSaveResult{IsConfirmed: true}, opt.CheckCurrent()
 }
 
 // ============ 安装 / 更新 / 卸载（SSH 管理面，一次性命令） ============

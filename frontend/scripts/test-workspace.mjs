@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { capture } from "./interaction-requests.mjs";
 
+async function replaceConnection(page, host) {
+  await page.evaluate(name => {
+    window.dispatchEvent(new CustomEvent("qa-replace-connection", { detail: name }));
+    window._wails.dispatchWailsEvent({ name: "panel-config-imported", data: null });
+  }, host);
+}
+
 async function openRack(page, origin, theme, flags) {
   await page.goto(origin + "/scripts/host-shortcuts-qa.html?theme=" + theme + "&" + flags);
   await page.getByText("全部主机", { exact: true }).first().click();
@@ -249,6 +256,7 @@ export async function checkAppReads(page, origin, theme) {
   const lists = await capture(page, "readAppRuntime");
   const details = await capture(page, "readAppDetail");
   const watches = await capture(page, "readAppWatch");
+  const puts = await capture(page, "writeAppWatch");
   const writes = [];
   await page.exposeFunction("killAppProc", (...args) => { writes.push(args); });
   const proc = { pid: 42, identity: "boot:42:1", user: "demo", args: "demo-worker", entry: "demo.jar", cpu: 1, mem: 1, rss: 1000, elapsed: 60, ports: [] };
@@ -292,7 +300,7 @@ export async function checkAppReads(page, origin, theme) {
   await page.locator(".workspace-sidebar").getByText("app-raven", { exact: true }).click();
   await open.click();
   const next = await watches.at(1);
-  assert.deepEqual(watches.calls, [["app-main"], ["app-raven"]]);
+  assert.deepEqual(watches.calls, [["app-main", "qa-app-main"], ["app-raven", "qa-app-raven"]]);
   next.resolve({ yaml: "services: []" });
   const field = dialog.getByRole("textbox");
   await field.fill("draft: true");
@@ -308,6 +316,96 @@ export async function checkAppReads(page, origin, theme) {
   (await watches.at(3)).resolve({ yaml: "updated: true" });
   assert.equal(await field.inputValue(), "updated: true");
   assert.equal(watches.calls.length, 4);
+
+  const submit = button("下发");
+  const timeout = async () => {
+    const index = puts.calls.length;
+    const read = watches.calls.length;
+    await submit.evaluate(el => { el.click(); el.click(); });
+    const request = await puts.at(index);
+    assert.equal(request.args[0], "app-raven");
+    request.reject(new Error("模拟下发超时"));
+    const verify = await watches.at(read);
+    assert.deepEqual(verify.args, ["app-raven", "qa-app-raven"]);
+    await checkBusyDialog(page, submit);
+    assert.equal(puts.calls.length, index + 1);
+    return verify;
+  };
+  await field.fill("services: []");
+  (await timeout()).reject(new Error("网络错误"));
+  await page.getByText("无法核对监视配置，请重试读取。").waitFor();
+  await submit.click();
+  (await watches.at(5)).resolve({ yaml: puts.calls[0][1] });
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(puts.calls.length, 1, "回读确认已生效后不重发");
+
+  await open.click();
+  (await watches.at(6)).resolve({ yaml: "old: 1" });
+  await field.fill("new: 2");
+  (await timeout()).resolve({ yaml: "other: 3" });
+  await page.getByText("远端监视配置已变化，请重新打开后核对。").waitFor();
+  await submit.click();
+  (await watches.at(8)).resolve({ yaml: "other: 3" });
+  await page.getByRole("button", { name: "下发", disabled: false, exact: true }).waitFor();
+  assert.equal(puts.calls.length, 2, "远端有第三份配置时不能覆盖");
+  assert.match(await field.inputValue(), /new: 2/);
+  await button("取消").click();
+
+  await open.click();
+  (await watches.at(9)).resolve({ yaml: "old: 1" });
+  await field.fill("new: 2");
+  (await timeout()).resolve({ yaml: "old: 1" });
+  await page.getByText(/模拟下发超时/).waitFor();
+  assert.equal(puts.calls.length, 3, "用户未确认前不自动重发");
+  await submit.click();
+  (await watches.at(11)).resolve({ yaml: "old: 1" });
+  (await puts.at(3)).resolve({ isConfirmed: true });
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(puts.calls.length, 4);
+
+  await open.click();
+  (await watches.at(12)).resolve({ yaml: "old: 1" });
+  await field.fill("first: 2");
+  (await timeout()).reject(new Error("回读失败"));
+  await field.fill("second: 3");
+  await submit.click();
+  const saved = puts.calls[4][1];
+  (await watches.at(14)).resolve({ yaml: saved });
+  const edited = await puts.at(5);
+  assert.match(edited.args[1], /second: 3/);
+  edited.reject(new Error("再次超时"));
+  (await watches.at(15)).resolve({ yaml: saved });
+  await page.getByText(/再次超时|远端监视配置已变化/).waitFor();
+  assert.equal(await page.getByText(/远端监视配置已变化/).count(), 0);
+  assert.equal(puts.calls.length, 6, "上次已经生效的配置应成为本次核对的依据");
+  await submit.click();
+  (await watches.at(16)).resolve({ yaml: edited.args[1] });
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(puts.calls.length, 6, "迟到的成功结果不能引起重复下发");
+
+  await open.click();
+  (await watches.at(17)).resolve({ yaml: "services: []" });
+  await field.fill("draft: true");
+  await replaceConnection(page, "app-raven");
+  await dialog.getByText(/可复制原草稿/).waitFor();
+  assert.equal(await field.inputValue(), "draft: true");
+  assert.equal(await field.evaluate(el => el.readOnly && !el.disabled), true);
+  assert(await submit.isDisabled());
+  await field.evaluate(el => el.form.requestSubmit());
+  await button("取消").click();
+  assert.equal(puts.calls.length, 6, "切换连接后旧草稿不能写入");
+  await open.click();
+  const latest = await watches.at(18);
+  assert.deepEqual(latest.args, ["app-raven", "next-app-raven"]);
+  latest.resolve({ yaml: "services: []" });
+  await field.fill("updated: true");
+  await submit.click();
+  const pending = await puts.at(6);
+  assert.equal(pending.args[2], "next-app-raven");
+  pending.resolve({ isConfirmed: false, message: "回执不完整" });
+  (await watches.at(19)).resolve({ yaml: pending.args[1] });
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(puts.calls.length, 7, "回执缺损时只能回读核对，不能重发");
 }
 
 export async function checkProcessDetails(page, origin, theme) {

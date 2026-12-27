@@ -64,6 +64,10 @@ func TestHostActionsRejectReplacedConnection(t *testing.T) {
 	rejected("卸载", err)
 	_, err = agent.AgentBatchRepair([]AgentTarget{{Host: "web", ConnectionID: first, Action: "install"}})
 	rejected("安装", err)
+	_, err = agent.AgentGetWatch("web", first)
+	rejected("读取监视配置", err)
+	_, err = agent.AgentPutWatch("web", "services: []", first)
+	rejected("下发监视配置", err)
 }
 
 func TestAgentQueueRejectsReplacedConnection(t *testing.T) {

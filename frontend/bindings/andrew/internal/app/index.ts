@@ -84,6 +84,7 @@ export type {
     UpdateHostInput,
     UpdateReleaseNote,
     UpdateState,
+    WatchSaveResult,
     WindowThemeState,
     ZshEnvironment,
     ZshSetupOptions,

@@ -696,6 +696,11 @@ export interface UpdateState {
     "previousNotes"?: UpdateReleaseNote[] | null;
 }
 
+export interface WatchSaveResult {
+    "isConfirmed": boolean;
+    "message"?: string;
+}
+
 export interface WindowThemeState {
     "effective": string;
     "supported": boolean;
