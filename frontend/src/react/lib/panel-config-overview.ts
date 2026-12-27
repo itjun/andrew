@@ -5,6 +5,7 @@ export const panelConfigOverviewQuery = queryOptions({
   queryKey: ["config-overview"],
   queryFn: () => api.getPanelConfigOverview(),
   staleTime: 3000,
+  networkMode: "always", retry: false,
 });
 
 export function panelConfigNeedsAttention(overview?: main.PanelConfigOverview) {

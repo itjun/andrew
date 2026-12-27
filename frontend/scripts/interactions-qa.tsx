@@ -45,6 +45,7 @@ declare const window: Window & {
   cancelExport: () => Promise<void>;
   saveBackup: () => Promise<void>;
   deleteBackup: typeof api.deleteApplicationBackup;
+  backupFingerprint: typeof api.applicationBackupFingerprint;
   pickBackup: typeof api.pickApplicationBackup;
   saveHostFile: typeof api.pickAndExportBackup;
   openHostFile: () => Promise<string>;
@@ -168,14 +169,16 @@ if (params.has("backups")) {
   let isDeleted = false;
   Object.assign(api, {
     getPanelConfigOverview: async () => ({ panelPath: "/demo/panel.json" }),
-    listApplicationBackups: async () => isDeleted ? [] : [{
-      path: "/demo/a.zip", name: "a.zip", hosts: 3, groups: 1, dataFiles: 4, sshFiles: 1,
-      createdAt: 1800000000000, sourceOS: "darwin", size: 4096,
-    }],
+    listApplicationBackups: async () => isDeleted ? [] : Array.from({ length: params.has("many") ? 500 : 1 }, (_, i) => ({
+      path: i ? `/demo/${i}.zip` : "/demo/a.zip", name: i ? `${i}.zip` : "a.zip",
+      hosts: 3 + i, groups: 1, dataFiles: 4, sshFiles: 1,
+      createdAt: 1800000000000 - i * 86400000, sourceOS: "darwin", size: 4096,
+    })),
     applicationRestoreError: async () => "",
     pickAndBackupApplicationData: () => window.saveBackup(),
-    deleteApplicationBackup: async (path: string) => {
-      await window.deleteBackup(path);
+    applicationBackupFingerprint: window.backupFingerprint,
+    deleteApplicationBackup: async (path: string, fingerprint: string) => {
+      await window.deleteBackup(path, fingerprint);
       isDeleted = true;
     },
     pickApplicationBackup: window.pickBackup,

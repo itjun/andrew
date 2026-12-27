@@ -18,6 +18,10 @@ export function AcknowledgeApplicationPreferences(id: string): $CancellablePromi
     return $Call.ByID(3213843022, id);
 }
 
+export function ApplicationBackupFingerprint(path: string): $CancellablePromise<string> {
+    return $Call.ByID(4089386618, path);
+}
+
 export function ApplicationRestoreError(): $CancellablePromise<string> {
     return $Call.ByID(3948069600);
 }
@@ -27,10 +31,10 @@ export function BackupApplicationData(dst: string, preferences: { [_ in string]?
 }
 
 /**
- * DeleteApplicationBackup 删除本地备份目录中的一份压缩包。只接受该目录下的普通 .zip 文件。
+ * DeleteApplicationBackup 只删除用户确认过的本地备份。
  */
-export function DeleteApplicationBackup(path: string): $CancellablePromise<void> {
-    return $Call.ByID(3857945515, path);
+export function DeleteApplicationBackup(path: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(3857945515, path, fingerprint);
 }
 
 /**

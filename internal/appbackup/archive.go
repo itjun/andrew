@@ -228,6 +228,15 @@ func Write(dst string, s *Snapshot) (err error) {
 	return os.Rename(f.Name(), dst)
 }
 
+// Fingerprint 只读压缩包本身。删除确认无需解压备份或加载其中的用户数据。
+func Fingerprint(f *os.File, size int64) (string, error) {
+	h := sha256.New()
+	if _, err := io.CopyN(h, f, size); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 func Read(src string) (*Snapshot, string, error) {
 	f, err := os.Open(src)
 	if err != nil {
@@ -241,8 +250,8 @@ func Read(src string) (*Snapshot, string, error) {
 	if info.Size() > maxTotal {
 		return nil, "", fmt.Errorf("备份文件超过 512 MB")
 	}
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	fingerprint, err := Fingerprint(f, info.Size())
+	if err != nil {
 		return nil, "", err
 	}
 	z, err := zip.NewReader(f, info.Size())
@@ -297,5 +306,5 @@ func Read(src string) (*Snapshot, string, error) {
 	if err := s.Validate(); err != nil {
 		return nil, "", err
 	}
-	return s, hex.EncodeToString(h.Sum(nil)), nil
+	return s, fingerprint, nil
 }

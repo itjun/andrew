@@ -12,7 +12,7 @@ import { TextCopy, TextFileList, TextPage, TextReader, TextViewTabs, textReaderS
 import { SshConfigDiff } from "@/react/components/ssh-config-diff";
 import { TH_STICKY_LINE } from "@/react/components/data-table";
 import { Notice, Page } from "@/react/components/page";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
+import { Table, VirtualTableBody, TableCell, TableHead, TableHeader, TableRow } from "@/react/components/ui/table";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { Button, confirmationGuard } from "@/react/components/ui/button";
 import { Alert } from "@/react/components/ui/alert";
@@ -76,16 +76,19 @@ export function ConfigDataPage() {
   const overview = useQuery(panelConfigOverviewQuery);
   const restoreError = useQuery({
     queryKey: ["application-restore-error"],
+    networkMode: "always", retry: false,
     queryFn: () => api.applicationRestoreError(),
     enabled: section === "backups",
   });
   const files = useQuery({
     queryKey: ["config-files"],
+    networkMode: "always", retry: false,
     queryFn: () => api.getPanelConfigTree(),
     enabled: section === "ssh",
   });
   const appConfig = useQuery({
     queryKey: ["config-readonly-state"],
+    networkMode: "always", retry: false,
     queryFn: () => api.getEditablePanelState(),
     enabled: section === "json",
   });
@@ -222,7 +225,7 @@ export function ConfigDataPage() {
             isRefreshing={appConfig.isFetching}
             error={appConfig.error ? `读取失败：${formatErr(appConfig.error)}` : undefined}
             footer={<><span>{overview.data?.hostCount ?? "—"} 台主机</span><span>{overview.data?.groupCount ?? "—"} 个分组</span></>}>
-            <CodeSurface value={jsonText} language="json" readOnly />
+            <CodeSurface value={jsonText} language="json" />
           </TextReader>
         </> : <>
           {!overview.error && needsAttention ? <Notice tone="warning"
@@ -263,7 +266,7 @@ export function ConfigDataPage() {
               isLoading={files.isPending} isRefreshing={files.isFetching} size={currentFile?.size}
               error={files.error ? `读取失败：${formatErr(files.error)}` : undefined}
               emptyText={currentDiff?.kind === "removed" ? "本机 SSH 配置未包含此文件，可切换到差异查看应用记录。" : currentFile ? "暂无内容" : "暂无 SSH 配置文件"}>
-              <CodeSurface value={currentFile?.content || ""} language="ssh" readOnly />
+              <CodeSurface value={currentFile?.content || ""} language="ssh" />
               </TextReader>}
             </div>
           </div>
@@ -306,6 +309,7 @@ export function ConfigDataPage() {
             </div>
           </Alert>
 
+          {restoreError.error ? <Notice text={formatErr(restoreError.error)} /> : null}
           {restoreError.data ? <Notice text={restoreError.data} /> : null}
 
           {preview && !previewIsLocal ? (
@@ -365,13 +369,12 @@ export function ConfigDataPage() {
                     <TableHead className={cn("relative w-[16%] px-3 text-right font-semibold whitespace-nowrap", TH_STICKY_LINE)}>操作</TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody>
-                  {backups.isPending ? (
+                <VirtualTableBody rows={backups.data ?? []} colSpan={7} focusableRows="all"
+                  empty={backups.isPending ? (
                     <TableRow className="h-table-row border-b border-line">
                       <TableCell className="px-3 text-muted" colSpan={7} role="status">正在读取备份…</TableCell>
                     </TableRow>
-                  ) : null}
-                  {!backups.isPending && !backups.error && !backups.data?.length ? (
+                  ) : !backups.error ? (
                     <TableRow className="border-b border-line">
                       <TableCell colSpan={7} className="h-auto p-0">
                         <div className="flex min-h-44 flex-col items-center justify-center gap-1.5 p-6 text-center text-muted">
@@ -381,12 +384,12 @@ export function ConfigDataPage() {
                         </div>
                       </TableCell>
                     </TableRow>
-                  ) : null}
-                  {(backups.data || []).map((item) => {
+                  ) : null}>
+                  {(item, _index, measure) => {
                     const expanded = preview?.path === item.path;
                     return (
                       <TableRow
-                        key={item.path}
+                        key={item.path} {...measure}
                         className={cn(
                           "h-table-row border-b border-line hover:bg-item-hover",
                           expanded && "bg-item-selected hover:bg-item-selected",
@@ -423,8 +426,8 @@ export function ConfigDataPage() {
                         </TableCell>
                       </TableRow>
                     );
-                  })}
-                </TableBody>
+                  }}
+                </VirtualTableBody>
               </Table>
             </div>
             {preview && previewIsLocal ? restorePreview(preview) : null}

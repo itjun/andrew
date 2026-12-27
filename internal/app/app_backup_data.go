@@ -337,35 +337,84 @@ func (s *Backup) ListApplicationBackups() ([]ApplicationBackup, error) {
 	return out, nil
 }
 
-// DeleteApplicationBackup 删除本地备份目录中的一份压缩包。只接受该目录下的普通 .zip 文件。
-func (s *Backup) DeleteApplicationBackup(path string) error {
-	s.applicationDataMu.Lock()
-	defer s.applicationDataMu.Unlock()
+// 列表只读清单。点删除时才计算目标指纹，确认后在写锁内核对同一份文件。
+func (s *Backup) localBackupIdentity(path string) (string, string, error) {
 	root, err := s.applicationDataRoot()
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	dir, err := filepath.Abs(filepath.Join(root, "application-backups"))
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	cleaned := filepath.Clean(strings.TrimSpace(path))
-	if cleaned == "" || cleaned == "." {
-		return fmt.Errorf("请选择要删除的备份")
+	if strings.TrimSpace(path) == "" {
+		return "", "", fmt.Errorf("请选择要删除的备份")
 	}
-	abs, err := filepath.Abs(cleaned)
+	abs, err := filepath.Abs(path)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if filepath.Dir(abs) != dir || !strings.EqualFold(filepath.Ext(abs), ".zip") {
-		return fmt.Errorf("只能删除本地备份目录中的压缩包")
+		return "", "", fmt.Errorf("只能删除本地备份目录中的压缩包")
+	}
+	folder, err := os.Lstat(dir)
+	if err != nil {
+		return "", "", err
+	}
+	if !folder.IsDir() {
+		return "", "", fmt.Errorf("本地备份目录已变化，请重新查看")
 	}
 	info, err := os.Lstat(abs)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("只能删除备份文件")
+		return "", "", fmt.Errorf("只能删除备份文件")
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return "", "", err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return "", "", err
+	}
+	if !os.SameFile(info, opened) {
+		return "", "", fmt.Errorf("备份文件已变化，请重新查看")
+	}
+	fingerprint, err := appbackup.Fingerprint(f, opened.Size())
+	if err != nil {
+		return "", "", err
+	}
+	current, err := os.Lstat(abs)
+	if err != nil {
+		return "", "", err
+	}
+	if !os.SameFile(opened, current) || current.Size() != opened.Size() || !current.ModTime().Equal(opened.ModTime()) {
+		return "", "", fmt.Errorf("备份文件已变化，请重新查看")
+	}
+	return abs, fingerprint, nil
+}
+
+func (s *Backup) ApplicationBackupFingerprint(path string) (string, error) {
+	_, fingerprint, err := s.localBackupIdentity(path)
+	return fingerprint, err
+}
+
+// DeleteApplicationBackup 只删除用户确认过的本地备份。
+func (s *Backup) DeleteApplicationBackup(path, fingerprint string) error {
+	s.applicationDataMu.Lock()
+	defer s.applicationDataMu.Unlock()
+	if fingerprint == "" {
+		return fmt.Errorf("请重新确认要删除的备份")
+	}
+	abs, current, err := s.localBackupIdentity(path)
+	if err != nil {
+		return err
+	}
+	if current != fingerprint {
+		return fmt.Errorf("备份文件已变化，请重新查看后再删除")
 	}
 	return os.Remove(abs)
 }

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { checkLargeFiles, checkDiskHits, checkDiskMotion, checkDiskOverlays, checkDiskTree, checkStorageAccess, checkStorageTables } from "./test-disk.mjs";
 import { capture } from "./interaction-requests.mjs";
-import { checkHostSetup, checkRunLog, checkAlertBatch, checkBackupPreview, checkCopyFeedback, checkHostMigration, checkNginxExport, checkSyncSSH } from "./test-data-actions.mjs";
+import { checkHostSetup, checkRunLog, checkAlertBatch, checkBackupPreview, checkBackupRows, checkCopyFeedback, checkHostMigration, checkNginxExport, checkSyncSSH } from "./test-data-actions.mjs";
 import { checkHistory, checkLocalSampling } from "./test-monitoring.mjs";
 import { checkFleetTable, checkRemoteWrites, checkFileRetry, checkAlertFocus, checkAppReads, checkGroupDeletion, checkHostBands, checkLargeRack, checkLazyForms, checkMenuExit, checkProcessDetails, checkRackOrder, checkRailDrop, checkSubscriptions, checkWebhook, checkWriteDialogs } from "./test-workspace.mjs";
 import { chromium, webkit } from "playwright";
@@ -1476,6 +1476,7 @@ try {
       await checkShell(page, origin, theme);
       await checkSettings(page, origin, theme);
       await checkBackupPreview(page, url);
+      await checkBackupRows(page, url, theme, engine);
       await checkHostMigration(page, url);
       await checkSyncSSH(page, url);
       await checkRunLog(page, url);

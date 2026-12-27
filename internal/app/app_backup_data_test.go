@@ -303,22 +303,121 @@ func TestDeleteApplicationBackupOnlyRemovesLocalZip(t *testing.T) {
 	writeTestFile(t, target, "zip", 0600)
 	writeTestFile(t, outside, "zip", 0600)
 	writeTestFile(t, nested, "zip", 0600)
-	if err := service.DeleteApplicationBackup(outside); err == nil {
+	if err := service.DeleteApplicationBackup(outside, appbackup.Hash([]byte("zip"))); err == nil {
 		t.Fatal("deleted a file outside the backup directory")
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.DeleteApplicationBackup(nested); err == nil {
+	if err := service.DeleteApplicationBackup(nested, appbackup.Hash([]byte("zip"))); err == nil {
 		t.Fatal("deleted a backup outside the top-level directory")
 	}
 	if _, err := os.Stat(nested); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.DeleteApplicationBackup(target); err != nil {
+	fingerprint, err := service.ApplicationBackupFingerprint(target)
+	if err != nil || fingerprint == "" {
+		t.Fatalf("缺少确认删除的指纹: %q, %v", fingerprint, err)
+	}
+	if err := service.DeleteApplicationBackup(target, ""); err == nil {
+		t.Fatal("不能只凭路径删除备份")
+	}
+	writeTestFile(t, target, "new", 0600)
+	if err := service.DeleteApplicationBackup(target, fingerprint); err == nil {
+		t.Fatal("删除确认期间同名文件被替换，应保留新文件")
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "new" {
+		t.Fatalf("新文件被修改: %q, %v", data, err)
+	}
+	latest, err := service.ApplicationBackupFingerprint(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteApplicationBackup(target, latest); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("backup file still exists: %v", err)
+	}
+}
+
+func TestDeleteApplicationBackupRechecksPreview(t *testing.T) {
+	a := newBackupTestApp(t, t.TempDir())
+	if err := a.panelStore.Replace(panelstore.State{}); err != nil {
+		t.Fatal(err)
+	}
+	service := (*Backup)(a)
+	create := func(appearance string) string {
+		t.Helper()
+		dst := filepath.Join(t.TempDir(), "export.zip")
+		backup, err := service.BackupApplicationData(dst, map[string]string{
+			"ipannel.settings.v1": `{"appearance":"` + appearance + `"}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return backup.Path
+	}
+	path := create("light")
+	list, err := service.ListApplicationBackups()
+	if err != nil || len(list) != 1 || list[0].Fingerprint != "" {
+		t.Fatalf("列表只应读取备份清单: %v, %v", list, err)
+	}
+	preview, err := service.PreviewApplicationBackup(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fingerprint, err := service.ApplicationBackupFingerprint(path)
+	if err != nil || fingerprint == "" || fingerprint != preview.Fingerprint {
+		t.Fatalf("删除和恢复应使用同一份备份指纹: %v", err)
+	}
+	replacement := create("dark")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteApplicationBackup(path, preview.Fingerprint); err == nil {
+		t.Fatal("不应使用旧预览删除新的同名备份")
+	}
+	current, err := service.PreviewApplicationBackup(path)
+	if err != nil || current.Fingerprint == preview.Fingerprint {
+		t.Fatalf("新的同名备份应仍可预览: %v", err)
+	}
+	if err := service.DeleteApplicationBackup(path, current.Fingerprint); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeleteApplicationBackupRejectsSymlinks(t *testing.T) {
+	a := newBackupTestApp(t, t.TempDir())
+	service := (*Backup)(a)
+	root := filepath.Dir(a.panelStore.Path())
+	file := filepath.Join(root, "other", "keep.zip")
+	dir := filepath.Join(root, "application-backups")
+	writeTestFile(t, file, "keep", 0600)
+	if err := os.Symlink(filepath.Dir(file), dir); err != nil {
+		t.Skipf("当前环境无法建立符号链接: %v", err)
+	}
+	fingerprint := appbackup.Hash([]byte("keep"))
+	if err := service.DeleteApplicationBackup(filepath.Join(dir, "keep.zip"), fingerprint); err == nil {
+		t.Fatal("不应沿目录链接删除备份")
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "alias.zip")
+	if err := os.Symlink(file, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.DeleteApplicationBackup(link, fingerprint); err == nil {
+		t.Fatal("不应删除符号链接")
+	}
+	if _, err := os.Stat(link); err != nil {
+		t.Fatal(err)
 	}
 }

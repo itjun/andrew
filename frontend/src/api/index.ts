@@ -533,7 +533,8 @@ const apiImpl = {
   // ============ 跨平台迁移（主机配置 .zip） ============
   pickAndBackupApplicationData: (preferences: Record<string, string>) => Backup.PickAndBackupApplicationData(preferences),
   listApplicationBackups: () => arr(Backup.ListApplicationBackups()),
-  deleteApplicationBackup: async (path: string) => { await Backup.DeleteApplicationBackup(path); },
+  applicationBackupFingerprint: (path: string) => Backup.ApplicationBackupFingerprint(path),
+  deleteApplicationBackup: async (path: string, fingerprint: string) => { await Backup.DeleteApplicationBackup(path, fingerprint); },
   openApplicationBackupDirectory: async () => { await Backup.OpenApplicationBackupDirectory(); },
   pickApplicationBackup: () => str(Backup.PickApplicationBackup()),
   previewApplicationBackup: (path: string) => must(Backup.PreviewApplicationBackup(path)),

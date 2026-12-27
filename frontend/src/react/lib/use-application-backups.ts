@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { api, type main } from "@/api";
 import { confirmDialog } from "@/react/components/ui/confirm-dialog";
@@ -19,10 +19,13 @@ export function useApplicationBackups(isEnabled: boolean, flash: FlashMessage) {
     queryKey: ["application-backups"],
     queryFn: () => api.listApplicationBackups(),
     enabled: isEnabled,
+    networkMode: "always", retry: false,
   });
   const [preview, setPreview] = useState<main.ApplicationBackup | null>(null);
   const lock = useRef(false);
   const deleteDialogLock = useRef(false);
+  const preparingDelete = useRef<string | null>(null);
+  useLayoutEffect(() => () => { preparingDelete.current = null; }, [isEnabled]);
   // 写操作在所有页面间互斥。预览只占用当前页面，同一路径的读取由 Query 合并。
   const previewKey = useId();
   const isPending = useIsSubmitting([writeKey, previewKey]);
@@ -70,6 +73,17 @@ export function useApplicationBackups(isEnabled: boolean, flash: FlashMessage) {
   });
 
   const removeBackup = (item: main.ApplicationBackup) => submitOnce(deleteDialogLock, async () => {
+    let fingerprint = preview?.path === item.path ? preview.fingerprint : "";
+    if (!fingerprint) {
+      preparingDelete.current = item.path;
+      await run(async () => {
+        fingerprint = await api.applicationBackupFingerprint(item.path);
+        if (!fingerprint) throw new Error("无法确认备份文件，请刷新后再试");
+      }, previewKey)();
+      // 读取过程中切走或退出页面，不在其他页面弹出删除确认。
+      if (!fingerprint || preparingDelete.current !== item.path) return;
+      preparingDelete.current = null;
+    }
     const ok = await confirmDialog({
       title: "删除这份备份？",
       body: `${item.name} 将从本机备份目录删除，删除后不能恢复。`,
@@ -79,9 +93,12 @@ export function useApplicationBackups(isEnabled: boolean, flash: FlashMessage) {
     });
     if (!ok) return;
     const remove = run(async () => {
-      await api.deleteApplicationBackup(item.path);
-      if (preview?.path === item.path) setPreview(null);
-      await backups.refetch();
+      try {
+        await api.deleteApplicationBackup(item.path, fingerprint);
+        if (preview?.path === item.path) setPreview(null);
+      } finally {
+        await backups.refetch();
+      }
       flash.showToast("已删除备份");
     });
     await remove();

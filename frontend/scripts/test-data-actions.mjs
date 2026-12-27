@@ -8,6 +8,7 @@ function nextFrame(page) {
 export async function checkBackupPreview(page, url) {
   const saves = await capture(page, "saveBackup");
   const deletions = await capture(page, "deleteBackup");
+  const fingerprints = await capture(page, "backupFingerprint");
   const picks = await capture(page, "pickBackup");
   const reads = await capture(page, "previewBackup");
   const restores = await capture(page, "restoreBackup");
@@ -75,12 +76,14 @@ export async function checkBackupPreview(page, url) {
   save.reject(new Error("保存备份失败"));
   await page.getByText("保存备份失败").waitFor();
   assert.equal(saves.calls.length, 1);
+  await page.context().setOffline(true);
   await button("备份应用数据").press("Enter");
   const secondSave = await saves.at(1);
   await button("重新进入备份页").click();
   await button("恢复").and(page.locator(":disabled")).waitFor();
   assert.equal(saves.calls.length, 2);
   secondSave.resolve({ missingSSHFiles: 0 });
+  await page.getByText(/已创建完整备份/).waitFor();
   await button("恢复").click();
   (await reads.at(5)).resolve(file(local, 4, "final"));
   await preview.getByText("4 台主机").waitFor();
@@ -94,15 +97,42 @@ export async function checkBackupPreview(page, url) {
   await button("删除").click();
   await confirm.getByText("删除", { exact: true }).press("Enter");
   const deletion = await deletions.at(0);
-  assert.deepEqual(deletions.calls, [[local]]);
+  assert.deepEqual(deletions.calls, [[local, "final"]], "预览中的文件只能按已展示的指纹删除");
   deletion.reject(new Error("删除备份失败"));
   await page.getByText("删除备份失败").waitFor();
   assert(await preview.isVisible());
-  await button("删除").click();
+  assert.deepEqual(fingerprints.calls, [], "列表和已有预览无需重复算指纹");
+  await button("收起").click();
+  await button("删除").evaluate(el => { el.click(); el.click(); });
+  const interrupted = await fingerprints.at(0);
+  assert(await button("删除").isDisabled());
+  await button("重新进入备份页").click();
+  await button("删除").and(page.locator(":enabled")).waitFor();
+  interrupted.resolve("previous-page");
+  await nextFrame(page);
+  assert.equal(await confirm.count(), 0, "离开后读取才完成，不能在其他页面弹确认框");
+  await button("删除").press("Enter");
+  (await fingerprints.at(1)).reject(new Error("读取指纹失败"));
+  await page.getByText("读取指纹失败").waitFor();
+  assert.equal(await confirm.count(), 0, "读取失败不能进入确认");
+  assert.equal(deletions.calls.length, 1);
+  await button("删除").evaluate(el => { el.click(); el.click(); });
+  const identity = await fingerprints.at(2);
+  assert.deepEqual(identity.args, [local]);
+  assert.equal(await confirm.count(), 0, "取得指纹后才能确认删除");
+  identity.resolve("before-confirm");
   await confirm.getByText("删除", { exact: true }).click();
-  (await deletions.at(1)).resolve();
+  const confirmed = await deletions.at(1);
+  assert.deepEqual(confirmed.args, [local, "before-confirm"]);
+  assert.equal(fingerprints.calls.length, 3);
+  confirmed.resolve();
   await page.getByText("暂无应用数据备份").waitFor();
   assert.equal(await preview.count(), 0);
+  assert(await button("从文件恢复").isEnabled(), "离线删除成功应及时解除写锁");
+  await page.context().setOffline(false);
+  await nextFrame(page);
+  assert.equal(saves.calls.length, 2);
+  assert.equal(deletions.calls.length, 2, "恢复网络不能重发写操作");
 
   await button("从文件恢复").click();
   (await picks.at(2)).resolve(external);
@@ -127,6 +157,28 @@ export async function checkBackupPreview(page, url) {
   assert(await button("备份应用数据").isDisabled(), "恢复成功后新页面仍需等待应用重启");
   await button("重新进入备份页").press("Enter");
   assert(await button("从文件恢复").isDisabled());
+}
+
+export async function checkBackupRows(page, url, _theme, engine) {
+  await page.goto(url + "?backups&many");
+  const viewport = page.locator("[data-table-viewport]");
+  const rows = viewport.locator("tbody tr:not([aria-hidden])");
+  const restore = page.getByRole("button", { name: "恢复", exact: true });
+  await restore.first().waitFor();
+  assert(await rows.count() < 48, "500 份备份按视口渲染");
+  await restore.first().focus();
+  const key = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  for (let i = 1; i <= 25; i++) {
+    await page.keyboard.press(key);
+    await page.keyboard.press(key);
+    const path = await page.evaluate(() => document.activeElement?.closest("tr")?.querySelector("td")?.dataset.tip);
+    assert.equal(path, "/demo/" + i + ".zip", "跨滚动区键盘切换仍在相邻备份上");
+  }
+  await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await page.locator('td[data-tip="/demo/499.zip"]').waitFor();
+  assert(await rows.count() < 48);
+  await viewport.evaluate(node => { node.scrollTop = 0; });
+  await page.locator('td[data-tip="/demo/a.zip"]').waitFor();
 }
 
 export async function checkHostMigration(page, url) {
