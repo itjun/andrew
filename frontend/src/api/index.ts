@@ -245,11 +245,11 @@ const apiImpl = {
   readFileText: (host: string, file: string): Promise<string> =>
     str(Monitor.ReadFileText(host, file)),
   /** 文本预览：含编码 / 换行检测 */
-  readFilePreview: (host: string, file: string): Promise<filetext.Preview> =>
-    must(Files.ReadFilePreview(host, file)),
+  readFilePreview: (host: string, file: string, connectionId: string): Promise<filetext.Preview> =>
+    must(Files.ReadFilePreview(host, file, connectionId)),
   /** 远程文本 → UTF-8 + LF（写前自动备份） */
-  normalizeFileToLinux: (host: string, file: string): Promise<filetext.Preview> =>
-    must(Files.NormalizeFileToLinux(host, file)),
+  normalizeFileToLinux: (host: string, file: string, connectionId: string): Promise<filetext.Preview> =>
+    must(Files.NormalizeFileToLinux(host, file, connectionId)),
   /** 本机文本预览（XFPT 左栏） */
   readLocalFilePreview: (file: string): Promise<filetext.Preview> =>
     must(Files.ReadLocalFilePreview(file)),
@@ -257,8 +257,8 @@ const apiImpl = {
   normalizeLocalFileToLinux: (file: string): Promise<filetext.Preview> =>
     must(Files.NormalizeLocalFileToLinux(file)),
   /** 远程图片预览（data URL） */
-  readFileImage: (host: string, file: string): Promise<main.ImagePreview> =>
-    must(Files.ReadFileImage(host, file)),
+  readFileImage: (host: string, file: string, connectionId: string): Promise<main.ImagePreview> =>
+    must(Files.ReadFileImage(host, file, connectionId)),
   /** 本机图片预览（data URL） */
   readLocalFileImage: (file: string): Promise<main.ImagePreview> =>
     must(Files.ReadLocalFileImage(file)),

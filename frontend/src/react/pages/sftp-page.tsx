@@ -382,6 +382,7 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
       </div>
 
       <FilePreviewDrawer
+        connectionId={connectionId}
         host={host}
         target={previewFile}
         onClose={() => setPreviewFile(null)}

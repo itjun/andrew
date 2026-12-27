@@ -31,12 +31,13 @@ type ImagePreview struct {
 }
 
 // ReadFileImage 读取远程图片，供文件管理预览抽屉显示。
-func (s *Files) ReadFileImage(host, file string) (ImagePreview, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
+func (s *Files) ReadFileImage(host, file, connectionID string) (ImagePreview, error) {
+	sc, err := s.openTarget(host, connectionID)
 	if err != nil {
 		return ImagePreview{}, err
 	}
-	raw, name, err := readRemoteFileBytes(s.sshMgr, host, opt, file, maxImagePreviewBytes+1)
+	defer sc.Close()
+	raw, name, err := readRemoteFileBytes(sc, file, maxImagePreviewBytes+1)
 	if err != nil {
 		return ImagePreview{}, err
 	}

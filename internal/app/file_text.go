@@ -1,16 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"andrew/internal/filetext"
-	"andrew/internal/sshd"
 
 	"github.com/pkg/sftp"
 )
@@ -19,14 +19,14 @@ import (
 
 const maxTextPreviewBytes = 512 * 1024
 
-// ReadFilePreview（Files 服务）读取远程文本文件：返回编码/换行检测 + UTF-8 内容
-// 比 ReadFileText 更完整，供预览抽屉状态栏与「转 Linux 标准」使用
-func (s *Files) ReadFilePreview(host, file string) (filetext.Preview, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
+// ReadFilePreview 读取远程文本、编码和换行格式，供预览抽屉使用。
+func (s *Files) ReadFilePreview(host, file, connectionID string) (filetext.Preview, error) {
+	sc, err := s.openTarget(host, connectionID)
 	if err != nil {
 		return filetext.Preview{}, err
 	}
-	raw, name, err := readRemoteFileBytes(s.sshMgr, host, opt, file, maxTextPreviewBytes)
+	defer sc.Close()
+	raw, name, err := readRemoteFileBytes(sc, file, maxTextPreviewBytes)
 	if err != nil {
 		return filetext.Preview{}, err
 	}
@@ -36,57 +36,31 @@ func (s *Files) ReadFilePreview(host, file string) (filetext.Preview, error) {
 // NormalizeFileToLinux 将远程文本文件规范为 UTF-8（无 BOM）+ LF
 // 写前自动备份为 <file>.bak.YYYYMMDD-HHMMSS
 // 成功后返回新的预览结果（needsNormalize=false）
-func (s *Files) NormalizeFileToLinux(host, file string) (filetext.Preview, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
+func (s *Files) NormalizeFileToLinux(host, file, connectionID string) (filetext.Preview, error) {
+	if !path.IsAbs(file) {
+		return filetext.Preview{}, fmt.Errorf("无效路径: %s", file)
+	}
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
 	if err != nil {
 		return filetext.Preview{}, err
 	}
-	raw, name, err := readRemoteFileBytes(s.sshMgr, host, opt, file, maxTextPreviewBytes)
+	sc, err := openSFTP(s.sshMgr, host, opt)
 	if err != nil {
 		return filetext.Preview{}, err
-	}
-	prev, err := filetext.BuildPreview(file, name, raw)
-	if err != nil {
-		return filetext.Preview{}, err
-	}
-	if !prev.NeedsNormalize {
-		return prev, nil
-	}
-	normalized := filetext.NormalizeLinux(prev.Content)
-	if err := writeRemoteFileWithBackup(s.sshMgr, host, opt, file, []byte(normalized)); err != nil {
-		return filetext.Preview{}, err
-	}
-	// 再读一遍确认
-	raw2, _, err := readRemoteFileBytes(s.sshMgr, host, opt, file, maxTextPreviewBytes)
-	if err != nil {
-		// 写成功但回读失败：仍返回规范化后的预览
-		return filetext.Preview{
-			Path:           file,
-			Name:           name,
-			Content:        normalized,
-			Encoding:       "UTF-8",
-			LineEnding:     filetext.DetectLineEnding([]byte(normalized)),
-			NeedsNormalize: false,
-			Size:           len(normalized),
-		}, nil
-	}
-	return filetext.BuildPreview(file, name, raw2)
-}
-
-func readRemoteFileBytes(mgr *sshd.Manager, host string, opt sshd.ConnectOption, file string, maxSize int) ([]byte, string, error) {
-	if file == "" || !strings.HasPrefix(file, "/") {
-		return nil, "", fmt.Errorf("无效路径: %s", file)
-	}
-	client, err := mgr.GetClient(host, opt)
-	if err != nil {
-		return nil, "", fmt.Errorf("连接失败: %w", err)
-	}
-	sc, err := sftp.NewClient(client)
-	if err != nil {
-		return nil, "", fmt.Errorf("SFTP 失败: %w", err)
 	}
 	defer sc.Close()
+	return normalizeTextFile(file, path.Base(file), false, func(name string, flags int) (textFile, error) {
+		if err := opt.CheckCurrent(); err != nil {
+			return nil, err
+		}
+		return sc.OpenFile(name, flags)
+	}, opt.CheckCurrent)
+}
 
+func readRemoteFileBytes(sc *sftp.Client, file string, maxSize int) ([]byte, string, error) {
+	if !path.IsAbs(file) {
+		return nil, "", fmt.Errorf("无效路径: %s", file)
+	}
 	st, err := sc.Stat(file)
 	if err != nil {
 		return nil, "", fmt.Errorf("无法访问文件: %w", err)
@@ -100,18 +74,14 @@ func readRemoteFileBytes(mgr *sshd.Manager, host string, opt sshd.ConnectOption,
 	}
 	defer f.Close()
 
-	limited := io.LimitReader(f, int64(maxSize)+1)
-	raw, err := io.ReadAll(limited)
+	raw, err := io.ReadAll(io.LimitReader(f, int64(maxSize)))
 	if err != nil {
 		return nil, "", fmt.Errorf("读取失败: %w", err)
-	}
-	if len(raw) > maxSize {
-		raw = raw[:maxSize]
 	}
 	return raw, path.Base(file), nil
 }
 
-// ReadLocalFilePreview 读取本机文本文件，供 XFPT 左栏双击预览。
+// ReadLocalFilePreview 读取本机文本文件，供 SFTP 左栏双击预览。
 func (s *Files) ReadLocalFilePreview(file string) (filetext.Preview, error) {
 	raw, name, err := readLocalFileBytes(file, maxTextPreviewBytes)
 	if err != nil {
@@ -125,48 +95,14 @@ func (s *Files) ReadLocalFilePreview(file string) (filetext.Preview, error) {
 
 // NormalizeLocalFileToLinux 将本机文本规范为 UTF-8（无 BOM）+ LF，写前备份。
 func (s *Files) NormalizeLocalFileToLinux(file string) (filetext.Preview, error) {
-	info, err := os.Stat(file)
-	if err != nil {
-		return filetext.Preview{}, fmt.Errorf("无法访问文件: %w", err)
-	}
-	if info.Size() > int64(maxTextPreviewBytes) {
-		return filetext.Preview{}, fmt.Errorf("文件超过 %dKB，不能整文件转换", maxTextPreviewBytes/1024)
-	}
-	raw, name, err := readLocalFileBytes(file, maxTextPreviewBytes)
-	if err != nil {
-		return filetext.Preview{}, err
-	}
-	if !filetext.IsLikelyText(raw) {
-		return filetext.Preview{}, fmt.Errorf("不是文本文件")
-	}
-	prev, err := filetext.BuildPreview(file, name, raw)
-	if err != nil {
-		return filetext.Preview{}, err
-	}
-	if !prev.NeedsNormalize {
-		return prev, nil
-	}
-	normalized := filetext.NormalizeLinux(prev.Content)
-	if err := writeLocalFileWithBackup(file, []byte(normalized)); err != nil {
-		return filetext.Preview{}, err
-	}
-	raw2, _, err := readLocalFileBytes(file, maxTextPreviewBytes)
-	if err != nil {
-		return filetext.Preview{
-			Path:           file,
-			Name:           name,
-			Content:        normalized,
-			Encoding:       "UTF-8",
-			LineEnding:     filetext.DetectLineEnding([]byte(normalized)),
-			NeedsNormalize: false,
-			Size:           len(normalized),
-		}, nil
-	}
-	return filetext.BuildPreview(file, name, raw2)
+	file = filepath.Clean(file)
+	return normalizeTextFile(file, filepath.Base(file), true, func(name string, flags int) (textFile, error) {
+		return os.OpenFile(name, flags, 0600)
+	}, nil)
 }
 
 func readLocalFileBytes(file string, maxSize int) ([]byte, string, error) {
-	file = filepath.Clean(strings.TrimSpace(file))
+	file = filepath.Clean(file)
 	if file == "" || file == "." || file == string(filepath.Separator) {
 		return nil, "", fmt.Errorf("无效路径: %s", file)
 	}
@@ -182,85 +118,84 @@ func readLocalFileBytes(file string, maxSize int) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("打开失败: %w", err)
 	}
 	defer f.Close()
-	limited := io.LimitReader(f, int64(maxSize)+1)
-	raw, err := io.ReadAll(limited)
+	raw, err := io.ReadAll(io.LimitReader(f, int64(maxSize)))
 	if err != nil {
 		return nil, "", fmt.Errorf("读取失败: %w", err)
-	}
-	if len(raw) > maxSize {
-		raw = raw[:maxSize]
 	}
 	return raw, filepath.Base(file), nil
 }
 
-func writeLocalFileWithBackup(file string, data []byte) error {
-	file = filepath.Clean(strings.TrimSpace(file))
-	info, err := os.Stat(file)
-	if err != nil {
-		return fmt.Errorf("无法访问文件: %w", err)
-	}
-	bak := fmt.Sprintf("%s.bak.%s", file, time.Now().Format("20060102-150405"))
-	src, err := os.Open(file)
-	if err != nil {
-		return fmt.Errorf("打开源文件失败: %w", err)
-	}
-	dst, err := os.Create(bak)
-	if err != nil {
-		_ = src.Close()
-		return fmt.Errorf("创建备份失败: %w", err)
-	}
-	_, copyErr := io.Copy(dst, src)
-	_ = src.Close()
-	closeErr := dst.Close()
-	if copyErr != nil {
-		return fmt.Errorf("备份写入失败: %w", copyErr)
-	}
-	if closeErr != nil {
-		return fmt.Errorf("备份写入失败: %w", closeErr)
-	}
-	if err := os.WriteFile(file, data, info.Mode().Perm()); err != nil {
-		return fmt.Errorf("写入失败: %w", err)
-	}
-	return nil
+// 本机文件和 SFTP 文件都支持按句柄读写。确认转换后即使路径被换掉，也不会截断同名的新文件。
+type textFile interface {
+	io.ReadWriteCloser
+	io.ReaderAt
+	io.WriterAt
+	Stat() (os.FileInfo, error)
+	Truncate(int64) error
 }
 
-func writeRemoteFileWithBackup(mgr *sshd.Manager, host string, opt sshd.ConnectOption, file string, data []byte) error {
-	client, err := mgr.GetClient(host, opt)
+func normalizeTextFile(file, name string, isLocal bool, open func(string, int) (textFile, error), checkCurrent func() error) (preview filetext.Preview, err error) {
+	src, err := open(file, os.O_RDWR)
 	if err != nil {
-		return fmt.Errorf("连接失败: %w", err)
+		return preview, fmt.Errorf("打开源文件失败: %w", err)
 	}
-	sc, err := sftp.NewClient(client)
+	defer func() { err = errors.Join(err, src.Close()) }()
+	info, err := src.Stat()
 	if err != nil {
-		return fmt.Errorf("SFTP 失败: %w", err)
+		return preview, fmt.Errorf("无法访问文件: %w", err)
 	}
-	defer sc.Close()
-
-	// 备份
-	bak := fmt.Sprintf("%s.bak.%s", file, time.Now().Format("20060102-150405"))
-	src, err := sc.Open(file)
+	if !info.Mode().IsRegular() {
+		return preview, fmt.Errorf("不是普通文件: %s", file)
+	}
+	if info.Size() > maxTextPreviewBytes {
+		return preview, fmt.Errorf("文件超过 %dKB，不能整文件转换", maxTextPreviewBytes/1024)
+	}
+	// 预览允许只读开头，转换必须拿到全文。实际多读一字节防止 Stat 后文件增长。
+	raw, err := io.ReadAll(io.LimitReader(src, info.Size()+1))
 	if err != nil {
-		return fmt.Errorf("打开源文件失败: %w", err)
+		return preview, fmt.Errorf("读取失败: %w", err)
 	}
-	dst, err := sc.Create(bak)
+	if int64(len(raw)) != info.Size() {
+		return preview, fmt.Errorf("文件已变化，请重新预览")
+	}
+	if isLocal && !filetext.IsLikelyText(raw) {
+		return preview, fmt.Errorf("不是文本文件")
+	}
+	preview, err = filetext.BuildPreview(file, name, raw)
+	if err != nil || !preview.NeedsNormalize {
+		return preview, err
+	}
+	normalized := []byte(filetext.NormalizeLinux(preview.Content))
+	bak := file + ".bak." + time.Now().Format("20060102-150405")
+	dst, err := open(bak, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
-		_ = src.Close()
-		return fmt.Errorf("创建备份失败: %w", err)
+		return preview, fmt.Errorf("创建备份失败: %w", err)
 	}
-	_, copyErr := io.Copy(dst, src)
-	_ = src.Close()
-	_ = dst.Close()
-	if copyErr != nil {
-		return fmt.Errorf("备份写入失败: %w", copyErr)
+	n, writeErr := dst.Write(raw)
+	if n != len(raw) && writeErr == nil {
+		writeErr = io.ErrShortWrite
 	}
-
-	// 覆盖写：截断后写入
-	wf, err := sc.OpenFile(file, os.O_WRONLY|os.O_TRUNC|os.O_CREATE)
+	if err := errors.Join(writeErr, dst.Close()); err != nil {
+		return preview, fmt.Errorf("备份写入失败: %w", err)
+	}
+	// 备份期间文件可能被其他进程写入。按原句柄校对完整内容，避免依赖秒级修改时间。
+	current, err := io.ReadAll(io.NewSectionReader(src, 0, int64(len(raw))+1))
 	if err != nil {
-		return fmt.Errorf("打开写入失败: %w", err)
+		return preview, fmt.Errorf("核对原文件失败: %w", err)
 	}
-	defer wf.Close()
-	if _, err := wf.Write(data); err != nil {
-		return fmt.Errorf("写入失败: %w", err)
+	if !bytes.Equal(raw, current) {
+		return preview, fmt.Errorf("文件已变化，请重新预览")
 	}
-	return nil
+	if checkCurrent != nil {
+		if err := checkCurrent(); err != nil {
+			return preview, err
+		}
+	}
+	if _, err = src.WriteAt(normalized, 0); err == nil && len(normalized) < len(raw) {
+		err = src.Truncate(int64(len(normalized)))
+	}
+	if err != nil {
+		return preview, fmt.Errorf("写入失败，原件已备份到 %s: %w", bak, err)
+	}
+	return filetext.BuildPreview(file, name, normalized)
 }

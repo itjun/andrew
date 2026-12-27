@@ -72,8 +72,8 @@ export function LocalHomeDir(): $CancellablePromise<string> {
  * 写前自动备份为 <file>.bak.YYYYMMDD-HHMMSS
  * 成功后返回新的预览结果（needsNormalize=false）
  */
-export function NormalizeFileToLinux(host: string, file: string): $CancellablePromise<filetext$0.Preview> {
-    return $Call.ByID(3497941195, host, file);
+export function NormalizeFileToLinux(host: string, file: string, connectionID: string): $CancellablePromise<filetext$0.Preview> {
+    return $Call.ByID(3497941195, host, file, connectionID);
 }
 
 /**
@@ -102,16 +102,15 @@ export function ReadAppLog(host: string, req: $models.AppLogRequest): $Cancellab
 /**
  * ReadFileImage 读取远程图片，供文件管理预览抽屉显示。
  */
-export function ReadFileImage(host: string, file: string): $CancellablePromise<$models.ImagePreview> {
-    return $Call.ByID(1327056420, host, file);
+export function ReadFileImage(host: string, file: string, connectionID: string): $CancellablePromise<$models.ImagePreview> {
+    return $Call.ByID(1327056420, host, file, connectionID);
 }
 
 /**
- * ReadFilePreview（Files 服务）读取远程文本文件：返回编码/换行检测 + UTF-8 内容
- * 比 ReadFileText 更完整，供预览抽屉状态栏与「转 Linux 标准」使用
+ * ReadFilePreview 读取远程文本、编码和换行格式，供预览抽屉使用。
  */
-export function ReadFilePreview(host: string, file: string): $CancellablePromise<filetext$0.Preview> {
-    return $Call.ByID(3802203401, host, file);
+export function ReadFilePreview(host: string, file: string, connectionID: string): $CancellablePromise<filetext$0.Preview> {
+    return $Call.ByID(3802203401, host, file, connectionID);
 }
 
 /**
@@ -122,7 +121,7 @@ export function ReadLocalFileImage(file: string): $CancellablePromise<$models.Im
 }
 
 /**
- * ReadLocalFilePreview 读取本机文本文件，供 XFPT 左栏双击预览。
+ * ReadLocalFilePreview 读取本机文本文件，供 SFTP 左栏双击预览。
  */
 export function ReadLocalFilePreview(file: string): $CancellablePromise<filetext$0.Preview> {
     return $Call.ByID(4132209142, file);

@@ -23,12 +23,14 @@ export type FilePreviewTarget = {
 
 type Props = {
   host: string;
+  connectionId: string;
   target: FilePreviewTarget | null;
   onClose: () => void;
 };
 
 export function FilePreviewDrawer({
   host,
+  connectionId,
   target,
   onClose,
 }: Props) {
@@ -40,16 +42,16 @@ export function FilePreviewDrawer({
   const source = target?.source;
   const local = source === "local";
   const client = useQueryClient();
-  const queryKey = ["file-preview", source, local ? "" : host, path];
+  const queryKey = ["file-preview", source, local ? "" : host, path, local ? "" : connectionId];
   const file = useQuery({
     queryKey, enabled: open, gcTime: 0, retry: false, networkMode: "always",
     refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
       if (isImage) {
-        const image = local ? await api.readLocalFileImage(path) : await api.readFileImage(host, path);
+        const image = local ? await api.readLocalFileImage(path) : await api.readFileImage(host, path, connectionId);
         return { image };
       }
-      const preview = local ? await api.readLocalFilePreview(path) : await api.readFilePreview(host, path);
+      const preview = local ? await api.readLocalFilePreview(path) : await api.readFilePreview(host, path, connectionId);
       return { preview };
     },
   });
@@ -59,7 +61,7 @@ export function FilePreviewDrawer({
   const normalize = useMutation({
     mutationKey: queryKey, gcTime: 0, retry: false, networkMode: "always",
     mutationFn: async () => {
-      const preview = local ? await api.normalizeLocalFileToLinux(path) : await api.normalizeFileToLinux(host, path);
+      const preview = local ? await api.normalizeLocalFileToLinux(path) : await api.normalizeFileToLinux(host, path, connectionId);
       await client.cancelQueries({ queryKey });
       client.setQueriesData({ queryKey }, { preview });
     },

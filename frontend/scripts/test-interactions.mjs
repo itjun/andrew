@@ -24,7 +24,7 @@ async function checkFilePreview(page, url) {
     const next = reads.calls.length;
     await row("/demo/" + name).dblclick();
     const request = await reads.at(next);
-    assert.deepEqual(request.args, ["demo.invalid", "/demo/" + name]);
+    assert.deepEqual(request.args, ["demo.invalid", "/demo/" + name, "qa-files"]);
     request.resolve(file(name, needsNormalize));
     await dialog.getByText("text " + name, { exact: true }).waitFor();
   };
@@ -47,7 +47,7 @@ async function checkFilePreview(page, url) {
   assert.deepEqual(conversions.calls, [], "按住回车不能跳过文件转换确认");
   await button("转换并保存").dblclick();
   const first = await conversions.at(0);
-  assert.deepEqual(conversions.calls, [["demo.invalid", "/demo/demo.txt"]]);
+  assert.deepEqual(conversions.calls, [["demo.invalid", "/demo/demo.txt", "qa-files"]]);
   await close();
   await open("one.csv", false);
   first.resolve(file("demo.txt", false, "converted demo"));
