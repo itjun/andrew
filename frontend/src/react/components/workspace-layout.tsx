@@ -54,7 +54,7 @@ export function WorkspaceLayout({ children, dock, isEditing = false }: {
     </section>
   );
 
-  return <div className="react-root relative flex h-full min-h-0" data-os={appOs} data-module={module} data-edit={isEditing ? "open" : undefined}>
+  return <div className="react-root relative flex h-full min-h-0" data-os={appOs} data-edit={isEditing ? "open" : undefined}>
     <ModuleRail />
     <Group
       orientation="horizontal"

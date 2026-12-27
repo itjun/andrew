@@ -29,13 +29,13 @@ export function HostToolTabs() {
   }, [selected]);
   const [size, setSize] = useState({available: 0, widths: [] as number[], more: 76});
   const focusLast = useRef(false);
-  const [open, setOpen] = useState(false);
+  const [isOpen, setOpen] = useState(false);
   const focusMenu = useCallback((menu: HTMLDivElement | null) => {
-    if (!open || !menu) return;
+    if (!isOpen || !menu) return;
     const last = focusLast.current && menu.querySelector<HTMLElement>('[role="menuitem"]:last-child');
     focusLast.current = false;
     (last || menu).focus({ preventScroll: true });
-  }, [open]);
+  }, [isOpen]);
   useLayoutEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -78,10 +78,10 @@ export function HostToolTabs() {
         })}
       </Tabs.List>
       {!!hidden.length && (
-        <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
+        <Menu.Root open={isOpen} onOpenChange={setOpen} modal={false}>
           <Menu.Trigger ref={moreRef} asChild>
             <Button variant="plain"
-              className={cn(moreTab, open ? "rounded-t-control bg-item-selected font-semibold text-item-selected-text" : inactiveTab)}
+              className={cn(moreTab, isOpen ? "rounded-t-control bg-item-selected font-semibold text-item-selected-text" : inactiveTab)}
               aria-label="更多主机工具"
               onKeyDown={(event) => {
                 if (event.key === "ArrowUp") {
@@ -97,7 +97,7 @@ export function HostToolTabs() {
           <Menu.Portal>
             <Menu.Content loop align="start" sideOffset={4} collisionPadding={8}
               aria-label="更多主机工具"
-              inert={!open}
+              inert={!isOpen}
               ref={focusMenu} {...menuNavigation(moreRef, setOpen)}
               onCloseAutoFocus={event => {
                 if (pendingFocus.current || document.activeElement?.getAttribute("role") === "tab") event.preventDefault();

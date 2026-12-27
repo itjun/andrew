@@ -746,7 +746,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     return (
       <section
         key={section.id}
-        className="host-rack-block relative min-w-0 max-w-full rounded-panel transition-[background-color,opacity] duration-(--duration-base) ease-standard data-drag-source:opacity-45 data-[drop-active=true]:bg-accent-soft data-[drop-active=true]:outline-2 data-[drop-active=true]:-outline-offset-2 data-[drop-active=true]:outline-accent motion-reduce:transition-none"
+        className="relative min-w-0 max-w-full rounded-panel transition-[background-color,opacity] duration-(--duration-base) ease-standard data-drag-source:opacity-45 data-[drop-active=true]:bg-accent-soft data-[drop-active=true]:outline-2 data-[drop-active=true]:-outline-offset-2 data-[drop-active=true]:outline-accent motion-reduce:transition-none"
         style={{ gridColumn: `span ${columns}` }}
         data-drag-source={draggingGroupId === section.id || undefined}
         data-drop-group={section.id}
@@ -821,9 +821,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                   data-host-row
                   data-drag-source={(dragItem?.kind === "host" && dragItem.name === host.name && dragItem.sectionId === section.id) || undefined}
                   data-host-sort={host.name}
-                  data-host-group={section.id}
                   data-host-tone={surface.tone}
-                  data-host-dimmed={surface.isDimmed || undefined}
                   tabIndex={0}
                   role="group"
                   aria-label={`${host.name} 主机${selectedRow ? "，已选中" : ""}`}
@@ -889,7 +887,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
           onClick={() => setRackSettings({ id: row.rack.id, name: row.rack.name })}>
           <span className="truncate">{rackName}</span><Pencil size={12} className="shrink-0 opacity-0 group-hover/rack-name:opacity-100 group-focus-visible/rack-name:opacity-100" />
         </Button>
-        <div className="host-rack-lane relative grid items-start gap-(--gap-card) data-[rack-active=true]:rounded-panel data-[rack-active=true]:outline-2 data-[rack-active=true]:outline-offset-2 data-[rack-active=true]:outline-accent" style={{ gridTemplateColumns: `repeat(${rackColumns}, minmax(0, 1fr))` }}
+        <div className="relative grid items-start gap-(--gap-card) data-[rack-active=true]:rounded-panel data-[rack-active=true]:outline-2 data-[rack-active=true]:outline-offset-2 data-[rack-active=true]:outline-accent" style={{ gridTemplateColumns: `repeat(${rackColumns}, minmax(0, 1fr))` }}
           data-rack-active={groupInsert?.kind === "rack" && groupInsert.rackId === row.rack.id || undefined}>
           {row.sections.map((section) => renderSection(section))}
           {!row.sections.length ? <div className="flex items-center justify-center w-(--host-rack-column) max-w-full min-h-14 border border-dashed border-line-strong rounded-panel text-muted">拖动分组到此机柜</div> : null}

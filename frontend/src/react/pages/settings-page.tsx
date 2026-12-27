@@ -223,7 +223,7 @@ export function SettingsPage() {
 
 function SettingsSectionBlock({ id, actions, children }: { id: SettingsSection; actions?: ReactNode; children: ReactNode }) {
   const section = SETTINGS_SECTIONS.find((item) => item.id === id)!;
-  return <section id={`settings-${id}`} data-settings-section={id} aria-labelledby={`settings-${id}-title`} className="relative scroll-mt-6">
+  return <section id={`settings-${id}`} aria-labelledby={`settings-${id}-title`} className="relative scroll-mt-6">
     <header className="settings-header sticky top-0 z-20 flex min-h-8 flex-wrap items-center justify-between gap-4 border-b border-line bg-surface pb-4">
       <h1 className="text-xl font-semibold" id={`settings-${id}-title`}>{section.label}</h1>
       {actions ? <div className="ml-auto">{actions}</div> : null}

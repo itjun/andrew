@@ -8,9 +8,9 @@ import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
  * 未亮格 --meter-off。无动画（颜色过渡走 .meter-cell 的 motion token）。
  */
 
-export type MeterTone = "auto" | "ok" | "warn" | "danger";
+type MeterTone = "auto" | "ok" | "warn" | "danger";
 
-export type MeterProps = {
+type MeterProps = {
   /** 百分比 0–100；NaN / undefined 视为无数据，全部显示未亮格 */
   value: number | undefined;
   /** 分段数，默认 8 */

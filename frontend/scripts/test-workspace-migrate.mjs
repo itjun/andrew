@@ -21,7 +21,7 @@ buildSync({
 });
 
 const require = createRequire(import.meta.url);
-const { migrateWorkspaces, isBenchLayout, liftTerminalDesks } = require(outfile);
+const { migrateWorkspaces, liftTerminalDesks } = require(outfile);
 
 function leaf(id, host) {
   return { kind: "leaf", id, host };
@@ -39,10 +39,15 @@ function split(a, b) {
 }
 
 const cross = split(leaf("p1", "web1"), leaf("p2", "web2"));
-assert.strictEqual(isBenchLayout({ title: "web1 终端", tree: cross }), true);
-assert.strictEqual(isBenchLayout({ title: "Workspace", tree: leaf("p1", "web1") }), true);
-assert.strictEqual(isBenchLayout({ title: "工作台", tree: leaf("p1", "web1") }), true);
-assert.strictEqual(isBenchLayout({ title: "web1 终端", tree: leaf("p1", "web1") }), false);
+for (const [title, tree, role] of [
+  ["web1 终端", cross, "bench"],
+  ["Workspace", leaf("p1", "web1"), "bench"],
+  ["工作台", leaf("p1", "web1"), "bench"],
+  ["web1 终端", leaf("p1", "web1"), "host"],
+]) {
+  const layout = { id: "old", title, tree, host: "web1", titleCustom: false, focusedId: "p1" };
+  assert.strictEqual(migrateWorkspaces([], [layout], "old").sessions[0]?.role, role);
+}
 
 const legacy = [
   { id: "info:web1", host: "web1", kind: "info", title: "web1 信息", titleCustom: false },

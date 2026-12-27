@@ -69,7 +69,7 @@ export function OverviewResources({ metrics, isUnavailable = false, isLoading = 
             ? usageTone(metric.percent!, bands)
             : "unknown";
           return (
-            <article className={overviewLayout.resource} key={metric.id} data-metric={metric.id} data-tone={metricTone}>
+            <article className={overviewLayout.resource} key={metric.id} data-tone={metricTone}>
               <OverviewDetails label={`${metric.label}详情`} trigger={
                 <OverviewRing
                   value={isMetricUnavailable ? undefined : metric.percent}

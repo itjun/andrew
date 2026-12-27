@@ -64,7 +64,6 @@ export function Page({
           toolsDivider && "border-b border-line",
           flush && "px-[var(--gap-card)] pt-[var(--gap-card)]",
         )}
-        data-divider={toolsDivider ? undefined : "false"}
       >
         {inlineTitle ? <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">{inlineTitle}</h1> : null}
         <div className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-2", inlineTitle && "justify-end @max-[641px]/page-content:basis-full @max-[641px]/page-content:justify-start")}>{toolbar}{actions}</div>

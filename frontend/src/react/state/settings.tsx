@@ -35,8 +35,8 @@ const LEGACY_SYSTEM_FONT =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif';
 
 export type AppearancePref = "light" | "dark" | "system";
-export type ResolvedAppearance = "light" | "dark";
-export type DiskChart = "sunburst" | "treemap";
+type ResolvedAppearance = "light" | "dark";
+type DiskChart = "sunburst" | "treemap";
 
 export type AlertContentKind = ResourceAlertKind | "app" | "cert";
 export type NotifyContentField =
@@ -46,7 +46,7 @@ export type NotifyContentField =
   | "value"
   | "service";
 
-export type AppSettings = {
+type AppSettings = {
   appearance: AppearancePref;
   /** 白蓝 classic / 麦芽黄 malt，与明暗模式分开存 */
   colorTheme: ColorTheme;
@@ -314,7 +314,7 @@ function loadSettings(): AppSettings {
   }
 }
 
-export function resolveAppearance(pref: AppearancePref): ResolvedAppearance {
+function resolveAppearance(pref: AppearancePref): ResolvedAppearance {
   if (pref === "light" || pref === "dark") {
     return pref;
   }
@@ -334,7 +334,7 @@ export function appearanceToNativeMode(pref: AppearancePref): string {
   return pref;
 }
 
-export function applyAppearanceToDocument(
+function applyAppearanceToDocument(
   appearance: AppearancePref,
   fontFamily?: string,
   fontSize?: number,

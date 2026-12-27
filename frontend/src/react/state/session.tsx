@@ -85,7 +85,7 @@ export type NotifySection =
 
 export type ConfigSection = "backups" | "json" | "ssh";
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["id"];
-export type HomeView = "home" | "group";
+type HomeView = "home" | "group";
 
 export type OpenedHost = {
   name: string;

@@ -25,9 +25,9 @@ export const useAppUpdate = create<Snapshot>(() => ({
 const publish = useAppUpdate.setState;
 
 export function setUpdateState(state: main.UpdateState) {
-  const wasPrompt = !!useAppUpdate.getState().state?.prompt;
+  const isPromptPreviouslyShown = !!useAppUpdate.getState().state?.prompt;
   publish({ state });
-  if (state.prompt && !wasPrompt) openUpdateDialog();
+  if (state.prompt && !isPromptPreviouslyShown) openUpdateDialog();
 }
 
 function syncFromBackend() {
@@ -48,7 +48,7 @@ export function closeUpdateDialog() {
 }
 
 /** 连不上更新源的引导弹窗；已有可安装更新时不抢新版本弹窗。 */
-export function openCheckFailDialog() {
+function openCheckFailDialog() {
   const s = useAppUpdate.getState().state;
   if (s && !s.hasUpdate && s.checkFailed) publish({ failOpen: true });
 }

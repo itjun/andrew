@@ -13,9 +13,9 @@ import {
 const KEY = "1pannel-last-screen";
 const MAIN_KEY = "1pannel-main-screen";
 
-export type LastScreenKind = "terminal" | "info" | "sftp" | "monitor";
+type LastScreenKind = "terminal" | "info" | "sftp" | "monitor";
 
-export type ScreenWorkspace = "remote" | "notify";
+type ScreenWorkspace = "remote" | "notify";
 
 /** 启动与离开时共用的画面。主机标签和终端会话已经拆开。 */
 export interface NormalizedScreen {

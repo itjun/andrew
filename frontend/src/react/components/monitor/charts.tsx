@@ -123,7 +123,7 @@ export function binaryAxis(values: number[], minExp: number): { max: number; int
   return { max: Math.ceil(peak / interval) * interval, interval };
 }
 
-export type LineSeries = {
+type LineSeries = {
   name: string;
   data: (number | null)[];
   /** 占用类指标按 §4.7 三档分段着色（--meter-ok / warn / danger）。 */
@@ -139,7 +139,7 @@ export function readoutTone(value: number | undefined, bands: UsageBands | undef
   return bandTone(value, bands);
 }
 
-export type LineOptionOpts = {
+type LineOptionOpts = {
   colorMode?: PaletteMode;
   yMax?: number;
   yInterval?: number;

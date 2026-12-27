@@ -3,7 +3,7 @@ import { api } from "@/api";
 import type { main } from "@/api";
 import { applySystemAppearanceHint, appearanceToNativeMode, readSettings } from "@/react/state/settings";
 
-export function isDesktopWindow(): boolean {
+function isDesktopWindow(): boolean {
   const host = window as Window & { _wails?: { environment?: { OS?: string } } };
   return !!host._wails?.environment?.OS && location.pathname === "/";
 }

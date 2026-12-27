@@ -24,19 +24,16 @@ import * as AppStore from "../../bindings/andrew/internal/app/appstore";
 
 // 模型类型命名空间（与 v2 的 @wailsjs/go/models 对应）
 export * as monitor from "../../bindings/andrew/internal/monitor/models";
-export * as aptsource from "../../bindings/andrew/internal/aptsource/models";
 export * as agentcli from "../../bindings/andrew/internal/agentcli/models";
 export * as agentapi from "../../bindings/andrew/internal/agentapi/models";
 export * as sshconfig from "../../bindings/andrew/internal/sshconfig/models";
 export * as groups from "../../bindings/andrew/internal/groups/models";
-export * as filetext from "../../bindings/andrew/internal/filetext/models";
 export * as alerthistory from "../../bindings/andrew/internal/alerthistory/models";
 export * as appsession from "../../bindings/andrew/internal/appsession/models";
 export * as notifysubs from "../../bindings/andrew/internal/notifysubs/models";
 export * as certnotify from "../../bindings/andrew/internal/certnotify/models";
 export * as localapps from "../../bindings/andrew/internal/localapps/models";
 export * as localsys from "../../bindings/andrew/internal/localsys/models";
-export * as sysfonts from "../../bindings/andrew/internal/sysfonts/models";
 // 保留 main 类型别名供现有前端使用；模型实际来自 Go 的 internal/app 包。
 export * as main from "../../bindings/andrew/internal/app/models";
 
@@ -73,7 +70,6 @@ async function must<T>(p: CancellablePromise<T | null>): Promise<T> {
 
 const apiImpl = {
   listHosts: () => arr(Hosts.ListHosts()),
-  listHostsAll: () => arr(Hosts.ListHostsAll()),
   addHost: (input: main.AddHostInput): Promise<string> =>
     str(Hosts.AddHost(input)),
   renameHost: async (oldName: string, newName: string): Promise<void> => {
@@ -107,9 +103,6 @@ const apiImpl = {
   },
   renameGroup: (id: string, newName: string): Promise<string> =>
     str(Groups.RenameGroup(id, newName)),
-  moveGroup: async (id: string, parentID: string): Promise<void> => {
-    await Groups.MoveGroup(id, parentID);
-  },
   reorderGroups: async (parentID: string, orderedIDs: string[]): Promise<void> => {
     await Groups.ReorderGroups(parentID, orderedIDs);
   },
@@ -124,7 +117,6 @@ const apiImpl = {
   assignHost: async (host: string, groupID: string): Promise<void> => {
     await Groups.AssignHost(host, groupID);
   },
-  subtreeHostNames: (id: string) => arr(Groups.SubtreeHostNames(id)),
 
   getHostCardSnapshot: (host: string, isDetailsIncluded: boolean): Promise<main.HostCardSnapshot> =>
     must(Overview.GetHostCardSnapshot(host, isDetailsIncluded)),
@@ -312,9 +304,6 @@ const apiImpl = {
 
   /** 本机应用扫描快照（macOS；不经 SSH） */
   localAppsScan: (): Promise<localapps.Snapshot> => must(LocalApps.Scan()),
-  /** 本机单个进程详情（含线程） */
-  localAppsDetail: (pid: number): Promise<localapps.ProcNode> =>
-    must(LocalApps.ProcDetail(pid)),
   /** 按需读取单个本机进程的文件描述符资源 */
   localAppsResources: (pid: number): Promise<localapps.ResourceSnapshot> =>
     must(LocalApps.Resources(pid)),
@@ -419,21 +408,14 @@ const apiImpl = {
   // ============ 应用内告警历史 ============
   listAlertHistory: (limit: number): Promise<alerthistory.Event[]> =>
     arr(AlertHistory.List(limit)),
-  listAlertHistoryByHost: (host: string, limit: number): Promise<alerthistory.Event[]> =>
-    arr(AlertHistory.ListByHost(host, limit)),
   appendAlertHistory: (event: alerthistory.Event): Promise<alerthistory.Event> =>
     must(AlertHistory.Append(event)),
   markAlertsRead: (ids: string[]): Promise<void> => AlertHistory.MarkReadBatch(ids),
   deleteAlertHistory: (ids: string[]): Promise<number> => AlertHistory.Delete(ids),
-  clearAlertHistory: async (): Promise<void> => {
-    await AlertHistory.Clear();
-  },
-  unreadAlertCount: (): Promise<number> => AlertHistory.UnreadCount(),
 
   // ============ 应用运行日志（启动 / 退出） ============
   listAppSessions: (limit = 0): Promise<appsession.Session[]> =>
     arr(AppSession.List(limit)),
-  currentAppSession: (): Promise<appsession.Session> => AppSession.Current(),
   clearAppSessions: async (): Promise<void> => {
     await AppSession.Clear();
   },
@@ -451,9 +433,6 @@ const apiImpl = {
     cursor: certnotify.Cursor
   ): Promise<void> => {
     await CertNotify.CommitCursor(host, cursor);
-  },
-  renameCertNotifyCursor: async (from: string, to: string): Promise<void> => {
-    await CertNotify.RenameCursor(from, to);
   },
   setNotifySubs: async (d: notifysubs.Data): Promise<void> => {
     await NotifySubs.Set(d);
@@ -538,8 +517,6 @@ const apiImpl = {
   applicationRestoreError: () => str(Backup.ApplicationRestoreError()),
   /** 弹出系统保存框，由用户选择位置后导出；取消时返回空字符串 */
   pickAndExportBackup: (): Promise<string> => str(Backup.PickAndExportBackup()),
-  /** 导出迁移包到 path，返回摘要文案 */
-  exportBackup: (path: string): Promise<string> => str(Backup.ExportBackup(path)),
   /** 读取迁移包，返回恢复预览 */
   previewBackup: (path: string): Promise<main.BackupPreview> => must(Backup.PreviewBackup(path)),
   /** 从迁移包恢复；overwrite=true 时同名主机以备份为准 */

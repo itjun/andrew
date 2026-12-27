@@ -1,6 +1,6 @@
 export type FdaFollowUpPage = "sunburst" | "storage";
 
-export type PendingFdaFollowUp = {
+type PendingFdaFollowUp = {
   page: FdaFollowUpPage;
   autoScan: boolean;
   createdAt: number;

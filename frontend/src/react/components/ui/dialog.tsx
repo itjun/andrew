@@ -3,7 +3,6 @@ import type { ComponentProps } from "react";
 import { cn } from "@/react/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
-export const DialogPortal = DialogPrimitive.Portal;
 
 export const dialogClasses = {
   layer: "pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4",
@@ -11,7 +10,7 @@ export const dialogClasses = {
   content: "motion-dialog-content pointer-events-auto relative z-10 max-h-[calc(100vh-64px)] w-[min(480px,calc(100vw-32px))] overflow-auto rounded-panel border border-border bg-popover px-8 py-6 text-popover-foreground focus:outline-none",
 };
 
-export function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
+function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
@@ -25,7 +24,7 @@ export function DialogContent({
   className, children, layerClassName, ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & { layerClassName?: string }) {
   return (
-    <DialogPortal>
+    <DialogPrimitive.Portal>
       <div className={cn(dialogClasses.layer, layerClassName)}>
         <DialogOverlay />
         <DialogPrimitive.Content
@@ -36,7 +35,7 @@ export function DialogContent({
           {children}
         </DialogPrimitive.Content>
       </div>
-    </DialogPortal>
+    </DialogPrimitive.Portal>
   );
 }
 

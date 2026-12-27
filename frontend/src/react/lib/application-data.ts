@@ -12,7 +12,7 @@ export function hasDesktopBridge(): boolean {
     || typeof native.wails?.invoke === "function";
 }
 
-export function isApplicationPreference(key: string): boolean {
+function isApplicationPreference(key: string): boolean {
   return /^(1pannel|ipannel)[.-]/.test(key);
 }
 
