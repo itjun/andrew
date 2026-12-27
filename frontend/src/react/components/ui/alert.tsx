@@ -10,7 +10,6 @@ const alertVariants = cva(
         success: "bg-success-soft text-success",
         info: "bg-info-soft text-info",
         warning: "bg-warn-soft text-warn",
-        warn: "bg-warn-soft text-warn",
         error: "bg-danger-soft text-danger",
       },
     },

@@ -1302,10 +1302,10 @@ function CertsPage({ host }: { host: string }) {
     >
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       {query.data && !query.data.installed ? (
-        <Notice text="远程 /etc/nginx/cert 目录不存在" tone="warn" />
+        <Notice text="远程 /etc/nginx/cert 目录不存在" tone="warning" />
       ) : null}
       {query.data?.noOpenssl ? (
-        <Notice text="远程缺少 openssl，无法解析证书内容" tone="warn" />
+        <Notice text="远程缺少 openssl，无法解析证书内容" tone="warning" />
       ) : null}
       <SimpleRows indexed
         headers={[

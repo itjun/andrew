@@ -93,8 +93,8 @@ export function JavaSubscription({ host, group, onClose, onCloseAutoFocus }: {
             <Checkbox disabled={isBusy} checked={confirmed} onChange={(value) => setValue("confirmed", value, { shouldValidate: true })}>跟踪所有匹配此{group.key.startsWith("unit:") ? "服务单元" : "启动入口"}的进程</Checkbox>
           </>}
           {check.isLoading ? <p>正在确认 Agent 采样…</p> : isUnavailable ?
-            <Notice tone="warn" text={frame?.error || "暂无有效采样，请检查主机的 jps 和 Agent 版本。"} /> :
-            !isMatched && !group.rule ? <Notice tone="warn" text="Agent 尚未确认当前进程，请等下一次采样或刷新列表。" /> :
+            <Notice tone="warning" text={frame?.error || "暂无有效采样，请检查主机的 jps 和 Agent 版本。"} /> :
+            !isMatched && !group.rule ? <Notice tone="warning" text="Agent 尚未确认当前进程，请等下一次采样或刷新列表。" /> :
             <p className="text-xs text-muted">Agent 匹配到 {matched.length} 个实例{matched.length ? "，PID " + matched.map((p) => p.pid).join("、") : ""}</p>}
           {!group.rule?.legacy && legacy.length > 0 && <Label className="flex items-center justify-between gap-2">迁移旧订阅
             <Select disabled={isBusy} aria-label="迁移旧订阅" className="w-52" value={rule.legacy || "-"}
@@ -122,7 +122,7 @@ export function JavaSubscription({ host, group, onClose, onCloseAutoFocus }: {
           <div className="grid grid-cols-2 gap-3">{flags.map(([key, text]) =>
             <Checkbox disabled={isBusy} key={key} checked={rule[key]} onChange={(value) => setValue(`rule.${key}`, value, { shouldValidate: true })}>{text}</Checkbox>)}</div>
           <p className="text-xs text-muted">按运行中的 JVM 数量判断。Agent 持续采样，Andrew 运行时发送通知。</p>
-          {!settings.alertContentKinds.includes("app") && <Notice tone="warn" text="通知设置中的应用告警已关闭。" />}
+          {!settings.alertContentKinds.includes("app") && <Notice tone="warning" text="通知设置中的应用告警已关闭。" />}
         </div>}
         {error && <Notice text={error} />}
         <DialogFooter>

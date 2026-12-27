@@ -47,7 +47,7 @@ export function LocalAptPage() {
       ) : null}
       {distro && !distro.apt ? (
         <div className="px-4 pt-4">
-          <Notice tone="warn" text="仅支持 apt（Debian / Ubuntu）" />
+          <Notice tone="warning" text="仅支持 apt（Debian / Ubuntu）" />
         </div>
       ) : null}
       {/* 内容区四周 16px 安全边距，两栏间隙 gap-card */}

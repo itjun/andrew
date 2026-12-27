@@ -78,8 +78,8 @@ export function JavaHistory({ group, child, host, history, onClose, onCloseAutoF
         <Button size="sm" variant="ghost" onClick={onClose}>关闭</Button>
       </div>
       {query.isLoading ? <p className="text-sm">正在读取采样…</p> : <>
-        {(!frames.length || isLocal) && <Notice tone="warn" text={isLocal ? "没有 Agent 历史，仅显示本次查看期间的进程采样。" : "暂无历史，请检查 Agent 版本和主机上的 jps。"} />}
-        {!!frames.length && (query.isError || frames[frames.length - 1].error) && <Notice tone="warn" text="最近一次采集失败，以下为历史记录。" />}
+        {(!frames.length || isLocal) && <Notice tone="warning" text={isLocal ? "没有 Agent 历史，仅显示本次查看期间的进程采样。" : "暂无历史，请检查 Agent 版本和主机上的 jps。"} />}
+        {!!frames.length && (query.isError || frames[frames.length - 1].error) && <Notice tone="warning" text="最近一次采集失败，以下为历史记录。" />}
         {points.length > 0 && <>
           <p className="text-xs text-muted">{isLocal ? "本次查看" : "最近 1 小时"}，{run ? runs.get(run) : "应用合计"}
             {run && latest && "，最后采样 " + clock(latest.ts)}</p>

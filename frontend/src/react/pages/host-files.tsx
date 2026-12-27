@@ -151,7 +151,7 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
   let content = isShowingLogs ? <HostLogContent log={log} isWorkspace /> : (
     <>
       {listing.error ? <Notice text={formatErr(listing.error)} /> : null}
-      {listing.data?.aptOnly ? <Notice tone="warn" text="仅支持 apt（Debian / Ubuntu）" /> : null}
+      {listing.data?.aptOnly ? <Notice tone="warning" text="仅支持 apt（Debian / Ubuntu）" /> : null}
       <FileWorkspace files={listing.data?.files || []} path={path} onSelect={setSelected} isLoading={listing.isPending}>
         <TextReader path={path || (kind === "hosts" ? "/etc/hosts" : undefined)} text={loadedText}
           size={listed && "size" in listed && typeof listed.size === "number" ? listed.size : undefined}
@@ -197,7 +197,7 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
       actions={<span className="font-mono text-sm text-muted">{listing.data?.hint || ""}</span>}
       onRefresh={refresh} refreshing={refreshing}>
       {listing.error ? <div className="px-3 pt-3"><Notice text={formatErr(listing.error)} /></div> : null}
-      {listing.data?.aptOnly ? <div className="px-3 pt-3"><Notice tone="warn" text="仅支持 apt（Debian / Ubuntu）" /></div> : null}
+      {listing.data?.aptOnly ? <div className="px-3 pt-3"><Notice tone="warning" text="仅支持 apt（Debian / Ubuntu）" /></div> : null}
       <div className="gap-card m-[var(--gap-card)] grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[260px_1fr]">
         <div className="surface-float min-h-0 overflow-auto">
           {(listing.data?.files || []).map((file) => (

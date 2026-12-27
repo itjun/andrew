@@ -105,7 +105,7 @@ function InstanceRow({ host, row, onLog }: {
         {row.pid > 0 && <span className="text-xs tabular-nums text-muted">PID {row.pid}</span>}
         <Status text={state} />
       </div>
-      {row.pid > 0 && !isInspectable && <Notice tone="warn" text="未能确认进程的启动时间，请刷新后再试。" />}
+      {row.pid > 0 && !isInspectable && <Notice tone="warning" text="未能确认进程的启动时间，请刷新后再试。" />}
       {(isInspectable || row.entry || row.image || row.launch) && (
         <DetailKV rows={[
           { label: "启动方式", value: row.launch },
@@ -396,7 +396,7 @@ function HostComponents({ host }: { host: string }) {
       <Applications host={host} item={current} history={history} isUnknown={!snapshot.data || snapshot.isError || !!snapshot.data.javaError} onBack={() => setDetail(false)}
         onRefresh={refreshList} isRefreshing={isRefreshing}>
         {problem && <Notice text={formatErr(problem)} />}
-        {warnings.length > 0 && <Notice tone="warn" text={warnings.join("。")} />}
+        {warnings.length > 0 && <Notice tone="warning" text={warnings.join("。")} />}
       </Applications>
     );
   }
@@ -426,8 +426,8 @@ function HostComponents({ host }: { host: string }) {
       }
     >
       {problem && <Notice text={formatErr(problem)} />}
-      {data && !data.supported && <Notice tone="warn" text={data.unsupported || "当前主机不受支持"} />}
-      {warnings.length > 0 && <Notice tone="warn" text={warnings.join("。")} />}
+      {data && !data.supported && <Notice tone="warning" text={data.unsupported || "当前主机不受支持"} />}
+      {warnings.length > 0 && <Notice tone="warning" text={warnings.join("。")} />}
       <div ref={gridRef} className="grid grid-cols-[repeat(auto-fill,minmax(min(360px,100%),1fr))] items-start gap-card">
         {visible.map((item) => (
           <motion.div
@@ -485,7 +485,7 @@ function HostComponents({ host }: { host: string }) {
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-section overflow-auto px-6 pb-5">
               {problem && <Notice text={formatErr(problem)} />}
-              {warnings.length > 0 && <Notice tone="warn" text={warnings.join("。")} />}
+              {warnings.length > 0 && <Notice tone="warning" text={warnings.join("。")} />}
               {!current.isTool && (current.isInstalled || (current.id === "java" && javaRules.length > 0) || current.groups.size > 0 || current.status === "检测失败") && (
                 <div className="flex flex-wrap items-center gap-2 border-b border-line pb-4">
                   <span className="text-sm font-semibold">{current.isRuntime ? current.name + " 进程" : componentListTitle(current)}</span>

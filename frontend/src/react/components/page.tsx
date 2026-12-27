@@ -94,8 +94,7 @@ export function Page({
   );
 }
 
-/** 状态提示的四种颜色；warn 是 warning 的旧名 */
-type NoticeTone = "success" | "info" | "warning" | "warn" | "error";
+type NoticeTone = "success" | "info" | "warning" | "error";
 
 /** 实心圆状态图标：圆面 = 主题色（currentColor），符号用 surface 色，亮 / 暗主题都有足够对比 */
 function NoticeIcon({ tone }: { tone: NoticeTone }) {

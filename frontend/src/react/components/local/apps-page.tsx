@@ -551,7 +551,7 @@ export function LocalAppsPage() {
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}
     >
       {(query.data?.warnings || []).length ? (
-        <Notice tone="warn" text={(query.data?.warnings || []).join("；")} />
+        <Notice tone="warning" text={(query.data?.warnings || []).join("；")} />
       ) : null}
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
 
@@ -755,7 +755,7 @@ export function LocalAppsPage() {
                   ) : null}
                   {(resourcesQuery.data?.warnings || []).length ? (
                     <Notice
-                      tone="warn"
+                      tone="warning"
                       text={(resourcesQuery.data?.warnings || []).join("；")}
                     />
                   ) : null}
