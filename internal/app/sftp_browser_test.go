@@ -2,10 +2,12 @@ package app
 
 import (
 	"bytes"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/pkg/sftp"
@@ -74,16 +76,31 @@ func TestSFTPDeleteChecksRevisionAndExactPath(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Revision == "" {
 		t.Fatal(entries, err)
 	}
+	other := filepath.Join(t.TempDir(), "report")
+	put(other, "old")
+	info, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(other, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if err := deleteOneSftp(sc, other, entries[0].Revision); err == nil {
+		t.Fatal("同名、同属性的另一目录不能复用删除确认")
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != "old" {
+		t.Fatal("影响了未确认的同名文件", err)
+	}
 	put(file, "replacement")
 	if err := deleteOneSftp(sc, file, entries[0].Revision); err == nil {
 		t.Fatal("不能删除同名新文件")
 	}
 	put(file+" ", "old")
-	info, err := sc.Lstat(file + " ")
+	info, err = sc.Lstat(file + " ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteOneSftp(sc, file+" ", fileRevision(info)); err != nil {
+	if err := deleteOneSftp(sc, file+" ", sftpEntryRevision(file+" ", info)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(file + " "); !os.IsNotExist(err) {
@@ -136,7 +153,7 @@ func TestSFTPReviewedOverwriteAndRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := &Files{}
-	hits, err := files.LocalConflicts(root, []string{"/one/file.txt", "/two/file.txt", "/two/file 1.txt", "/two/other"})
+	hits, err := files.LocalConflicts(t.Context(), root, []string{"/one/file.txt", "/two/file.txt", "/two/file 1.txt", "/two/other"})
 	if err != nil || len(hits) != 2 || hits[0].Name != "file.txt" || hits[1].Name != "file 1.txt" {
 		t.Fatal("同名项和失效链接都应提示且只提示一次", hits, err)
 	}
@@ -162,14 +179,133 @@ func TestSFTPReviewedOverwriteAndRename(t *testing.T) {
 	if err := os.WriteFile(first, []byte("replacement"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteOneLocal(first, rev); err == nil {
+	write := func(dest string) error { return os.WriteFile(dest, []byte("new"), 0600) }
+	if err := localTarget(root).write(name, rev, write); err == nil {
 		t.Fatal("检查后换成的文件不能删除")
 	}
-	if err := deleteOneLocal(link, hits[1].Revision); err != nil {
+	if err := localTarget(root).write(hits[1].Name, hits[1].Revision, write); err != nil {
 		t.Error("允许删除已确认且未变化的链接", err)
 	}
-	if _, err := files.LocalConflicts(root, []string{"/test/.."}); err == nil {
+	if _, err := files.LocalConflicts(t.Context(), root, []string{"/test/.."}); err == nil {
 		t.Error("不接受上级目录")
+	}
+}
+
+func TestReviewedDirectoryOverwrite(t *testing.T) {
+	for _, side := range []string{"local", "sftp"} {
+		t.Run(side, func(t *testing.T) {
+			root := t.TempDir()
+			target := localTarget(root)
+			sources := []string{"/demo/reports"}
+			review := func() ([]FileConflict, error) {
+				return (&Files{}).LocalConflicts(t.Context(), root, sources)
+			}
+			if side == "sftp" {
+				target = remoteTarget(sftpTestClient(t), root)
+				review = func() ([]FileConflict, error) {
+					return target.conflicts(t.Context(), sources, filepath.Base)
+				}
+			}
+			confirm := func() FileConflict {
+				t.Helper()
+				hits, err := review()
+				if err != nil || len(hits) != 1 || hits[0].Revision == "" {
+					t.Fatalf("无法核对原件: %v %v", hits, err)
+				}
+				return hits[0]
+			}
+			dir := filepath.Join(root, "reports", "older")
+			old := filepath.Join(dir, "old.txt")
+			later := filepath.Join(dir, "later.txt")
+			writeTestFile(t, old, "old", 0600)
+			hit := confirm()
+			err := target.write(hit.Name, hit.Revision, func(incoming string) error {
+				writeTestFile(t, filepath.Join(incoming, "new.txt"), "new", 0600)
+				writeTestFile(t, later, "later", 0600)
+				return nil
+			})
+			if err == nil || !strings.Contains(err.Error(), "已停止覆盖") {
+				t.Fatalf("传输期间有新增子文件，不能覆盖: %v", err)
+			}
+			hit = confirm()
+			interrupted := errors.New("模拟传输中断")
+			err = target.write(hit.Name, hit.Revision, func(incoming string) error {
+				writeTestFile(t, filepath.Join(incoming, "partial.txt"), "partial", 0600)
+				return interrupted
+			})
+			if !errors.Is(err, interrupted) {
+				t.Fatalf("应返回传输错误: %v", err)
+			}
+			for file, want := range map[string]string{old: "old", later: "later"} {
+				if data, err := os.ReadFile(file); err != nil || string(data) != want {
+					t.Fatalf("原件受损 %s: %q %v", file, data, err)
+				}
+			}
+			if err := target.write(hit.Name, hit.Revision, func(incoming string) error {
+				writeTestFile(t, filepath.Join(incoming, "new.txt"), "new", 0600)
+				return nil
+			}); err != nil {
+				t.Fatal("未变化的目录应允许覆盖", err)
+			}
+			if data, err := os.ReadFile(filepath.Join(root, "reports", "new.txt")); err != nil || string(data) != "new" {
+				t.Fatal("新内容未完整写入", err)
+			}
+			if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+				t.Fatal("原目录仍在", err)
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) != 1 {
+				t.Fatal("传输残留临时文件", entries, err)
+			}
+		})
+	}
+}
+
+func TestReviewedOverwriteRestoresWithoutClobbering(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		isOccupied bool
+	}{{"restore", false}, {"occupied", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			dest := filepath.Join(root, "file.txt")
+			writeTestFile(t, dest, "original", 0600)
+			hits, err := (&Files{}).LocalConflicts(t.Context(), root, []string{"/source/file.txt"})
+			if err != nil || len(hits) != 1 {
+				t.Fatal(hits, err)
+			}
+			target := localTarget(root)
+			var original string
+			target.rename = func(from, to string) error {
+				if from == dest {
+					original = to
+				} else if from != original {
+					if tc.isOccupied {
+						writeTestFile(t, dest, "other", 0600)
+					}
+					return os.ErrPermission
+				}
+				return renameExclusive(from, to)
+			}
+			err = target.write("file.txt", hits[0].Revision, func(incoming string) error {
+				return os.WriteFile(incoming, []byte("new"), 0600)
+			})
+			if original == "" || !errors.Is(err, os.ErrPermission) {
+				t.Fatal("替换失败必须返回原错误", err)
+			}
+			if tc.isOccupied {
+				if data, err := os.ReadFile(dest); err != nil || string(data) != "other" {
+					t.Fatal("恢复操作覆盖了新文件", err)
+				}
+				if !strings.Contains(err.Error(), original) {
+					t.Fatal("错误提示应包含原件恢复位置", err)
+				}
+			} else {
+				original = dest
+			}
+			if data, err := os.ReadFile(original); err != nil || string(data) != "original" {
+				t.Fatal("丢失原件", err)
+			}
+		})
 	}
 }
 

@@ -86,7 +86,7 @@ func (s *AppStore) Snapshot(host string) (ComponentSnapshot, error) {
 	var openErr error
 	resolver := javaproc.Resolver{Scope: host, Cache: &s.javaConfigs, Open: func(name string) (javaproc.File, error) {
 		if sc == nil && openErr == nil {
-			sc, openErr = openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+			sc, openErr = openSFTP(s.sshMgr, host, opt)
 		}
 		if openErr != nil {
 			return nil, openErr

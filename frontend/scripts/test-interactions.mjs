@@ -112,13 +112,13 @@ async function checkDirectories(page, url) {
   const segment = name => page.getByRole("button", { name, exact: true }).last();
   const menu = name => page.getByRole("menuitem", { name, exact: true });
   const root = await reads.at(0);
-  assert.deepEqual(root.args, ["demo.invalid", "/demo"]);
+  assert.deepEqual(root.args, ["demo.invalid", "/demo", "qa-files"]);
   root.resolve([folder("locked"), file]);
   await row.getByText("-rw-r--r--", { exact: true }).waitFor();
   await page.locator('[data-path="/demo/locked"]').getByText("drwxr-xr-x", { exact: true }).waitFor();
   await page.locator('[data-path="/demo/locked"]').dblclick();
   const failed = await reads.at(1);
-  assert.deepEqual(failed.args, ["demo.invalid", "/demo/locked"]);
+  assert.deepEqual(failed.args, ["demo.invalid", "/demo/locked", "qa-files"]);
   failed.reject(new Error("目录无权访问"));
   await page.getByText("目录无权访问").waitFor();
   assert.equal(await row.count(), 0, "读取失败时不能继续操作原目录的旧行");
@@ -144,7 +144,7 @@ async function checkDirectories(page, url) {
   assert.equal(await row.count(), 0, "换目录尚未完成时不显示旧行");
   await segment("根目录").click();
   const last = await reads.at(6);
-  assert.deepEqual(last.args, ["demo.invalid", "/"]);
+  assert.deepEqual(last.args, ["demo.invalid", "/", "qa-files"]);
   last.resolve([folder("latest", "")]);
   await page.locator('[data-path="/latest"]').waitFor();
   previous.resolve([folder("late", "/demo/locked")]);
@@ -154,7 +154,7 @@ async function checkDirectories(page, url) {
   assert.equal(await latest.count(), 1);
   await latest.dblclick();
   const denied = await reads.at(7);
-  assert.deepEqual(denied.args, ["demo.invalid", "/latest"]);
+  assert.deepEqual(denied.args, ["demo.invalid", "/latest", "qa-files"]);
   denied.reject(new Error("无法打开 latest"));
   await page.getByText("无法打开 latest").waitFor();
   await segment("根目录").click();
@@ -224,9 +224,19 @@ async function checkDirectories(page, url) {
 }
 
 async function checkWindowsPaths(page, url) {
+  const homes = await capture(page, "readRemoteHome");
   await page.goto(url + "?files&windowsPaths&platform=Win32");
   const segment = name => page.getByRole("button", { name, exact: true }).first();
   const at = path => page.waitForFunction(path => document.documentElement.dataset.localPath === path, path);
+  const file = page.getByText("demo.csv", { exact: true });
+  const folder = page.getByText("MyDocuments", { exact: true });
+  const transfer = await page.evaluateHandle(() => new DataTransfer());
+  await file.dispatchEvent("dragstart", { dataTransfer: transfer });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await folder.dispatchEvent("dragover", { dataTransfer: transfer });
+  await page.getByText("放到「MyDocuments」", { exact: true }).waitFor();
+  await file.dispatchEvent("dragend", { dataTransfer: transfer });
+  await transfer.dispose();
   await page.getByText("MyDocuments", { exact: true }).dblclick();
   await at("C:\\Users\\Tester\\MyDocuments");
   await segment("C:").waitFor();
@@ -257,6 +267,30 @@ async function checkWindowsPaths(page, url) {
   await segment("demo\\literal").click();
   await page.waitForFunction(() => document.documentElement.dataset.remotePath === "/remote/demo\\literal");
   await at("\\\\server\\share\\team");
+
+  await page.goto(url + "?files&windowsPaths&platform=Win32&jump");
+  const remote = name => page.getByRole("button", { name, exact: true }).last();
+  const remoteAt = path => page.waitForFunction(path => document.documentElement.dataset.remotePath === path, path);
+  const home = remote("用户根目录");
+  await page.locator('[data-path="/logs/demo/demo.csv"]').waitFor();
+  assert(await home.isDisabled(), "直达目录不必等待用户根目录查询");
+  const lookup = await homes.at(0);
+  assert.deepEqual(lookup.args, ["demo.invalid", "qa-files"]);
+  lookup.reject(new Error("用户目录暂不可用"));
+  await page.getByText(/用户目录暂不可用/).waitFor();
+  await remote("操作").click();
+  await page.getByRole("menuitem", { name: "刷新", exact: true }).click();
+  (await homes.at(1)).resolve("/home/tester");
+  await remoteAt("/logs/demo");
+  await home.click();
+  await remoteAt("/home/tester");
+  await remote("后退").click();
+  await remoteAt("/logs/demo");
+  await remote("后退").click();
+  await remoteAt("/logs");
+  await remote("前进").click();
+  await remoteAt("/logs/demo");
+  assert.equal(homes.calls.length, 2);
 }
 
 async function checkTransferTarget(page, url) {
@@ -283,7 +317,7 @@ async function checkTransferTarget(page, url) {
   latest.resolve(reviewed);
   await page.getByRole("button", { name: "保留副本" }).click();
   const saved = await downloads.at(0);
-  assert.deepEqual(saved.args, ["demo.invalid", ["/demo/one.csv"], "/", "rename", []]);
+  assert.deepEqual(saved.args, ["demo.invalid", ["/demo/one.csv"], "/", "rename", [], "qa-files"]);
   saved.resolve();
   await page.locator("[data-sonner-toast]").getByText("已下载", { exact: true }).waitFor();
   assert.equal(downloads.calls.length, 1);
@@ -291,7 +325,7 @@ async function checkTransferTarget(page, url) {
   (await transfer(2)).resolve(reviewed);
   await page.getByRole("button", { name: "覆盖", exact: true }).click();
   const replace = await downloads.at(1);
-  assert.deepEqual(replace.args, ["demo.invalid", ["/demo/one.csv"], "/", "overwrite", reviewed]);
+  assert.deepEqual(replace.args, ["demo.invalid", ["/demo/one.csv"], "/", "overwrite", reviewed, "qa-files"]);
   replace.resolve();
   await page.locator("[data-sonner-toast]").getByText("已下载", { exact: true }).waitFor();
 }

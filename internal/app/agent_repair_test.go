@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"andrew/internal/agentcli"
+	"andrew/internal/monitor"
 	"andrew/internal/panelstore"
 	"andrew/internal/sshd"
 )
@@ -16,7 +17,7 @@ import (
 func TestHostActionsRejectReplacedConnection(t *testing.T) {
 	a := newBackupTestApp(t, t.TempDir())
 	a.agentPool = agentcli.NewPool(a.sshMgr, a.connectOptionFor)
-	agent := (*Agent)(a)
+	agent, files := (*Agent)(a), (*Files)(a)
 	host := panelstore.PanelHost{Alias: "web", HostName: "first.invalid", User: "demo", Password: "fixture", IdentityFiles: []string{"key-a", "key-b"}}
 	save := func() string {
 		t.Helper()
@@ -70,6 +71,12 @@ func TestHostActionsRejectReplacedConnection(t *testing.T) {
 	rejected("下发监视配置", err)
 	_, err = agent.AgentAppShutdown("web", agentcli.AppShutdownReq{Service: "test-ops", PID: 42}, first)
 	rejected("下架实例", err)
+	rejected("删除", files.DeleteSftpPaths("web", []monitor.FileEntry{{Path: "/test", Name: "test", Revision: "old"}}, first))
+	rejected("新建", files.SftpCreateFile("web", "/test", first))
+	_, err = files.SftpConflicts(t.Context(), "web", "/demo", []string{"test"}, first)
+	rejected("检查覆盖", err)
+	_, err = files.ListSftp("web", "/", "")
+	rejected("连接版本缺失", err)
 }
 
 func TestAgentQueueRejectsReplacedConnection(t *testing.T) {

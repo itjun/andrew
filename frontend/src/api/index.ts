@@ -268,14 +268,15 @@ const apiImpl = {
     localPaths: string[],
     remoteDir: string,
     mode: "overwrite" | "rename",
-    reviewed: main.FileConflict[]
+    reviewed: main.FileConflict[],
+    connectionId: string
   ): Promise<void> => {
-    await Files.UploadPathsAs(host, localPaths, remoteDir, mode, reviewed);
+    await Files.UploadPathsAs(host, localPaths, remoteDir, mode, reviewed, connectionId);
   },
-  listSftp: (host: string, dir: string) => arr(Files.ListSftp(host, dir)),
+  listSftp: (host: string, dir: string, connectionId: string) => arr(Files.ListSftp(host, dir, connectionId)),
   sftpConflicts: Files.SftpConflicts,
   localConflicts: Files.LocalConflicts,
-  sftpHomeDir: (host: string): Promise<string> => str(Files.SftpHomeDir(host)),
+  sftpHomeDir: (host: string, connectionId: string): Promise<string> => str(Files.SftpHomeDir(host, connectionId)),
   listLocalDir: (dir: string) => arr(Files.ListLocalDir(dir)),
   localHomeDir: (): Promise<string> => str(Files.LocalHomeDir()),
   /** 下载，并按 overwrite / rename 处理同名文件 */
@@ -284,21 +285,22 @@ const apiImpl = {
     remotePaths: string[],
     localDir: string,
     mode: "overwrite" | "rename",
-    reviewed: main.FileConflict[]
+    reviewed: main.FileConflict[],
+    connectionId: string
   ): Promise<void> => {
-    await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode, reviewed);
+    await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode, reviewed, connectionId);
   },
   /** 用 SFTP 删除远程文件/目录（递归，不走 agent） */
-  deleteSftpPaths: async (host: string, entries: monitor.FileEntry[]): Promise<void> => {
-    await Files.DeleteSftpPaths(host, entries);
+  deleteSftpPaths: async (host: string, entries: monitor.FileEntry[], connectionId: string): Promise<void> => {
+    await Files.DeleteSftpPaths(host, entries, connectionId);
   },
   /** 用 SFTP 在远程创建目录；名字已占用时报错 */
-  sftpMkdir: async (host: string, dir: string): Promise<void> => {
-    await Files.SftpMkdir(host, dir);
+  sftpMkdir: async (host: string, dir: string, connectionId: string): Promise<void> => {
+    await Files.SftpMkdir(host, dir, connectionId);
   },
   /** 用 SFTP 在远程创建空文件；名字已占用时不覆盖、报错 */
-  sftpCreateFile: async (host: string, file: string): Promise<void> => {
-    await Files.SftpCreateFile(host, file);
+  sftpCreateFile: async (host: string, file: string, connectionId: string): Promise<void> => {
+    await Files.SftpCreateFile(host, file, connectionId);
   },
   /** 删除远程文件/目录（递归，不可恢复） */
   deletePaths: (host: string, paths: string[]): Promise<string> =>

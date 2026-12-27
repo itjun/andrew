@@ -26,6 +26,7 @@ import { LocalNginxPage } from "@/react/components/local/nginx-page";
 import { LocalPackagesPage } from "@/react/components/local/packages-page";
 import { LocalNetworkPage } from "@/react/components/local/network-page";
 import { LocalAppsPage } from "@/react/components/local/apps-page";
+import { saveSftpLocation } from "@/utils/sftpLocationState";
 import { DialogHost, confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { JavaList } from "@/react/pages/java-list";
 import { SunburstView } from "@/react/components/storage/sunburst-view";
@@ -89,6 +90,7 @@ declare const window: Window & {
   readDeps: typeof api.collectPackageDepends;
   saveSubscription: (rules: unknown[]) => Promise<void>;
   readDirectory: typeof api.listSftp;
+  readRemoteHome: typeof api.sftpHomeDir;
   checkFileConflicts: (dir: string, paths: string[]) => Promise<{ name: string; revision: string }[]>;
   downloadFiles: typeof api.downloadSftpPathsAs;
   previewLocalList?: typeof api.listLocalDir;
@@ -353,6 +355,7 @@ if (params.has("files")) {
   const sftpWrite = params.has("folders") ? window.createEntry : window.sftpWrite;
   let homeReads = 0;
   Object.assign(api, {
+    listHosts: async () => [{ name: "demo.invalid", connectionId: "qa-files" }],
     localHomeDir: async () => "/local",
     listLocalDir: window.previewLocalList ?? api.listLocalDir,
     readLocalFileImage: async () => ({
@@ -376,16 +379,17 @@ if (params.has("files")) {
   });
 }
 if (params.has("windowsPaths")) {
+  if (params.has("jump")) saveSftpLocation("qa-files", { remoteCwd: "/logs/demo", remoteBack: ["/logs"] });
   Object.assign(api, {
     localHomeDir: async () => "C:\\Users\\Tester",
     listLocalDir: async (cwd: string) => {
       document.documentElement.dataset.localPath = cwd;
       return [{ name: "MyDocuments", path: cwd + "\\MyDocuments", isDir: true, size: 0, mode: "dir" }];
     },
-    sftpHomeDir: async () => "/remote/demo\\literal/sub",
+    sftpHomeDir: params.has("jump") ? window.readRemoteHome : async () => "/remote/demo\\literal/sub",
     listSftp: async (_host: string, cwd: string) => {
       document.documentElement.dataset.remotePath = cwd;
-      return [];
+      return [{ path: cwd + "/demo.csv", name: "demo.csv", revision: "1:2", size: 1, isDir: false, mode: "-rw-r--r--" }];
     },
   });
 }

@@ -25,7 +25,7 @@ import { useSession } from "@/react/state/session";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { componentView, filterInstances, instanceKey, instancePath, javaSamples, listenPorts, type ProcessSample, uninstallPrompt, type ComponentView, type Instance } from "@/utils/componentMonitor";
 import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
-import { getSftpLocation, saveSftpLocation } from "@/utils/sftpLocationState";
+import { rememberRemoteDirectory } from "@/utils/sftpLocationState";
 
 function categoryLabel(categories: { id: string; label: string }[], id: string) {
   return categories.find((c) => c.id === id)?.label || id;
@@ -95,14 +95,7 @@ function InstanceRow({ host, row, onLog }: {
   const state = instanceStatus(row);
   const start = row.startedAt ? new Date(row.startedAt * 1000).toLocaleString("sv-SE", { hour12: false }) : "";
   function openFolder() {
-    const prev = getSftpLocation(host);
-    if (directory !== prev.remoteCwd) {
-      saveSftpLocation(host, {
-        remoteCwd: directory,
-        remoteBack: prev.remoteCwd ? [...prev.remoteBack, prev.remoteCwd] : prev.remoteBack,
-        remoteFwd: [],
-      });
-    }
+    rememberRemoteDirectory(session.hostsByName.get(host)?.connectionId, directory);
     session.setTool("files");
   }
   return (

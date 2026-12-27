@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/api";
 import { useSession } from "@/react/state/session";
-import { getSftpLocation, saveSftpLocation } from "@/utils/sftpLocationState";
+import { rememberRemoteDirectory } from "@/utils/sftpLocationState";
 import { Page } from "@/react/components/page";
 import { SunburstView } from "@/react/components/storage/sunburst-view";
 import type { DiskSnapshot } from "@/react/components/storage/disk-result";
@@ -38,15 +38,7 @@ function HostSunburstPage({ host }: { host: string }) {
     const directory = isDir
       ? value
       : value.slice(0, value.lastIndexOf("/")) || "/";
-    const prev = getSftpLocation(host);
-    if (directory !== prev.remoteCwd)
-      saveSftpLocation(host, {
-        remoteCwd: directory,
-        remoteBack: prev.remoteCwd
-          ? [...prev.remoteBack, prev.remoteCwd]
-          : prev.remoteBack,
-        remoteFwd: [],
-      });
+    rememberRemoteDirectory(session.hostsByName.get(host)?.connectionId, directory);
     session.setTool("files");
   }
   const disks = useQuery({

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, House, Monitor, Search } from "lucide-react";
-import { storagePathCrumbs } from "@/utils/storagePath";
+import { storagePathBaseName, storagePathCrumbs } from "@/utils/storagePath";
 import { fileTableOptions, fileSorting, kindOf, selectFileRow } from "@/utils/sftpTable";
 import { useTable, type SortingState } from "@tanstack/react-table";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
@@ -257,7 +257,7 @@ export function SftpPane(props: Props) {
   }
 
   const hint = hoverDir
-    ? `放到「${hoverDir.split("/").filter(Boolean).pop() || hoverDir}」`
+    ? `放到「${storagePathBaseName(hoverDir)}」`
     : props.dropHint;
 
   let emptyText = "这个目录是空的";

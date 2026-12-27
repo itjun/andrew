@@ -1,48 +1,66 @@
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, type monitor } from "@/api";
+import { isConnectionLost } from "@/react/lib/host-connection-error";
 import { isWindowsPlatform } from "@/react/lib/platform";
 import { formatErr } from "@/utils/format";
 import { getSftpLocation, saveSftpLocation } from "@/utils/sftpLocationState";
 
 const empty: monitor.FileEntry[] = [];
 
-export function useSftpDirectory(host: string, side: "local" | "remote") {
+export function useSftpDirectory(host: string, connectionId: string, side: "local" | "remote") {
   const isRemote = side === "remote";
   const [place, setPlace] = useState(() => {
-    const saved = getSftpLocation(host);
+    const saved = getSftpLocation(connectionId);
     return isRemote
       ? { cwd: saved.remoteCwd, home: saved.remoteHome, back: saved.remoteBack, forward: saved.remoteFwd }
       : { cwd: saved.localCwd, home: saved.localHome, back: saved.localBack, forward: saved.localFwd };
   });
-  const directory = useQuery({
-    queryKey: ["sftp-directory", host, side, place.cwd],
-    queryFn: async ({ signal, client, queryKey }) => {
-      // 初次打开的查询键没有路径。刷新时沿用已经解析的根目录，避免再次请求或跳到别处。
-      let home = place.home || client.getQueryData<{ home: string }>(queryKey)?.home || "";
-      if (!home && (!isRemote || !place.cwd)) {
-        home = isRemote ? normalizeRemote(await api.sftpHomeDir(host)) : await api.localHomeDir();
-        signal.throwIfAborted();
-      }
-      const cwd = place.cwd || home;
-      const entries = isRemote ? await api.listSftp(host, cwd) : await api.listLocalDir(cwd);
-      return { cwd, home, entries };
-    },
-    gcTime: 0, structuralSharing: false, networkMode: "always",
+  const options = {
+    gcTime: 0, networkMode: "always" as const,
     refetchOnWindowFocus: false, refetchOnReconnect: false,
-    retry: (count, error) => isRemote && count === 0 && remoteConnDead(error),
+    retry: (count: number, error: unknown) => isRemote && count === 0 && isConnectionLost(error),
     retryDelay: 250,
+  };
+  const homeQuery = queryOptions({
+    ...options, queryKey: ["sftp-home", host, connectionId, side], staleTime: Infinity,
+    queryFn: async () => isRemote ? normalizeRemote(await api.sftpHomeDir(host, connectionId)) : api.localHomeDir(),
+  });
+  // 从磁盘或组件页直达某个目录时，用户根目录可以独立读取，不阻塞列表。
+  const isDirect = !!place.cwd && !place.home;
+  const lookup = useQuery({ ...homeQuery, enabled: isDirect });
+  const directory = useQuery({
+    ...options, queryKey: ["sftp-directory", host, connectionId, side, place.cwd],
+    enabled: !!connectionId,
+    queryFn: async ({ signal, client }) => {
+      const cwd = place.cwd || place.home || await client.fetchQuery({ ...homeQuery, retry: false });
+      signal.throwIfAborted();
+      const entries = isRemote ? await api.listSftp(host, cwd, connectionId) : await api.listLocalDir(cwd);
+      return { cwd, entries };
+    },
+    structuralSharing: false,
   });
   const { data, isSuccess, isFetching } = directory;
-  const { cwd, home } = data ?? place;
+  const home = place.home || lookup.data || "";
+  const cwd = data?.cwd || place.cwd;
+  const error = directory.error ?? (isDirect ? lookup.error : null);
+
+  async function onRefresh() {
+    // 直接跳转时列表可以先显示，手动刷新则要等用户目录也有结果。
+    const [listing, userHome] = await Promise.all([
+      directory.refetch({ cancelRefetch: false }),
+      isDirect && !lookup.isSuccess ? lookup.refetch({ cancelRefetch: false }) : undefined,
+    ]);
+    return listing.isSuccess && (!userHome || userHome.isSuccess);
+  }
 
   // 可以显示正在尝试的路径，只有成功读到该目录后才写回主机的浏览历史。
   useEffect(() => {
     if (!isSuccess || isFetching) return;
-    saveSftpLocation(host, isRemote
+    saveSftpLocation(connectionId, isRemote
       ? { remoteCwd: cwd, remoteHome: home, remoteBack: place.back, remoteFwd: place.forward }
       : { localCwd: cwd, localHome: home, localBack: place.back, localFwd: place.forward });
-  }, [host, isRemote, isSuccess, isFetching, cwd, home, place]);
+  }, [connectionId, isRemote, isSuccess, isFetching, cwd, home, place]);
 
   function navigate(path: string | undefined, direction?: "back" | "forward") {
     if (!path) return;
@@ -61,14 +79,14 @@ export function useSftpDirectory(host: string, side: "local" | "remote") {
     cwd, homePath: home,
     entries: isSuccess ? data.entries : empty,
     loading: isFetching,
-    error: directory.isError ? formatErr(directory.error) : "",
+    error: error ? formatErr(error) : "",
     isReady: isSuccess && !isFetching,
     canBack: place.back.length > 0,
     canForward: place.forward.length > 0,
     onNavigate: navigate,
     onBack: () => navigate(place.back[place.back.length - 1], "back"),
     onForward: () => navigate(place.forward[place.forward.length - 1], "forward"),
-    onRefresh: () => directory.refetch({ cancelRefetch: false }),
+    onRefresh,
     refetch: directory.refetch,
   };
 }
@@ -91,16 +109,4 @@ function normalizeLocal(value: string, home: string) {
     return path.startsWith("~\\") ? home + path.slice(1) : path;
   }
   return value.startsWith("~/") ? home + value.slice(1) : value;
-}
-
-function remoteConnDead(err: unknown) {
-  const text = formatErr(err).toLowerCase();
-  return (
-    text.includes("eof") ||
-    text.includes("closed") ||
-    text.includes("reset") ||
-    text.includes("broken pipe") ||
-    text.includes("会话创建失败") ||
-    text.includes("connection lost")
-  );
 }

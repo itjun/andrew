@@ -147,7 +147,7 @@ func componentLogSource(fs appLogFS, pid, parent int) (string, string) {
 
 func (s *AppStore) Detail(host string, target ComponentTarget) (ComponentDetail, error) {
 	var detail ComponentDetail
-	err := (*Files)(s).withSFTP(host, func(sc *sftp.Client) error {
+	err := (*Files)(s).withSFTPRead(host, func(sc *sftp.Client) error {
 		var err error
 		detail, err = componentDetail(appLogSFTP{sc}, target)
 		return err
@@ -160,7 +160,7 @@ func (s *AppStore) ReadLog(host string, target ComponentTarget, lines int) (AppL
 		lines = 500
 	}
 	var result AppLogResult
-	err := (*Files)(s).withSFTP(host, func(sc *sftp.Client) error {
+	err := (*Files)(s).withSFTPRead(host, func(sc *sftp.Client) error {
 		fs := appLogSFTP{sc}
 		parent, err := target.check(fs)
 		if err != nil {

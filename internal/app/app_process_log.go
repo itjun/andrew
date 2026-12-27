@@ -35,7 +35,7 @@ type AppLogResult struct {
 // 不执行远程命令，不依赖 agent 升级，也不回退到可能混有多个实例的 application.log。
 func (s *Files) ReadAppLog(host string, req AppLogRequest) (AppLogResult, error) {
 	var result AppLogResult
-	err := s.withSFTP(host, func(sc *sftp.Client) error {
+	err := s.withSFTPRead(host, func(sc *sftp.Client) error {
 		var err error
 		result, err = readAppLog(appLogSFTP{sc}, req)
 		return err

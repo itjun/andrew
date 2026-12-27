@@ -1476,10 +1476,10 @@ export async function checkFileRetry(page, origin, theme) {
   await menu("传到对面").click();
   const upload = await uploads.at(0);
   const [host] = upload.args;
-  assert.deepEqual(upload.args.slice(1), [["/local/upload.txt"], "/remote", "overwrite", []]);
+  assert.deepEqual(upload.args.slice(1), [["/local/upload.txt"], "/remote", "overwrite", [], "qa-" + host]);
   const emit = (host, uploaded) => page.evaluate(data => window._wails.dispatchWailsEvent({
     name: "upload:progress", data,
-  }), { host, uploaded, total: 100 });
+  }), { host, connectionId: "qa-" + host, uploaded, total: 100 });
   await emit(host, 31);
   await page.getByText("正在上传 31%").waitFor();
   await tab("磁盘");
@@ -1516,6 +1516,40 @@ export async function checkFileRetry(page, origin, theme) {
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   assert.equal(removes.calls.length, 3);
+  await b.click({ button: "right" });
+  await menu("删除").click();
+  await button("删除").press("Enter");
+  await button("确认删除").waitFor();
+  await replaceConnection(page, host);
+  const changed = await reads.at(8);
+  assert.deepEqual(changed.args, [host, "/remote", "next-" + host]);
+  changed.resolve(files);
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText("主机连接已变化，请重新确认操作。").waitFor();
+  await b.waitFor();
+  assert.equal(removes.calls.length, 3, "不能把旧选择删到同名新主机上");
+
+  const homes = await capture(page, "readSftpHome");
+  const listIndex = reads.calls.length;
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?remoteActions&directHome&theme=" + theme);
+  const direct = await reads.at(listIndex);
+  assert.equal(direct.args[1], "/logs/demo");
+  const entry = { ...files[0], path: "/logs/demo/a.txt" };
+  direct.resolve([entry]);
+  await page.locator('[data-path="/logs/demo/a.txt"]').waitFor();
+  (await homes.at(0)).reject(new Error("用户目录读取失败"));
+  await page.getByText(/用户目录读取失败/).first().waitFor();
+  for (const i of [1, 2]) {
+    await page.keyboard.press("Meta+r");
+    const home = await homes.at(i);
+    (await reads.at(listIndex + i)).resolve([entry]);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await page.getByText("刷新成功", { exact: true }).count(), 0, "主目录尚未返回时不能提示成功");
+    if (i === 1) home.reject(new Error("用户目录重试失败"));
+    else home.resolve("/home/demo");
+    await page.getByText(i === 1 ? "刷新失败，请重试" : "刷新成功", { exact: true }).waitFor();
+  }
+  assert.equal(homes.calls.length, 3);
   await page.setViewportSize(viewport);
 }
 

@@ -112,7 +112,11 @@ func (s *Certs) UploadCertPair(host, certPath, keyPath string) error {
 		}
 	}
 
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+	opt, err := (*App)(s).connectOptionFor(host)
+	if err != nil {
+		return err
+	}
+	sc, err := openSFTP(s.sshMgr, host, opt)
 	if err != nil {
 		return err
 	}

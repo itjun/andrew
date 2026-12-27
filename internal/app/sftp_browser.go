@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -10,17 +11,22 @@ import (
 	"strings"
 
 	"andrew/internal/monitor"
+	"andrew/internal/sshd"
 
 	"github.com/pkg/sftp"
 )
 
 // ListSftp 用 SFTP 列远程目录（不走 agent）。
-func (s *Files) ListSftp(host, dir string) ([]monitor.FileEntry, error) {
+func (s *Files) ListSftp(host, dir, connectionID string) ([]monitor.FileEntry, error) {
 	if dir == "" {
 		dir = "/"
 	}
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return nil, err
+	}
 	var entries []monitor.FileEntry
-	err := s.withSFTP(host, func(sc *sftp.Client) error {
+	err = s.readSFTP(host, opt, func(sc *sftp.Client) error {
 		var e error
 		entries, e = readSftpDir(sc, dir)
 		return e
@@ -29,9 +35,13 @@ func (s *Files) ListSftp(host, dir string) ([]monitor.FileEntry, error) {
 }
 
 // SftpHomeDir 远程登录用户家目录。
-func (s *Files) SftpHomeDir(host string) (string, error) {
+func (s *Files) SftpHomeDir(host, connectionID string) (string, error) {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return "", err
+	}
 	var wd string
-	err := s.withSFTP(host, func(sc *sftp.Client) error {
+	err = s.readSFTP(host, opt, func(sc *sftp.Client) error {
 		got, e := sc.Getwd()
 		if e != nil {
 			return e
@@ -48,24 +58,37 @@ func (s *Files) SftpHomeDir(host string) (string, error) {
 	return wd, nil
 }
 
-// withSFTP 打开一次 SFTP。读的过程中发现连接已死，就丢掉缓存再连一次。
-func (s *Files) withSFTP(host string, fn func(*sftp.Client) error) error {
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+// withSFTPRead 只重试读取。创建或删除后的断线必须先回读，不能重放写操作。
+func (s *Files) withSFTPRead(host string, fn func(*sftp.Client) error) error {
+	opt, err := (*App)(s).connectOptionFor(host)
 	if err != nil {
 		return err
 	}
-	err = fn(sc)
-	_ = sc.Close()
-	if err == nil || !sshConnDead(err) {
-		return err
+	return s.readSFTP(host, opt, fn)
+}
+
+// 断线重试必须使用原连接版本，不能断开同名主机的新连接。
+func (s *Files) readSFTP(host string, opt sshd.ConnectOption, fn func(*sftp.Client) error) error {
+	for attempt := 0; ; attempt++ {
+		client, err := s.sshMgr.GetClient(host, opt)
+		if err != nil {
+			return fmt.Errorf("连接失败: %w", err)
+		}
+		sc, err := sftp.NewClient(client)
+		if err == nil {
+			err = fn(sc)
+			_ = sc.Close()
+		} else {
+			err = fmt.Errorf("SFTP 会话创建失败: %w", err)
+		}
+		if err == nil {
+			return opt.CheckCurrent()
+		}
+		if attempt != 0 || !sshConnDead(err) {
+			return err
+		}
+		s.sshMgr.DropClient(host, client)
 	}
-	s.sshMgr.Drop(host)
-	sc, err = openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
-	if err != nil {
-		return err
-	}
-	defer sc.Close()
-	return fn(sc)
 }
 
 // ListLocalDir 列本机目录，给 SFTP 左栏用。
@@ -126,31 +149,27 @@ type FileConflict struct {
 	Revision string `json:"revision"`
 }
 
-func (s *Files) LocalConflicts(dir string, remotePaths []string) ([]FileConflict, error) {
-	if dir == "" {
-		return nil, fmt.Errorf("本机目录为空")
+func (s *Files) LocalConflicts(ctx context.Context, dir string, remotePaths []string) ([]FileConflict, error) {
+	if !filepath.IsAbs(dir) {
+		return nil, fmt.Errorf("无效的本机目录")
 	}
-	return fileConflicts(remotePaths, path.Base, func(name string) (os.FileInfo, error) {
-		return os.Lstat(filepath.Join(dir, name))
-	})
+	return localTarget(dir).conflicts(ctx, remotePaths, path.Base)
 }
 
-func (s *Files) SftpConflicts(host, dir string, localPaths []string) ([]FileConflict, error) {
-	if dir == "" {
-		return nil, fmt.Errorf("远程目录为空")
+func (s *Files) SftpConflicts(ctx context.Context, host, dir string, localPaths []string, connectionID string) ([]FileConflict, error) {
+	if !path.IsAbs(dir) {
+		return nil, fmt.Errorf("无效的远程目录")
 	}
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+	sc, err := s.openTarget(host, connectionID)
 	if err != nil {
 		return nil, err
 	}
 	defer sc.Close()
-	return fileConflicts(localPaths, filepath.Base, func(name string) (os.FileInfo, error) {
-		return sc.Lstat(path.Join(dir, name))
-	})
+	return remoteTarget(sc, dir).conflicts(ctx, localPaths, filepath.Base)
 }
 
 // DownloadSftpPathsAs 按冲突策略下载。只有用户确认过且仍然匹配的目标允许覆盖。
-func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir, mode string, reviewed []FileConflict) error {
+func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir, mode string, reviewed []FileConflict, connectionID string) error {
 	plan, err := newTransferPlan(mode, reviewed)
 	if err != nil {
 		return err
@@ -162,34 +181,29 @@ func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir,
 	if err != nil {
 		return err
 	}
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+	sc, err := s.openTarget(host, connectionID)
 	if err != nil {
 		return err
 	}
 	defer sc.Close()
 
+	target := localTarget(localDir)
 	for _, rp := range remotePaths {
 		rp = path.Clean(rp)
-		if rp == "" || rp == "/" || rp == "." {
+		if !path.IsAbs(rp) || rp == "/" {
 			return fmt.Errorf("不能下载该路径")
 		}
 		info, statErr := sc.Stat(rp)
 		if statErr != nil {
 			return fmt.Errorf("打开远程路径失败: %w", statErr)
 		}
-		destName, revision, nameErr := plan.destination(path.Base(rp), func(name string) (os.FileInfo, error) {
-			return os.Lstat(filepath.Join(localDir, name))
-		})
-		if nameErr != nil {
-			return nameErr
+		destName, revision, err := plan.destination(path.Base(rp), target.stat)
+		if err != nil {
+			return err
 		}
-		dest := filepath.Join(localDir, destName)
-		if revision != "" {
-			if err := deleteOneLocal(dest, revision); err != nil {
-				return err
-			}
-		}
-		if err := writeSftpToLocal(sc, rp, dest, info.IsDir()); err != nil {
+		if err := target.write(destName, revision, func(dest string) error {
+			return writeSftpToLocal(sc, rp, dest, info.IsDir())
+		}); err != nil {
 			return err
 		}
 	}
@@ -197,46 +211,56 @@ func (s *Files) DownloadSftpPathsAs(host string, remotePaths []string, localDir,
 }
 
 // SftpMkdir 用 SFTP 在远程创建目录（不走 agent）。
-func (s *Files) SftpMkdir(host, dir string) error {
+func (s *Files) SftpMkdir(host, dir, connectionID string) error {
 	dir = path.Clean(dir)
 	if dir == "" || dir == "/" || dir == "." {
 		return fmt.Errorf("目录名不能为空")
 	}
-	return s.withSFTP(host, func(sc *sftp.Client) error {
-		if _, err := sc.Stat(dir); err == nil {
-			return fmt.Errorf("「%s」已存在", path.Base(dir))
-		}
-		if err := sc.Mkdir(dir); err != nil {
-			return fmt.Errorf("创建目录失败: %w", err)
-		}
-		return nil
-	})
+	sc, err := s.openTarget(host, connectionID)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	if _, err := sc.Lstat(dir); err == nil {
+		return fmt.Errorf("「%s」已存在", path.Base(dir))
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("检查目录失败: %w", err)
+	}
+	if err := sc.Mkdir(dir); err != nil {
+		return fmt.Errorf("创建目录失败: %w", err)
+	}
+	return nil
 }
 
 // SftpCreateFile 用 SFTP 在远程创建空文件；名字已被占用时报错，不覆盖已有内容。
-func (s *Files) SftpCreateFile(host, file string) error {
+func (s *Files) SftpCreateFile(host, file, connectionID string) error {
 	file = path.Clean(file)
 	if file == "" || file == "/" || file == "." {
 		return fmt.Errorf("文件名不能为空")
 	}
-	return s.withSFTP(host, func(sc *sftp.Client) error {
-		f, err := sc.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
-		if err != nil {
-			if _, statErr := sc.Stat(file); statErr == nil {
+	sc, err := s.openTarget(host, connectionID)
+	if err != nil {
+		return err
+	}
+	defer sc.Close()
+	f, err := sc.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY)
+	if err != nil {
+		if !sshConnDead(err) {
+			if _, statErr := sc.Lstat(file); statErr == nil {
 				return fmt.Errorf("「%s」已存在", path.Base(file))
 			}
-			return fmt.Errorf("创建文件失败: %w", err)
 		}
-		return f.Close()
-	})
+		return fmt.Errorf("创建文件失败: %w", err)
+	}
+	return f.Close()
 }
 
 // DeleteSftpPaths 用 SFTP 删除远程文件或目录（递归，不走 agent）。
-func (s *Files) DeleteSftpPaths(host string, entries []monitor.FileEntry) error {
+func (s *Files) DeleteSftpPaths(host string, entries []monitor.FileEntry, connectionID string) error {
 	if len(entries) == 0 {
 		return fmt.Errorf("没有要删除的路径")
 	}
-	sc, err := openSFTP(s.sshMgr, host, (*App)(s).connectOptionFor)
+	sc, err := s.openTarget(host, connectionID)
 	if err != nil {
 		return err
 	}
@@ -259,6 +283,9 @@ func prepareLocalDownloadDir(localDir string) (string, error) {
 			return "", err
 		}
 		localDir = filepath.Join(home, "Downloads")
+	}
+	if !filepath.IsAbs(localDir) {
+		return "", fmt.Errorf("无效的本机目录")
 	}
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		return "", fmt.Errorf("创建本机目录失败: %w", err)
@@ -308,8 +335,8 @@ func downloadSftpDir(sc *sftp.Client, remoteDir, localDir string, seen map[strin
 	}
 	for _, e := range ents {
 		name := e.Name()
-		if name == "." || name == ".." {
-			continue
+		if !isTransferName(name) {
+			return fmt.Errorf("无效文件名: %s", name)
 		}
 		remoteChild := path.Join(remoteDir, name)
 		localChild := filepath.Join(localDir, name)
@@ -326,33 +353,8 @@ func downloadSftpDir(sc *sftp.Client, remoteDir, localDir string, seen map[strin
 	return nil
 }
 
-func deleteOneLocal(p, revision string) error {
-	if p == "" {
-		return fmt.Errorf("路径为空")
-	}
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return err
-	}
-	abs = filepath.Clean(abs)
-	if err := rejectLocalDelete(abs); err != nil {
-		return err
-	}
-	info, err := os.Lstat(abs)
-	if err != nil {
-		return err
-	}
-	if revision != fileRevision(info) {
-		return fmt.Errorf("%s 已变化，请重新选择", p)
-	}
-	if err := os.RemoveAll(abs); err != nil {
-		return fmt.Errorf("删除失败: %w", err)
-	}
-	return nil
-}
-
 func rejectLocalDelete(abs string) error {
-	if abs == string(filepath.Separator) || abs == "." {
+	if !filepath.IsAbs(abs) || filepath.Dir(abs) == abs {
 		return fmt.Errorf("拒绝删除: %s", abs)
 	}
 	home, err := os.UserHomeDir()
@@ -380,6 +382,10 @@ func fileRevision(info os.FileInfo) string {
 	return fmt.Sprintf("%d:%d:%d", info.Mode(), info.Size(), info.ModTime().UnixNano())
 }
 
+func sftpEntryRevision(p string, info os.FileInfo) string {
+	return fileRevision(info) + ":" + p
+}
+
 func deleteOneSftp(sc *sftp.Client, p, revision string) error {
 	if !path.IsAbs(p) || path.Clean(p) != p {
 		return fmt.Errorf("无效的删除路径: %s", p)
@@ -392,7 +398,7 @@ func deleteOneSftp(sc *sftp.Client, p, revision string) error {
 	if err != nil {
 		return fmt.Errorf("找不到 %s: %w", p, err)
 	}
-	if fileRevision(info) != revision {
+	if sftpEntryRevision(p, info) != revision {
 		return fmt.Errorf("%s 已变化，请重新选择", p)
 	}
 	if !info.IsDir() {
@@ -401,7 +407,7 @@ func deleteOneSftp(sc *sftp.Client, p, revision string) error {
 		}
 		return nil
 	}
-	return removeSftpDir(sc, p, map[string]bool{})
+	return remoteTarget(sc, path.Dir(p)).removeTree(p)
 }
 
 func rejectRemoteDelete(p string) error {
@@ -422,37 +428,6 @@ func rejectRemoteDelete(p string) error {
 	return nil
 }
 
-func removeSftpDir(sc *sftp.Client, dir string, seen map[string]bool) error {
-	if seen[dir] {
-		return nil
-	}
-	seen[dir] = true
-	ents, err := sc.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("读取目录失败: %w", err)
-	}
-	for _, e := range ents {
-		name := e.Name()
-		if name == "." || name == ".." {
-			continue
-		}
-		child := path.Join(dir, name)
-		if e.IsDir() {
-			if err := removeSftpDir(sc, child, seen); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := sc.Remove(child); err != nil {
-			return fmt.Errorf("删除失败: %w", err)
-		}
-	}
-	if err := sc.RemoveDirectory(dir); err != nil {
-		return fmt.Errorf("删除目录失败: %w", err)
-	}
-	return nil
-}
-
 func readSftpDir(sc *sftp.Client, dir string) ([]monitor.FileEntry, error) {
 	ents, err := sc.ReadDir(dir)
 	if err != nil {
@@ -468,7 +443,7 @@ func readSftpDir(sc *sftp.Client, dir string) ([]monitor.FileEntry, error) {
 		out = append(out, monitor.FileEntry{
 			Name:     name,
 			Path:     full,
-			Revision: fileRevision(info),
+			Revision: sftpEntryRevision(full, info),
 			IsDir:    info.IsDir(),
 			Size:     uint64(info.Size()),
 			Mode:     info.Mode().String(),
@@ -487,10 +462,10 @@ func readSftpDir(sc *sftp.Client, dir string) ([]monitor.FileEntry, error) {
 }
 
 func isTransferName(name string) bool {
-	return filepath.IsLocal(name) && filepath.Base(name) == name && name != "."
+	return isEntryName(name) && filepath.IsLocal(name) && filepath.Base(name) == name
 }
 
-func fileConflicts(sources []string, base func(string) string, lstat func(string) (os.FileInfo, error)) ([]FileConflict, error) {
+func (t transferTarget) conflicts(ctx context.Context, sources []string, base func(string) string) ([]FileConflict, error) {
 	var hits []FileConflict
 	seen := make(map[string]bool)
 	for _, src := range sources {
@@ -502,14 +477,21 @@ func fileConflicts(sources []string, base func(string) string, lstat func(string
 		if !isTransferName(name) {
 			return nil, fmt.Errorf("无效文件名: %s", name)
 		}
-		info, err := lstat(name)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		info, err := t.stat(name)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("检查同名文件 %s 失败: %w", name, err)
 		}
-		hits = append(hits, FileConflict{Name: name, Revision: fileRevision(info)})
+		revision, _, err := t.snapshot(ctx, t.join(t.dir, name), info, false)
+		if err != nil {
+			return nil, fmt.Errorf("核对 %s 失败: %w", name, err)
+		}
+		hits = append(hits, FileConflict{Name: name, Revision: revision})
 	}
 	return hits, nil
 }
@@ -526,6 +508,9 @@ func newTransferPlan(mode string, reviewed []FileConflict) (transferPlan, error)
 	case "overwrite":
 		plan := transferPlan{reviewed: make(map[string]string, len(reviewed))}
 		for _, entry := range reviewed {
+			if !isTransferName(entry.Name) || entry.Revision == "" || plan.reviewed[entry.Name] != "" {
+				return transferPlan{}, fmt.Errorf("无效的覆盖确认，请重新检查同名文件")
+			}
 			plan.reviewed[entry.Name] = entry.Revision
 		}
 		return plan, nil

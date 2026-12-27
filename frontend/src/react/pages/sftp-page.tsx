@@ -16,7 +16,9 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
+import { useSession } from "@/react/state/session";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { CONNECTION_CHANGED } from "@/react/lib/host-queries";
 import { isTimeout } from "@/react/lib/host-connection-error";
 import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { formatErr } from "@/utils/format";
@@ -28,34 +30,47 @@ const createSchema = z.object({
   name: z.string().trim().min(1, "名称不能为空").refine(name => !name.includes("/"), "名称里不能包含 /"),
 });
 
-// 切换工具只卸载视图。传输与进度订阅一起结束，按主机隔离。
+// 切换工具只卸载视图。传输与进度订阅一起结束，按连接隔离。
 const useTransfers = create<ReadonlyMap<string, string>>(() => new Map());
 
-function updateTransfer(host: string, text: string) {
+function updateTransfer(key: string, text: string) {
   const transfers = useTransfers.getState();
-  if (transfers.get(host) === text) return;
+  if (transfers.get(key) === text) return;
   const next = new Map(transfers);
-  if (text) next.set(host, text);
-  else next.delete(host);
+  if (text) next.set(key, text);
+  else next.delete(key);
   useTransfers.setState(next, true);
 }
 
 type ConflictChoice = "overwrite" | "rename" | "cancel";
 
 export function SftpPage({ host }: { host: string }) {
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
+  const latestId = useRef(connectionId);
+  const flash = useFlashMessage();
+  useLayoutEffect(() => {
+    if (latestId.current && latestId.current !== connectionId) flash.showError(CONNECTION_CHANGED);
+    latestId.current = connectionId;
+  }, [connectionId, flash]);
+  // 同名主机换连接后，重新读取目录，旧选区、确认和预览随原工作区一起销毁。
+  return <SftpWorkspace key={connectionId} host={host} connectionId={connectionId} isCurrent={() => latestId.current === connectionId} />;
+}
+
+function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connectionId: string; isCurrent: () => boolean }) {
   const client = useQueryClient();
-  const writeKeys = [JSON.stringify(["sftp", host])];
+  const transferKey = JSON.stringify(["sftp", host, connectionId]);
+  const writeKeys = [transferKey];
   const isWriting = useIsSubmitting(writeKeys);
-  const local = useSftpDirectory(host, "local");
-  const remote = useSftpDirectory(host, "remote");
+  const local = useSftpDirectory(host, connectionId, "local");
+  const remote = useSftpDirectory(host, connectionId, "remote");
   const dragPaths = useRef<string[]>([]);
   const remoteHoverRef = useRef("");
   const gate = useRef({ check: null as AbortController | null, isPending: false });
 
   const [dragSide, setDragSide] = useState<"local" | "remote" | null>(null);
   const [checkText, setCheckText] = useState("");
-  const xfer = useTransfers(transfers => transfers.get(host)) || checkText;
-  const flash = useFlashMessage(writeKeys[0]);
+  const xfer = useTransfers(transfers => transfers.get(transferKey)) || checkText;
+  const flash = useFlashMessage(transferKey);
   const [pending, setPending] = useState<monitor.FileEntry[] | null>(null);
   const [confirmArmed, setConfirmArmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -70,16 +85,15 @@ export function SftpPage({ host }: { host: string }) {
   const createError = errors.name?.message ?? errors.root?.message;
 
   function blocked() {
-    return isWriting || writeLock.current || gate.current.isPending;
+    return !connectionId || isWriting || writeLock.current || gate.current.isPending;
   }
 
   const writeLock = useRef(false);
   const locked = blocked();
   useRegisterPageRefresh(async () => {
-    await Promise.all([
-      local.refetch({ throwOnError: true }),
-      remote.refetch({ throwOnError: true }),
-    ]);
+    const [localReady, remoteReady] = await Promise.all([local.onRefresh(), remote.onRefresh()]);
+    if (!isCurrent()) return;
+    if (!localReady || !remoteReady) throw new Error("文件目录刷新失败");
     return true;
   }, locked || local.loading || remote.loading);
 
@@ -141,7 +155,7 @@ export function SftpPage({ host }: { host: string }) {
     flash.clear();
     setCheckText("正在检查同名文件…");
     try {
-      const task = kind === "upload" ? api.sftpConflicts(host, dir, paths) : api.localConflicts(dir, paths);
+      const task = kind === "upload" ? api.sftpConflicts(host, dir, paths, connectionId) : api.localConflicts(dir, paths);
       const hits = await task.cancelOn(check.signal);
       if (check.signal.aborted) return null;
       setCheckText("");
@@ -161,7 +175,7 @@ export function SftpPage({ host }: { host: string }) {
   }
 
   async function refreshDirectory(side: "local" | "remote") {
-    const queryKey = ["sftp-directory", host, side];
+    const queryKey = ["sftp-directory", host, connectionId, side];
     await client.cancelQueries({ queryKey });
     await client.invalidateQueries({ queryKey });
   }
@@ -171,27 +185,27 @@ export function SftpPage({ host }: { host: string }) {
     if (!remote.isReady || (!isUpload && !local.isReady) || !paths.length || !dir || blocked()) return;
     return submitOnce(writeLock, async () => {
       const plan = await resolveTransfer(kind, paths, dir);
-      if (!plan) return;
+      if (!plan || !isCurrent()) return;
       const label = isUpload ? "上传" : "下载";
-      updateTransfer(host, `正在${label}${paths.length > 1 ? ` ${paths.length} 项` : ""}…`);
+      updateTransfer(transferKey, `正在${label}${paths.length > 1 ? ` ${paths.length} 项` : ""}…`);
       let offProgress: (() => void) | undefined;
       try {
         if (isUpload) {
           offProgress = Events.On("upload:progress", ({ data }) => {
-            if (data?.host !== host || data.done || !data.total) return;
+            if (data?.host !== host || data.connectionId !== connectionId || data.done || !data.total) return;
             const pct = Math.min(100, Math.round((data.uploaded || 0) / data.total * 100));
-            updateTransfer(host, `正在上传 ${pct}%`);
+            updateTransfer(transferKey, `正在上传 ${pct}%`);
           });
-          await api.uploadPathsAs(host, paths, dir, plan.mode, plan.reviewed);
+          await api.uploadPathsAs(host, paths, dir, plan.mode, plan.reviewed, connectionId);
         } else {
-          await api.downloadSftpPathsAs(host, paths, dir, plan.mode, plan.reviewed);
+          await api.downloadSftpPathsAs(host, paths, dir, plan.mode, plan.reviewed, connectionId);
         }
-        flash.showToast(`已${label}`);
+        if (isCurrent()) flash.showToast(`已${label}`);
       } catch (error) {
-        flash.showError(formatErr(error));
+        if (isCurrent()) flash.showError(formatErr(error));
       } finally {
         offProgress?.();
-        updateTransfer(host, "");
+        updateTransfer(transferKey, "");
         await refreshDirectory(isUpload ? "remote" : "local");
       }
     }, writeKeys)();
@@ -222,7 +236,7 @@ export function SftpPage({ host }: { host: string }) {
   }
 
   const confirmDelete = submitOnce(writeLock, async () => {
-    if (!remote.isReady || !pending) return;
+    if (!isCurrent() || !remote.isReady || !pending) return;
     if (!confirmArmed) {
       setConfirmArmed(true);
       return;
@@ -230,11 +244,12 @@ export function SftpPage({ host }: { host: string }) {
     setDeleting(true);
     setDeleteError("");
     try {
-      await api.deleteSftpPaths(host, pending);
+      await api.deleteSftpPaths(host, pending, connectionId);
       discardDelete();
       await refreshDirectory("remote");
-      flash.showToast("已删除");
+      if (isCurrent()) flash.showToast("已删除");
     } catch (error) {
+      if (!isCurrent()) return;
       const message = formatErr(error);
       if (isTimeout(message)) {
         // 即使回读的属性相同，也不能沿用结果未知的选区。
@@ -245,6 +260,7 @@ export function SftpPage({ host }: { host: string }) {
       }
       // 后端逐项删除。只允许继续核对仍在原目录且属性未变的文件。
       const result = await remote.refetch();
+      if (!isCurrent()) return;
       const entries = new Map(result.isSuccess && result.data.cwd === remote.cwd
         ? result.data.entries.map(item => [item.path, item.revision]) : []);
       const remaining = pending.filter(item => item.revision && entries.get(item.path) === item.revision);
@@ -278,7 +294,7 @@ export function SftpPage({ host }: { host: string }) {
   }
 
   const submitCreate = submitOnce(writeLock, createForm.handleSubmit(async ({ name }) => {
-    if (!create || create.cwd !== remote.cwd) return;
+    if (!isCurrent() || !create || create.cwd !== remote.cwd) return;
     const target = normalizeRemote(`${create.cwd}/${name}`);
     const checkTarget = (entries: monitor.FileEntry[]) => {
       if (entries.some(item => item.path === target)) throw new Error(`「${name}」已存在，请核对远程目录`);
@@ -293,8 +309,8 @@ export function SftpPage({ host }: { host: string }) {
       else await verify();
       if (!gate.current.isPending) return;
       try {
-        if (create.kind === "dir") await api.sftpMkdir(host, target);
-        else await api.sftpCreateFile(host, target);
+        if (create.kind === "dir") await api.sftpMkdir(host, target, connectionId);
+        else await api.sftpCreateFile(host, target, connectionId);
       } catch (error) {
         // 回执丢失时同名项不一定由本次操作创建。回读失败则下次提交先核对。
         await verify();
@@ -303,7 +319,7 @@ export function SftpPage({ host }: { host: string }) {
       setCreate(null);
       await refreshDirectory("remote");
       gate.current.isPending = false;
-      flash.showToast("已创建");
+      if (isCurrent()) flash.showToast("已创建");
     } catch (err) {
       createForm.setError("root", { message: formatErr(err) });
     }

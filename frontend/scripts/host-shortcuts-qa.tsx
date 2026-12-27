@@ -348,9 +348,14 @@ if (params.has("remoteActions")) {
     collectCerts: actions.collectCerts, deletePaths: actions.deletePaths,
   });
 }
+if (params.has("directHome")) {
+  const { rememberRemoteDirectory } = await import("@/utils/sftpLocationState");
+  rememberRemoteDirectory(hosts[1].connectionId, "/logs/demo");
+  api.sftpHomeDir = (window as typeof window & { readSftpHome: typeof api.sftpHomeDir }).readSftpHome;
+}
 const { writeMainScreen } = await import("@/utils/lastScreen");
 localStorage.removeItem("1pannel-react-nav");
-const tool = params.has("apps") ? "apps" : params.has("certs") ? "certs" : "disk";
+const tool = params.has("directHome") ? "sftp" : params.has("apps") ? "apps" : params.has("certs") ? "certs" : "disk";
 writeMainScreen({ workspace: "remote", settingsOpen: false, activeHostSessionId: names[1], activeTerminalId: "", desks: [],
   hostSessions: params.has("empty") ? [] : names.slice(0, params.has("single") ? 1 : params.has("all") ? names.length : 6).map((name) => ({ id: name, host: name, role: "host", tool, title: name, titleCustom: false, terminals: [], activeTerminalId: "" })),
 });

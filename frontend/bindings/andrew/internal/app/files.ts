@@ -24,15 +24,15 @@ import * as $models from "./models.js";
 /**
  * DeleteSftpPaths 用 SFTP 删除远程文件或目录（递归，不走 agent）。
  */
-export function DeleteSftpPaths(host: string, entries: monitor$0.FileEntry[] | null): $CancellablePromise<void> {
-    return $Call.ByID(1184633521, host, entries);
+export function DeleteSftpPaths(host: string, entries: monitor$0.FileEntry[] | null, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(1184633521, host, entries, connectionID);
 }
 
 /**
  * DownloadSftpPathsAs 按冲突策略下载。只有用户确认过且仍然匹配的目标允许覆盖。
  */
-export function DownloadSftpPathsAs(host: string, remotePaths: string[] | null, localDir: string, mode: string, reviewed: $models.FileConflict[] | null): $CancellablePromise<void> {
-    return $Call.ByID(4216403172, host, remotePaths, localDir, mode, reviewed);
+export function DownloadSftpPathsAs(host: string, remotePaths: string[] | null, localDir: string, mode: string, reviewed: $models.FileConflict[] | null, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(4216403172, host, remotePaths, localDir, mode, reviewed, connectionID);
 }
 
 /**
@@ -52,8 +52,8 @@ export function ListLocalDir(dir: string): $CancellablePromise<monitor$0.FileEnt
 /**
  * ListSftp 用 SFTP 列远程目录（不走 agent）。
  */
-export function ListSftp(host: string, dir: string): $CancellablePromise<monitor$0.FileEntry[] | null> {
-    return $Call.ByID(1713925928, host, dir);
+export function ListSftp(host: string, dir: string, connectionID: string): $CancellablePromise<monitor$0.FileEntry[] | null> {
+    return $Call.ByID(1713925928, host, dir, connectionID);
 }
 
 export function LocalConflicts(dir: string, remotePaths: string[] | null): $CancellablePromise<$models.FileConflict[] | null> {
@@ -128,34 +128,34 @@ export function ReadLocalFilePreview(file: string): $CancellablePromise<filetext
     return $Call.ByID(4132209142, file);
 }
 
-export function SftpConflicts(host: string, dir: string, localPaths: string[] | null): $CancellablePromise<$models.FileConflict[] | null> {
-    return $Call.ByID(1643529151, host, dir, localPaths);
+export function SftpConflicts(host: string, dir: string, localPaths: string[] | null, connectionID: string): $CancellablePromise<$models.FileConflict[] | null> {
+    return $Call.ByID(1643529151, host, dir, localPaths, connectionID);
 }
 
 /**
  * SftpCreateFile 用 SFTP 在远程创建空文件；名字已被占用时报错，不覆盖已有内容。
  */
-export function SftpCreateFile(host: string, file: string): $CancellablePromise<void> {
-    return $Call.ByID(1003611886, host, file);
+export function SftpCreateFile(host: string, file: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(1003611886, host, file, connectionID);
 }
 
 /**
  * SftpHomeDir 远程登录用户家目录。
  */
-export function SftpHomeDir(host: string): $CancellablePromise<string> {
-    return $Call.ByID(472375098, host);
+export function SftpHomeDir(host: string, connectionID: string): $CancellablePromise<string> {
+    return $Call.ByID(472375098, host, connectionID);
 }
 
 /**
  * SftpMkdir 用 SFTP 在远程创建目录（不走 agent）。
  */
-export function SftpMkdir(host: string, dir: string): $CancellablePromise<void> {
-    return $Call.ByID(3827027071, host, dir);
+export function SftpMkdir(host: string, dir: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3827027071, host, dir, connectionID);
 }
 
 /**
  * UploadPathsAs 按冲突策略上传。只有用户确认过且仍然匹配的目标允许覆盖。
  */
-export function UploadPathsAs(host: string, localPaths: string[] | null, remoteDir: string, mode: string, reviewed: $models.FileConflict[] | null): $CancellablePromise<void> {
-    return $Call.ByID(2052476540, host, localPaths, remoteDir, mode, reviewed);
+export function UploadPathsAs(host: string, localPaths: string[] | null, remoteDir: string, mode: string, reviewed: $models.FileConflict[] | null, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(2052476540, host, localPaths, remoteDir, mode, reviewed, connectionID);
 }
