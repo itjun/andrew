@@ -79,6 +79,7 @@ import {
   bytesToKBps,
   formatBytes,
   formatErr,
+  formatLocalClock,
   formatMemCapacity,
   formatRateKBps,
 } from "@/utils/format";
@@ -124,11 +125,6 @@ function formatUnix(ts: number): string {
   if (!ts) return "—";
   const d = new Date(ts * 1000);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-function liveTimeLabel(ms: number): string {
-  const d = new Date(ms);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
 
 function historyTimeLabel(ts: number): string {
@@ -422,7 +418,7 @@ function MonitorPage({ host }: { host: string }) {
     const diskPrev = lastDisk.current;
     if (append) {
       lastLiveAt.current = now;
-      const time = liveTimeLabel(now);
+      const time = formatLocalClock(now);
       setCpuSeries((prev) => [...prev, { time, value: data.cpuPercent || 0 }].slice(-100));
       setMemSeries((prev) => [...prev, { time, value: data.memUsed || 0 }].slice(-100));
       setLoadSeries((prev) => [...prev, { time, value: data.load1 || 0 }].slice(-100));

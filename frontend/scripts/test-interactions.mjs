@@ -524,7 +524,7 @@ async function checkFeedback(page) {
   }
 }
 
-async function checkCalendar(page, url) {
+async function checkCalendar(page, url, engine) {
   await page.goto(url + "?calendar");
   const trigger = page.locator("main button[aria-haspopup=dialog]");
   const day = n => page.getByRole("button", { name: "2026-12-" + n, exact: true });
@@ -550,6 +550,48 @@ async function checkCalendar(page, url) {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   assert.match(await trigger.innerText(), /12-12 11:13.*12-20 22:18/);
+
+  await trigger.click();
+  const hours = popup.getByRole("radiogroup", { name: "小时" });
+  const minutes = popup.getByRole("radiogroup", { name: "分钟" });
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  for (const column of [hours, minutes]) {
+    await column.waitFor();
+    assert.equal(await column.locator('[role="radio"][tabindex="0"]').count(), 1, "每列只留一个 Tab 停靠点");
+  }
+  await hours.getByRole("radio", { name: "11", checked: true }).press("ArrowDown");
+  await hours.getByRole("radio", { name: "12", checked: true }).waitFor();
+  await page.keyboard.press(tab);
+  assert(await minutes.getByRole("radio", { name: "13" }).evaluate(el => el === document.activeElement));
+  await page.keyboard.press("ArrowUp");
+  await popup.getByRole("button", { name: "2026-12-12 12:12", pressed: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.match(await trigger.innerText(), /12-12 11:13.*12-20 22:18/);
+  await trigger.click();
+  await popup.getByRole("button", { name: "2026-12-20 22:18" }).click();
+  await minutes.getByRole("radio", { name: "18", checked: true }).press("ArrowDown");
+  await popup.getByRole("button", { name: "2026-12-20 22:19", pressed: true }).waitFor();
+  await popup.getByRole("button", { name: "确定", exact: true }).click();
+  await popup.waitFor({ state: "detached" });
+  assert.match(await trigger.innerText(), /12-12 11:13.*12-20 22:19/);
+
+  await trigger.click();
+  await day(31).click();
+  await popup.getByRole("button", { name: "2026-12-20 22:19" }).click();
+  await popup.getByRole("button", { name: "下个月", exact: true }).click();
+  await popup.getByRole("button", { name: "2027-01-01", exact: true }).click();
+  await popup.getByRole("button", { name: "确定", exact: true }).click();
+  await popup.waitFor({ state: "detached" });
+  assert.match(await trigger.innerText(), /12-31 11:13.*01-01 22:19/);
+  await trigger.click();
+  await popup.getByRole("button", { name: "下一年", exact: true }).click();
+  for (let i = 0; i < 2; i++) await popup.getByRole("button", { name: "下个月", exact: true }).click();
+  await popup.getByRole("button", { name: "2028-02-29", exact: true }).click();
+  await popup.getByRole("button", { name: "2028-02-29 11:13", pressed: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "detached" });
+  assert.match(await trigger.innerText(), /12-31 11:13.*01-01 22:19/);
 }
 
 async function checkFields(page, url) {
@@ -1700,7 +1742,7 @@ try {
       await page.goto(url);
       await checkFeedback(page);
       await checkOverlays(page);
-      await checkCalendar(page, url);
+      await checkCalendar(page, url, engine);
       await checkFields(page, url);
       await checkSelect(page, url, engine);
       await checkHistory(page, url);

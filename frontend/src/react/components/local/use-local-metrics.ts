@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { create } from "zustand";
 import { api, type localsys } from "@/api";
-import { bytesToKBps } from "@/utils/format";
+import { bytesToKBps, formatLocalClock } from "@/utils/format";
 
 const POLL_MS = 2000;
 /** 曲线落点节流（秒） */
@@ -28,15 +28,6 @@ type LocalMetricsState = {
   netSeries: NetPoint[];
   ioSeries: IOPoint[];
 };
-
-function pad2(n: number) {
-  return String(n).padStart(2, "0");
-}
-
-function liveTimeLabel(ms: number): string {
-  const d = new Date(ms);
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-}
 
 /*
  * 采样缓冲放在模块级：页面卸载不丢，切走再切回曲线连续。
@@ -102,7 +93,7 @@ function ingest(data: localsys.Overview) {
   }
   lastChartAt = now;
   const state = useMetrics.getState();
-  const time = liveTimeLabel(now);
+  const time = formatLocalClock(now);
   setState({
     overview: data,
     error: null,

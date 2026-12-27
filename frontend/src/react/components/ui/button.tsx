@@ -30,7 +30,6 @@ const variants = cva("", {
       plain: [focus, "inline-flex items-center justify-center"],
       row: "flex w-full items-center text-left",
       field: "motion-field rounded-control text-left text-sm text-ink disabled:cursor-not-allowed",
-      cell: "flex items-center justify-center rounded-control text-sm tabular-nums motion-colors",
       stepper: "flex w-8 shrink-0 items-center justify-center text-muted motion-colors enabled:hover:bg-item-hover disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted",
       overlay: "absolute inset-0 bg-scrim",
       link: "text-link",

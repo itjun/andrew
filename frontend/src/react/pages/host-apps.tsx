@@ -44,6 +44,7 @@ import {
   formatBytes,
   formatDurationLong,
   formatErr,
+  formatLocalClock,
   formatScaledBytes,
   pickByteScale,
 } from "@/utils/format";
@@ -62,15 +63,6 @@ type AppProcessCard = {
   detailError?: string;
   runtime: string;
 };
-
-function pad(n: number) {
-  return n < 10 ? "0" + n : String(n);
-}
-
-function timeLabel(ts: number) {
-  const d = new Date(ts * 1000);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
 
 function canSubscribeNotify(service: string) {
   return isWatchServiceName(service);
@@ -1161,19 +1153,19 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, onClose
     return sizingRows(events, (event, index) => [index, measure(event.layer), measure(event.kind), measure(event.msg)]);
   }, [events]);
   const marks = useMemo(() => {
-    const xs = new Set(jarPts.map((p) => timeLabel(p.ts)));
+    const xs = new Set(jarPts.map((p) => formatLocalClock(p.ts * 1000)));
     const out: AppChartMark[] = [];
     for (const e of events) {
       if (!e.ts) continue;
-      const x = timeLabel(e.ts);
+      const x = formatLocalClock(e.ts * 1000);
       if (!xs.has(x)) continue;
       out.push({ name: `${e.layer}/${e.kind}`, x, down: e.kind === "down" });
     }
     return out.slice(0, 20);
   }, [jarPts, events]);
 
-  const jarX = useMemo(() => jarPts.map((p) => timeLabel(p.ts)), [jarPts]);
-  const hostX = useMemo(() => hostPts.map((p) => timeLabel(p.ts)), [hostPts]);
+  const jarX = useMemo(() => jarPts.map((p) => formatLocalClock(p.ts * 1000)), [jarPts]);
+  const hostX = useMemo(() => hostPts.map((p) => formatLocalClock(p.ts * 1000)), [hostPts]);
 
   const chartTheme = useThemeKey();
   const heapOption = useMemo(() => {

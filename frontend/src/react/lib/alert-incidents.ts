@@ -1,5 +1,6 @@
 import type { alerthistory } from "@/api";
 import { isResourceAlertKind, type AlertStartLevel } from "@/utils/alerts";
+import { formatLocalClock } from "@/utils/format";
 import { parseAppAlertKind } from "@/utils/watchServices";
 
 export type AlertEvent = alerthistory.Event;
@@ -184,11 +185,8 @@ function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-export function formatClock(at: number, withSeconds = false): string {
-  if (!at) return "—";
-  const d = new Date(at);
-  const base = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  return withSeconds ? `${base}:${pad(d.getSeconds())}` : base;
+export function formatClock(at: number, isWithSeconds = false): string {
+  return at ? formatLocalClock(at, isWithSeconds) : "—";
 }
 
 export function formatDateTime(at: number): string {

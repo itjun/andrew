@@ -1,4 +1,4 @@
-import { DayPicker } from "react-day-picker";
+import { DayPicker, defaultDateLib } from "react-day-picker";
 import { zhCN } from "react-day-picker/locale";
 import {
   Calendar,
@@ -7,16 +7,19 @@ import {
   ChevronsLeft,
   ChevronsRight,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/react/components/ui/button";
+import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Popup } from "@/react/components/ui/popup";
 import { cn } from "@/react/lib/utils";
 
 /** 值格式与原生 datetime-local 一致：YYYY-MM-DDTHH:mm（本地时间） */
 export type DateRangeValue = [string, string];
 
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
-const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const timeOptions = {
+  小时: Array.from({ length: 24 }, (_, i) => ({ value: String(i), label: pad2(i) })),
+  分钟: Array.from({ length: 60 }, (_, i) => ({ value: String(i), label: pad2(i) })),
+};
 
 type Side = 0 | 1;
 
@@ -42,7 +45,7 @@ export function DateRangePicker({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<[Date | null, Date | null]>([null, null]);
   const [side, setSide] = useState<Side>(0);
-  const [viewMonth, setViewMonth] = useState(() => startOfMonth(new Date()));
+  const [viewMonth, setViewMonth] = useState(() => defaultDateLib.startOfMonth(new Date()));
   const [hoverDay, setHoverDay] = useState<Date | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -54,7 +57,7 @@ export function DateRangePicker({
     if (disabled) return;
     setDraft([start, end]);
     setSide(0);
-    setViewMonth(startOfMonth(start ?? new Date()));
+    setViewMonth(defaultDateLib.startOfMonth(start ?? new Date()));
     setHoverDay(null);
     setOpen(true);
   }
@@ -75,7 +78,7 @@ export function DateRangePicker({
   }
 
   function pickTime(kind: "hour" | "minute", n: number) {
-    const base = draft[side] ?? startOfDay(new Date());
+    const base = draft[side] ?? defaultDateLib.startOfDay(new Date());
     const next = new Date(base);
     if (kind === "hour") {
       next.setHours(n);
@@ -93,7 +96,7 @@ export function DateRangePicker({
     const nextDraft: [Date | null, Date | null] = [draft[0], draft[1]];
     nextDraft[side] = now;
     setDraft(nextDraft);
-    setViewMonth(startOfMonth(now));
+    setViewMonth(defaultDateLib.startOfMonth(now));
   }
 
   function confirm() {
@@ -146,7 +149,7 @@ export function DateRangePicker({
             active={side === 0}
             onClick={() => {
               setSide(0);
-              if (draft[0]) setViewMonth(startOfMonth(draft[0]));
+              if (draft[0]) setViewMonth(defaultDateLib.startOfMonth(draft[0]));
             }}
           />
           <SideField
@@ -155,7 +158,7 @@ export function DateRangePicker({
             active={side === 1}
             onClick={() => {
               setSide(1);
-              if (draft[1]) setViewMonth(startOfMonth(draft[1]));
+              if (draft[1]) setViewMonth(defaultDateLib.startOfMonth(draft[1]));
             }}
           />
         </div>
@@ -173,13 +176,13 @@ export function DateRangePicker({
           />
           <div className="flex gap-1 border-l border-line pl-3">
             <TimeColumn
-              items={HOURS}
+              label="小时"
               selected={draft[side]?.getHours() ?? -1}
               onPick={(n) => pickTime("hour", n)}
               resetKey={side}
             />
             <TimeColumn
-              items={MINUTES}
+              label="分钟"
               selected={draft[side]?.getMinutes() ?? -1}
               onPick={(n) => pickTime("minute", n)}
               resetKey={side}
@@ -251,8 +254,8 @@ function CalendarPanel({
   onPickDay: (day: Date) => void;
 }) {
   // 正在选结束、且已有开始时，悬停显示预览区间
-  let previewStart = rangeStart ? startOfDay(rangeStart) : null;
-  let previewEnd = rangeEnd ? startOfDay(rangeEnd) : null;
+  let previewStart = rangeStart ? defaultDateLib.startOfDay(rangeStart) : null;
+  let previewEnd = rangeEnd ? defaultDateLib.startOfDay(rangeEnd) : null;
   if (side === 1 && previewStart && hoverDay) {
     previewEnd = hoverDay;
   }
@@ -261,7 +264,7 @@ function CalendarPanel({
   }
 
   function shiftMonth(delta: number) {
-    onViewMonthChange(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + delta, 1));
+    onViewMonthChange(defaultDateLib.addMonths(viewMonth, delta));
   }
 
   return (
@@ -342,41 +345,24 @@ function NavButton({
 }
 
 /** 时 / 分滚动列；切换编辑侧或选中值变化时把选中项滚到可视区 */
-function TimeColumn({
-  items,
-  selected,
-  onPick,
-  resetKey,
-}: {
-  items: number[];
+function TimeColumn({ label, selected, onPick, resetKey }: {
+  label: keyof typeof timeOptions;
   selected: number;
   onPick: (n: number) => void;
   resetKey: Side;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (selected < 0) return;
-    const node = listRef.current?.children[selected] as HTMLElement | undefined;
-    node?.scrollIntoView({ block: "center" });
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    if (list && item) list.scrollTop = item.offsetTop - (list.clientHeight - item.offsetHeight) / 2;
   }, [selected, resetKey]);
 
   return (
-    // 高度 = 月历高度（标题 28 + 8 + 星期 28 + 6 行 × 32），两边齐平
-    <div ref={listRef} className="h-64 w-12 overflow-y-auto">
-      {items.map((n) => (
-        <Button
-          key={n}
-          variant="cell"
-          onClick={() => onPick(n)}
-          className={cn(
-            "h-7 w-full",
-            n === selected ? "bg-item-selected text-item-selected-text" : "text-ink hover:bg-item-hover",
-          )}
-        >
-          {pad2(n)}
-        </Button>
-      ))}
+    <div ref={listRef} className="relative h-64 w-12 overflow-y-auto">
+      <RadioGroup variant="plain" aria-label={label} options={timeOptions[label]}
+        value={String(selected)} onChange={value => onPick(Number(value))}
+        itemClassName="flex h-7 w-full items-center justify-center rounded-control text-sm tabular-nums motion-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-focus data-[state=checked]:bg-item-selected data-[state=checked]:text-item-selected-text data-[state=unchecked]:text-ink data-[state=unchecked]:hover:bg-item-hover" />
     </div>
   );
 }
@@ -389,7 +375,7 @@ function pad2(n: number): string {
 
 /** 存储格式：YYYY-MM-DDTHH:mm（与 datetime-local 一致，方便 new Date() 直接解析） */
 function formatValue(d: Date): string {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return defaultDateLib.format(d, "yyyy-MM-dd'T'HH:mm");
 }
 
 /** 显示格式：YYYY-MM-DD HH:mm */
@@ -410,12 +396,4 @@ function parseValue(text: string): Date | null {
   );
   if (Number.isNaN(d.getTime())) return null;
   return d;
-}
-
-function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-}
-
-function startOfMonth(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), 1);
 }

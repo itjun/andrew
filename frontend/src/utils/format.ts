@@ -140,3 +140,12 @@ export function splitTextLines(text: string): string[] {
   // 统一切分，不丢最后一行空串语义：split 后若以换行结尾会多一个空串
   return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
 }
+
+// 曲线每次渲染会格式化大量采样点。统一以毫秒传入，沿用系统本地时间。
+export function formatLocalClock(ms: number, isWithSeconds = true): string {
+  const d = new Date(ms);
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  const base = hours + ":" + minutes;
+  return isWithSeconds ? base + ":" + String(d.getSeconds()).padStart(2, "0") : base;
+}
