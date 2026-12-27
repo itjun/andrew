@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { api } from "@/api";
 import type { agentapi, agentcli, monitor } from "@/api";
 import { AppLogDialog } from "@/react/components/app-log-dialog";
-import { TextCopy } from "@/react/components/text-reader";
+import { DetailPanel, ProcessDetails } from "@/react/components/detail-panel";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
@@ -58,7 +58,8 @@ type InstRow = agentapi.JavaAppInstance;
 type AppProcessCard = {
   host: string;
   proc: monitor.RuntimeProc;
-  detail: monitor.JavaProcDetail | null;
+  detail?: monitor.JavaProcDetail;
+  detailError?: string;
   runtime: string;
 };
 
@@ -660,22 +661,6 @@ export function AppMenu({
   );
 }
 
-function ProcessDetailRow({ label, value, copyText }: { label: string; value: ReactNode; copyText?: string }) {
-  return (
-    <div className="flex gap-4">
-      <span className="w-24 shrink-0 text-muted">{label}</span>
-      <span className="min-w-0 break-all font-mono text-sm">
-        {value ?? "—"}
-        {copyText ? (
-          <span className="ml-1 inline-flex align-middle text-muted">
-            <TextCopy text={copyText} label={`复制${label}`} />
-          </span>
-        ) : null}
-      </span>
-    </div>
-  );
-}
-
 const watchSchema = z.object({
   yaml: z.string().refine((value) => !!value.trim(), "请填写监视配置"),
 });
@@ -776,22 +761,27 @@ export function AppsPage({ host }: { host: string }) {
   }, [tableRows, status.data, selectedService]);
 
   const openProcess = (row: InstRow) => submitOnce(processLock, async () => {
-    if (!canOpenProcess(row)) return;
+    const request = signal.current;
+    if (!request || request.aborted || !canOpenProcess(row)) return;
     flash.clearError();
     try {
       const runtime = appRuntimeKey(row);
-      const [procs, detail] = await Promise.all([
+      const [procs, result] = await Promise.all([
         client.fetchQuery(runtimeProcessesQuery(host, runtime)),
-        client.fetchQuery(processDetailQuery(host, row.pid)).catch(() => null),
+        client.fetchQuery(processDetailQuery(host, row.pid)).then(
+          detail => ({ detail }),
+          error => ({ detailError: formatErr(error) }),
+        ),
       ]);
+      if (request.aborted) return;
       const proc = procs.find((p) => p.pid === row.pid);
       if (!proc) {
         flash.showError("未找到对应进程，可能已退出");
         return;
       }
-      setProcessCard({ host, proc, detail, runtime });
+      setProcessCard({ host, proc, runtime, ...result });
     } catch (e) {
-      flash.showError(formatErr(e));
+      if (!request.aborted) flash.showError(formatErr(e));
     }
   });
 
@@ -1029,98 +1019,24 @@ export function AppsPage({ host }: { host: string }) {
       ) : null}
 
       {processCard?.host === host ? (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open && !processLock.current) setProcessCard(null);
-          }}
+        <DetailPanel
+          title={`进程 PID ${processCard.proc.pid}`}
+          isBusy={isKilling}
+          onClose={() => { if (!processLock.current) setProcessCard(null); }}
+          actions={
+            <Button
+              variant="danger"
+              disabled={isKilling || !processCard.proc.identity}
+              data-tip={processCard.proc.identity ? undefined : processIdentityHint}
+              className="disabled:data-tip:pointer-events-auto"
+              onClick={() => { setKillError(""); setConfirmingKill(true); }}
+            >
+              结束
+            </Button>
+          }
         >
-          <DialogContent aria-describedby={undefined} className="w-[min(640px,calc(100vw-32px))]">
-            <DialogTitle>{`进程 PID ${processCard.proc.pid}`}</DialogTitle>
-            <div className="mt-4 space-y-2 text-sm">
-              <ProcessDetailRow label="用户" value={processCard.proc.user || "—"} />
-              <ProcessDetailRow label="部署" value={processCard.proc.deploy || "—"} />
-              {processCard.proc.service ? (
-                <ProcessDetailRow label="systemd" value={processCard.proc.service} />
-              ) : null}
-              {processCard.proc.container ? (
-                <ProcessDetailRow
-                  label="容器"
-                  value={`${processCard.proc.container}（${processCard.proc.image || "镜像未知"}）`}
-                />
-              ) : null}
-              <ProcessDetailRow label="入口" value={processCard.proc.entry || "—"} copyText={processCard.proc.entry} />
-              <ProcessDetailRow
-                label="端口"
-                value={(processCard.proc.ports || []).join("、") || "—"}
-              />
-              <ProcessDetailRow
-                label="CPU / 内存"
-                value={`${processCard.proc.cpu.toFixed(2)}% / ${formatBytes(processCard.proc.rss)}（${processCard.proc.mem.toFixed(1)}%）`}
-              />
-              {processCard.runtime === "java" ? (
-                <ProcessDetailRow
-                  label="堆"
-                  value={
-                    processCard.proc.xms || processCard.proc.xmx
-                      ? `${processCard.proc.xms ? formatBytes(processCard.proc.xms) : "默认"} ~ ${
-                          processCard.proc.xmx ? formatBytes(processCard.proc.xmx) : "默认"
-                        }`
-                      : "未显式设置"
-                  }
-                />
-              ) : null}
-              <ProcessDetailRow
-                label="已运行"
-                value={formatDurationLong(processCard.proc.elapsed)}
-              />
-              {processCard.detail ? (
-                <>
-                  <ProcessDetailRow
-                    label="工作目录"
-                    value={processCard.detail.workDir || "—（无权限）"}
-                    copyText={processCard.detail.workDir}
-                  />
-                  <ProcessDetailRow
-                    label="可执行"
-                    value={processCard.detail.exePath || "—（无权限）"}
-                  />
-                  <ProcessDetailRow
-                    label="磁盘 IO"
-                    value={
-                      processCard.detail.readBytes || processCard.detail.writeBytes ? (
-                        <span className="tabular-nums">
-                          <span className="io-readout-read">
-                            读 {formatBytes(processCard.detail.readBytes)}
-                          </span>
-                          {" / "}
-                          <span className="io-readout-write">
-                            写 {formatBytes(processCard.detail.writeBytes)}
-                          </span>
-                        </span>
-                      ) : (
-                        "—（无权限）"
-                      )
-                    }
-                  />
-                </>
-              ) : null}
-              <ProcessDetailRow label="命令行" value={processCard.proc.args || "—"} copyText={processCard.proc.args} />
-            </div>
-            <DialogFooter>
-              <Button
-                variant="danger"
-                disabled={isKilling || !processCard.proc.identity}
-                data-tip={processCard.proc.identity ? undefined : processIdentityHint}
-                className="disabled:data-tip:pointer-events-auto"
-                onClick={() => { setKillError(""); setConfirmingKill(true); }}
-              >
-                结束
-              </Button>
-              <Button disabled={isKilling} onClick={() => setProcessCard(null)}>关闭</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          <ProcessDetails {...processCard} isCopyable />
+        </DetailPanel>
       ) : null}
 
       <ConfirmDialog

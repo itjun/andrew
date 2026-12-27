@@ -311,6 +311,7 @@ export async function checkAppReads(page, origin, theme) {
   list.resolve([proc]);
   const dialog = page.getByRole("dialog");
   await dialog.getByText("demo-worker", { exact: true }).waitFor();
+  await dialog.getByText(/读取进程详情失败.*无权读取详情/).waitFor();
   await button("结束").click();
   await page.getByRole("alertdialog").getByRole("button", { name: "结束进程" }).click();
   const recheck = await lists.at(1);
@@ -325,6 +326,8 @@ export async function checkAppReads(page, origin, theme) {
   (await lists.at(2)).resolve([{ ...proc, identity: undefined }]);
   (await details.at(1)).resolve({ workDir: "/legacy" });
   await dialog.getByText("demo-worker", { exact: true }).waitFor();
+  await dialog.getByText("/legacy", { exact: true }).waitFor();
+  assert.equal(await dialog.getByText(/读取进程详情失败/).count(), 0);
   assert(await button("结束").isDisabled());
   await button("结束").hover();
   await page.getByText(/请升级 Agent/).waitFor();

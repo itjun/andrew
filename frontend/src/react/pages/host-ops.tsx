@@ -5,6 +5,7 @@ import { z } from "zod";
 import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery, type ProcessRow } from "@/react/lib/process-queries";
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
+import { DetailPanel, DetailRow, ProcessDetails } from "@/react/components/detail-panel";
 import { SimpleRows } from "@/react/components/data-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { overviewLayout } from "@/react/components/overview/overview-layout";
@@ -35,7 +36,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from "react";
 import { api } from "@/api";
 import type { agentapi, monitor } from "@/api";
@@ -78,7 +78,6 @@ import type { Tool } from "@/react/state/session";
 import {
   bytesToKBps,
   formatBytes,
-  formatDurationLong,
   formatErr,
   formatMemCapacity,
   formatRateKBps,
@@ -114,45 +113,6 @@ function ContextMenu({ menu, onClose }: { menu: CtxMenu | null; onClose: () => v
         <MenuItem autoFocus={!!menu.anchor && index === 0} key={item.label} {...item} className="block h-auto py-2" />
       ))}
     </ActionMenu>
-  );
-}
-
-function DetailPanel({
-  title,
-  onClose,
-  children,
-  actions,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  actions?: ReactNode;
-}) {
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent aria-describedby={undefined} className="w-[min(640px,calc(100vw-32px))]">
-        <DialogTitle>{title}</DialogTitle>
-        <div className="mt-4 space-y-2 text-sm">{children}</div>
-        <DialogFooter>
-          {actions}
-          <Button onClick={onClose}>关闭</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: ReactNode }) {
-  return (
-    <div className="flex gap-4">
-      <span className="w-24 shrink-0 text-muted">{label}</span>
-      <span className="min-w-0 break-all font-mono text-sm">{value ?? "—"}</span>
-    </div>
   );
 }
 
@@ -985,7 +945,7 @@ function ProcessesPage({ host }: { host: string }) {
   const isTargetCurrent = !!killTarget && list.isSuccess && isSameProcess(killTarget, rowsById[killTarget.pid]?.original);
   const current = detailTarget && rowsById[detailTarget.pid]?.original;
   const selected = detailTarget && current && isSameProcess(detailTarget, current) ? current : undefined;
-  const { data: detail } = useQuery({
+  const { data: detail, error: detailError } = useQuery({
     ...processDetailQuery(host, selected?.pid ?? 0),
     enabled: !!selected,
   });
@@ -1201,63 +1161,8 @@ function ProcessesPage({ host }: { host: string }) {
                 </>
               }
             >
-              <DetailRow label="用户" value={selected.user || "—"} />
-              {view !== "all" ? (
-                <>
-                  <DetailRow label="部署" value={selected.deploy || "—"} />
-                  {selected.service ? <DetailRow label="systemd" value={selected.service} /> : null}
-                  {selected.container ? (
-                    <DetailRow
-                      label="容器"
-                      value={`${selected.container}（${selected.image || "镜像未知"}）`}
-                    />
-                  ) : null}
-                  <DetailRow label="入口" value={selected.entry || "—"} />
-                  <DetailRow label="端口" value={(selected.ports || []).join("、") || "—"} />
-                </>
-              ) : null}
-              <DetailRow
-                label="CPU / 内存"
-                value={`${selected.cpu.toFixed(2)}% / ${formatBytes(selected.rss)}（${selected.mem.toFixed(1)}%）`}
-              />
-              {view === "java" ? (
-                <DetailRow
-                  label="堆"
-                  value={
-                    selected.xms || selected.xmx
-                      ? `${selected.xms ? formatBytes(selected.xms) : "默认"} ~ ${
-                          selected.xmx ? formatBytes(selected.xmx) : "默认"
-                        }`
-                      : "未显式设置"
-                  }
-                />
-              ) : null}
-              <DetailRow label="已运行" value={formatDurationLong(selected.elapsed)} />
-              {detail ? (
-                <>
-                  <DetailRow label="工作目录" value={detail.workDir || "—（无权限）"} />
-                  <DetailRow label="可执行" value={detail.exePath || "—（无权限）"} />
-                  <DetailRow
-                    label="磁盘 IO"
-                    value={
-                      detail.readBytes || detail.writeBytes ? (
-                        <span className="tabular-nums">
-                          <span className="io-readout-read">
-                            读 {formatBytes(detail.readBytes)}
-                          </span>
-                          {" / "}
-                          <span className="io-readout-write">
-                            写 {formatBytes(detail.writeBytes)}
-                          </span>
-                        </span>
-                      ) : (
-                        "—（无权限）"
-                      )
-                    }
-                  />
-                </>
-              ) : null}
-              <DetailRow label="命令行" value={selected.args || "—"} />
+              <ProcessDetails proc={selected} runtime={view} detail={detail}
+                detailError={detailError ? formatErr(detailError) : undefined} />
             </DetailPanel>
           ) : null}
         </>

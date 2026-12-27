@@ -928,6 +928,15 @@ async function checkProcessTimeout(page, url) {
   assert(await end.isDisabled(), "旧版仍可查看进程详情");
   await end.hover();
   await page.getByText(/请升级 Agent/).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await row.getByText(worker.cmd, { exact: true }).click();
+  (await details.at(4)).reject(new Error("读取超时"));
+  const processInfo = page.getByRole("dialog");
+  await processInfo.getByText(/读取进程详情失败.*读取超时/).waitFor();
+  assert.match(await processInfo.innerText(), /demo-worker/);
+  assert.doesNotMatch(await processInfo.innerText(), /\/legacy/);
+  assert(await end.isDisabled(), "读取失败时保留基本信息，仍禁止按 PID 结束");
   assert.equal(kills.calls.length, 1);
 }
 
