@@ -26,6 +26,7 @@ import { LocalNginxPage } from "@/react/components/local/nginx-page";
 import { LocalPackagesPage } from "@/react/components/local/packages-page";
 import { LocalNetworkPage } from "@/react/components/local/network-page";
 import { LocalAppsPage } from "@/react/components/local/apps-page";
+import { LocalMonitorPage } from "@/react/components/local/monitor-page";
 import { saveSftpLocation } from "@/utils/sftpLocationState";
 import { DialogHost, confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { JavaList } from "@/react/pages/java-list";
@@ -505,6 +506,7 @@ function Choices() {
 }
 
 const offlinePages = {
+  localSysOverview: LocalMonitorPage,
   localSysHosts: LocalHostsPage, localSysAptSources: LocalAptPage, localSysNginx: LocalNginxPage,
   localSysPackages: LocalPackagesPage, localSysNetwork: LocalNetworkPage,
 };
@@ -513,6 +515,7 @@ if (localRead) {
   onlineManager.setOnline(false);
   Object.assign(api, { [localRead]: async () => {
     document.documentElement.dataset.localRead = localRead;
+    if (localRead === "localSysOverview") return { cpuPercent: 11, cpuCount: 4, memPercent: 33, memTotal: 1000, memUsed: 330, load1: 0.5, load5: 0.7, load15: 0.8, swapUsed: 0 };
     return localRead === "localSysPackages" ? [] : {};
   } });
 }

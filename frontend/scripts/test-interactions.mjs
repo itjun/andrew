@@ -1536,10 +1536,14 @@ async function checkInstanceRows(page, actions) {
 }
 
 async function checkOffline(page, url) {
-  for (const method of ["localSysHosts", "localSysAptSources", "localSysNginx", "localSysPackages", "localSysNetwork"]) {
+  for (const method of ["localSysHosts", "localSysAptSources", "localSysNginx", "localSysPackages", "localSysNetwork", "localSysOverview"]) {
     await page.goto(url + "?offline=" + method);
     await page.locator(`html[data-local-read="${method}"]`).waitFor({ state: "attached" });
   }
+  await page.waitForFunction(() => document.querySelectorAll("[_echarts_instance_]").length === 5);
+  await page.goto(new URL("/scripts/host-shortcuts-qa.html?offline", url).href);
+  await page.getByText("全部主机", { exact: true }).first().click();
+  await page.getByText("v1.0.0", { exact: true }).first().waitFor();
 }
 
 async function checkSettings(page, origin, theme) {

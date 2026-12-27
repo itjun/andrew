@@ -4,6 +4,7 @@ import { queryOptions } from "@tanstack/react-query";
 export const chartEngineQuery = queryOptions({
   queryKey: ["chart-engine"],
   queryFn: () => import("./chart-modules"),
+  networkMode: "always",
   staleTime: Infinity,
   gcTime: Infinity,
   retry: false,

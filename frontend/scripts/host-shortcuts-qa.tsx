@@ -1,11 +1,13 @@
 /** Dev-only: run the real App with isolated host data and no native/remote calls. */
 import { createRoot } from "react-dom/client";
+import { onlineManager } from "@tanstack/react-query";
 import { CancellablePromise } from "@wailsio/runtime";
 import { api } from "@/api";
 import { TooltipLayer } from "@/react/components/ui/tooltip";
 import "@/react/styles/globals.css";
 
 const params = new URLSearchParams(location.search);
+if (params.has("offline")) onlineManager.setOnline(false);
 Object.defineProperty(navigator, "platform", { configurable: true, value: params.get("os") === "win" ? "Win32" : "MacIntel" });
 const fleetSize = Number(params.get("fleet")) || 96;
 const extraHosts = params.has("fleet") ? fleetSize - 6 : params.has("many") ? 24 : 0;
