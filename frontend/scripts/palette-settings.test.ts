@@ -51,7 +51,7 @@ test("system changes repaint the selected palette and reset restores defaults", 
   settings.applySystemAppearanceHint(false);
   expect(readThemeSignature()).toBe("light");
   isSystemDark = true;
-  settings.resetSettings();
+  settings.resetAppearance();
   expect(settings.readSettings()).not.toHaveProperty("colorPalette");
   expect(readThemeSignature()).toBe("dark");
 });

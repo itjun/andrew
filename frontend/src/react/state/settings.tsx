@@ -659,7 +659,7 @@ export async function saveJavaSubscription(rule: notifysubs.JavaSubscription, re
   }
 }
 
-function commitSettings(next: AppSettings, patch: Partial<AppSettings> = next) {
+function commitSettings(next: AppSettings, patch: Partial<AppSettings>) {
   const isNotifyChanged = !shallow(notifySubsPayload(), notifySubsPayload(next));
   if (patch.appearance !== undefined || patch.colorTheme !== undefined || patch.fontFamily !== undefined ||
       patch.fontSize !== undefined || patch.monoFontFamily !== undefined) {
@@ -709,10 +709,9 @@ export function updateSettings(patch: Partial<AppSettings>) {
   commitSettings(current, patch);
 }
 
-export function resetSettings() {
-  // 首页分组排布属于用户整理的布局，不随「恢复默认」清空
-  const { hostHomeRows, hostHomeRacks } = readSettings();
-  commitSettings({ ...SETTINGS_DEFAULTS, hostHomeRows, hostHomeRacks });
+export function resetAppearance() {
+  const { appearance, colorTheme, fontFamily, monoFontFamily, fontSize } = SETTINGS_DEFAULTS;
+  updateSettings({ appearance, colorTheme, fontFamily, monoFontFamily, fontSize });
 }
 
 bindAlertBandsSettings(readSettings);

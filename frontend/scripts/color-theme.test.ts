@@ -81,12 +81,24 @@ test("改回非法值和恢复默认都回到白蓝", () => {
   isSystemDark = true;
   settings.updateSettings({ colorTheme: "malt", appearance: "system" });
   expect(readThemeKey()).toBe("dark:malt");
-  settings.resetSettings();
+  settings.resetAppearance();
   expect(settings.readSettings().colorTheme).toBe("classic");
   expect(settings.readSettings().appearance).toBe("system");
   expect(classes.has("malt")).toBe(false);
   expect(readThemeSignature()).toBe("dark");
   expect(readThemeKey()).toBe("dark:classic");
+});
+
+test("外观重置只恢复五项，保留通知、终端、磁盘和机柜布局", () => {
+  settings.updateSettings({
+    appearance: "light", colorTheme: "malt", fontFamily: "Arial", monoFontFamily: "Menlo", fontSize: 17,
+    notifyEnabled: true, alertWarnPercent: 65, terminalOpenMode: "window", terminalApp: "ghostty", diskChart: "treemap",
+    hostHomeRacks: [{ id: "one", name: "第一个机柜", groups: ["app"] }],
+  });
+  const before = settings.readSettings();
+  const { appearance, colorTheme, fontFamily, monoFontFamily, fontSize } = settings.SETTINGS_DEFAULTS;
+  settings.resetAppearance();
+  expect(settings.readSettings()).toEqual({ ...before, appearance, colorTheme, fontFamily, monoFontFamily, fontSize });
 });
 
 test("首屏助手按已存主题铺色，坏值仍回白蓝", () => {

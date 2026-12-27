@@ -1,7 +1,7 @@
 // INTEGRATION: entry 改为使用本文件的 SettingsPage。
 import { Events } from "@wailsio/runtime";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import appIcon from "@/react/assets/appicon.png";
 import { HostBackupActions } from "@/react/components/backup/host-backup";
@@ -19,10 +19,11 @@ import {
   isPresetFont,
   type FontKind,
 } from "@/react/lib/fonts";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import {
   SETTINGS_DEFAULTS,
-  resetSettings,
+  resetAppearance,
   updateSettings,
   useSettings,
 } from "@/react/state/settings";
@@ -34,6 +35,8 @@ import { detectAppOs } from "@/react/lib/platform";
 import { SETTINGS_SECTIONS, settingsShortcuts } from "@/react/lib/settings-model";
 import { AppearancePreviews, ThemePreviews } from "@/react/components/settings-appearance";
 import type { SettingsSection } from "@/react/state/session";
+
+const startupKey = ["launch-at-login"];
 
 export function SettingsPage() {
   const session = useSession();
@@ -47,25 +50,28 @@ export function SettingsPage() {
   const os = detectAppOs();
   const flash = useFlashMessage();
   const queryClient = useQueryClient();
+  const startupLock = useRef(false);
+  const isChangingStartup = useIsSubmitting(startupKey);
   const launchAtLogin = useQuery({
-    queryKey: ["launch-at-login"],
+    queryKey: startupKey,
     queryFn: () => api.getLaunchAtLoginState(),
+    networkMode: "always",
     refetchOnWindowFocus: "always",
     retry: false,
   });
   const setLaunchAtLogin = useMutation({
+    networkMode: "always",
     mutationFn: (enabled: boolean) => api.setLaunchAtLogin(enabled),
-    onMutate: () => queryClient.cancelQueries({ queryKey: ["launch-at-login"] }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: startupKey }),
     onSuccess: (state) => {
-      queryClient.setQueryData(["launch-at-login"], state);
+      queryClient.setQueryData(startupKey, state);
       if (state.reason) flash.showError(state.reason);
       else flash.showToast(state.enabled ? "已允许开机启动" : "已关闭开机启动");
     },
-    onError: (error) => flash.showError(formatErr(error)),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["launch-at-login"] }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: startupKey }),
   });
   useEffect(() => {
-    const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["launch-at-login"] }); };
+    const refresh = () => { void queryClient.invalidateQueries({ queryKey: startupKey }); };
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [queryClient]);
@@ -76,33 +82,37 @@ export function SettingsPage() {
   const status = useQuery({
     queryKey: ["panel-config-status"],
     queryFn: () => api.getPanelConfigStatus(),
+    networkMode: "always",
   });
 
+  const isStartupResetNeeded = launchAtLogin.isSuccess && launchAtLogin.data.supported && !launchAtLogin.data.enabled;
   const changed =
     settings.appearance !== SETTINGS_DEFAULTS.appearance ||
     settings.colorTheme !== SETTINGS_DEFAULTS.colorTheme ||
     settings.fontFamily !== SETTINGS_DEFAULTS.fontFamily ||
     settings.monoFontFamily !== SETTINGS_DEFAULTS.monoFontFamily ||
     settings.fontSize !== SETTINGS_DEFAULTS.fontSize ||
-    (launchAtLogin.data?.supported && !launchAtLogin.data.enabled);
+    isStartupResetNeeded;
+
+  function savePreference(action: boolean | "reset") {
+    return submitOnce(startupLock, async () => {
+      try {
+        if (action === "reset") {
+          resetAppearance();
+          if (!isStartupResetNeeded) return;
+        }
+        await setLaunchAtLogin.mutateAsync(action === "reset" ? true : action);
+      } catch (error) {
+        flash.showError(formatErr(error));
+      }
+    }, startupKey)();
+  }
 
   const resetButton = (
-          <Button
-            size="sm"
-            disabled={!changed || setLaunchAtLogin.isPending}
-            onClick={() => {
-              void (async () => {
-                try {
-                  resetSettings();
-                  if (launchAtLogin.data?.supported && !launchAtLogin.data.enabled) {
-                    await setLaunchAtLogin.mutateAsync(true);
-                  }
-                } catch (error) { flash.showError(formatErr(error)); }
-              })();
-            }}
-          >
-            恢复默认值
-          </Button>
+    <Button size="sm" disabled={!changed || isChangingStartup || launchAtLogin.isPending}
+      onClick={() => void savePreference("reset")}>
+      恢复默认值
+    </Button>
   );
 
   return (
@@ -151,11 +161,11 @@ export function SettingsPage() {
                 aria-label="允许应用开机启动"
                 checked={launchAtLogin.data?.enabled ?? true}
                 disabled={!launchAtLogin.data?.supported || launchAtLogin.isError}
-                loading={launchAtLogin.isPending || setLaunchAtLogin.isPending}
-                onChange={(enabled) => setLaunchAtLogin.mutate(enabled)}
+                loading={launchAtLogin.isPending || isChangingStartup}
+                onChange={savePreference}
               />
               {launchAtLogin.isError || (launchAtLogin.data?.supported && launchAtLogin.data.reason) ? (
-                <Button size="sm" disabled={launchAtLogin.isFetching || setLaunchAtLogin.isPending} onClick={() => void launchAtLogin.refetch()}>
+                <Button size="sm" disabled={launchAtLogin.isFetching || isChangingStartup} onClick={() => void launchAtLogin.refetch()}>
                   刷新状态
                 </Button>
               ) : null}
@@ -227,6 +237,7 @@ function AboutSection() {
   const query = useQuery({
     queryKey: ["app-info"],
     queryFn: () => api.getAppInfo(),
+    networkMode: "always",
     staleTime: 5 * 60 * 1000,
   });
   const info = query.data;
@@ -361,6 +372,7 @@ function TerminalOpenSettings() {
   const terminals = useQuery({
     queryKey: ["terminal-apps"],
     queryFn: () => api.listTerminalApps(),
+    networkMode: "always",
   });
   const availableApps = terminals.data ?? [];
   const selectedID = settings.terminalApp;

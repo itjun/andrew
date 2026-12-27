@@ -1,7 +1,7 @@
 /** Dev-only fixture: actual settings/shell components, isolated in-memory native APIs. */
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/api";
 import "@/react/styles/globals.css";
 
@@ -10,6 +10,8 @@ const os = params.get("os") || "mac";
 Object.defineProperty(navigator, "platform", { configurable: true, value: os === "mac" ? "MacIntel" : os === "win" ? "Win32" : "Linux x86_64" });
 Object.defineProperty(navigator, "userAgent", { configurable: true, value: os === "mac" ? "Macintosh" : os === "win" ? "Windows NT 10.0" : "Linux" });
 localStorage.setItem("1pannel-react-nav", JSON.stringify({ workspace: "remote", settingsOpen: true, settingsSection: params.get("section") || "look" }));
+if (params.has("offline")) onlineManager.setOnline(false);
+let startupWrites = 0;
 let launchAtLogin = params.get("startup") !== "off";
 let operation = "尚无原生写入";
 let fontReads = 0;
@@ -22,6 +24,8 @@ Object.assign(api, {
   getPanelConfigStatus: async () => ({ needsReview: false }),
   getLaunchAtLoginState: async () => ({ enabled: launchAtLogin, supported: true, reason: "" }),
   setLaunchAtLogin: async (value: boolean) => {
+    document.documentElement.dataset.startupWrites = String(++startupWrites);
+    if (params.has("slow-startup")) await (window as Window & { pendingStartup?: () => Promise<void> }).pendingStartup?.();
     if (params.has("startup-error")) throw new Error("系统拒绝更改开机启动");
     launchAtLogin = value;
     record(`开机启动：${value}`);

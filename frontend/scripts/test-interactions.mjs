@@ -1342,6 +1342,34 @@ async function checkSettings(page, origin, theme) {
   await page.waitForFunction(wasLight => document.documentElement.classList.contains("dark") === wasLight, theme === "light");
   assert.notEqual(await preview(), before, "切换外观后重新打开图表应使用新配色");
 
+  const startup = await capture(page, "pendingStartup");
+  const base = origin + "/scripts/settings-qa.html?startup=off&slow-startup&theme=" + theme;
+  await page.goto(base);
+  const reset = page.getByRole("button", { name: "恢复默认值", disabled: false });
+  await reset.waitFor();
+  await reset.evaluate(el => { el.click(); el.click(); });
+  const change = await startup.at(0);
+  await page.getByRole("button", { name: "恢复默认值", disabled: true }).waitFor();
+  assert.equal(startup.calls.length, 1, "连续恢复默认值只能提交一次开机启动");
+  change.resolve();
+  await page.getByLabel("隔离操作结果").filter({ hasText: "开机启动：true" }).waitFor({ state: "attached" });
+
+  await page.goto(base + "&section=app&offline");
+  const toggle = page.getByRole("switch", { name: "允许应用开机启动" });
+  await toggle.waitFor();
+  await page.getByRole("switch", { name: "允许应用开机启动", disabled: false }).waitFor();
+  await toggle.evaluate(el => { el.click(); el.click(); });
+  const offline = await startup.at(1);
+  assert.equal(startup.calls.length, 2);
+  await page.getByRole("button", { name: "查看监控示例" }).click();
+  await toggle.waitFor({ state: "detached" });
+  offline.resolve();
+  await page.getByLabel("隔离操作结果").filter({ hasText: "开机启动：true" }).waitFor({ state: "attached" });
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.getByRole("button", { name: "返回外观设置" }).click();
+  await page.getByRole("switch", { name: "允许应用开机启动", checked: true, disabled: false }).waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-startup-writes"), "1", "恢复联网不能补发旧操作");
+
   for (const [os, expected] of [["win", "微软雅黑"], ["linux", "Noto Sans CJK SC"]]) {
     await page.goto(origin + "/scripts/settings-qa.html?os=" + os + "&theme=" + theme);
     await page.getByRole("combobox", { name: "界面字体", exact: true }).click();
