@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import {
   type NormalizedScreen,
 } from "@/utils/lastScreen";
 import { openHostNav } from "@/react/state/host-navigation";
+import { useAlertFocus } from "@/react/lib/use-notification-history";
 import { readSettings, updateSettings } from "@/react/state/settings";
 import { shallow } from "zustand/vanilla/shallow";
 import { formatErr } from "@/utils/format";
@@ -407,6 +409,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setNav((prev) => ({ ...prev, ...partial }));
   }, []);
 
+  // 用户已离开通知中心，不让迟到的定位在返回时再次生效。
+  useLayoutEffect(() => {
+    if ((nav.workspace !== "notify" || nav.settingsOpen) && useAlertFocus.getState().target) {
+      useAlertFocus.setState({ target: undefined });
+    }
+  }, [nav.workspace, nav.settingsOpen]);
+
   const [rackOrder, setRackOrder] = useState<SessionValue["rackOrder"]>(null);
   const pendingOrder = useRef<Promise<void> | null>(null);
   const uncertainOrder = useRef<RackOrder | null>(null);
@@ -594,8 +603,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         patch(open ? { settingsOpen: true } : { settingsOpen: false }),
       setLocalSection: (localSection) =>
         patch({ localSection, workspace: "local", settingsOpen: false }),
-      setNotifySection: (notifySection) =>
-        patch({ notifySection, workspace: "notify", settingsOpen: false }),
+      setNotifySection: (notifySection) => {
+        // 即使再次点击当前分区，也以这次选择为准。
+        if (useAlertFocus.getState().target) useAlertFocus.setState({ target: undefined });
+        patch({ notifySection, workspace: "notify", settingsOpen: false });
+      },
       setConfigSection: (configSection) =>
         patch({ configSection, workspace: "config", settingsOpen: false }),
       setSettingsSection: (settingsSection) =>

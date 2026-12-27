@@ -55,6 +55,7 @@ declare const window: Window & {
   syncSSH: typeof api.resolveConfigDrift;
   readBatchAlerts: typeof api.listAlertHistory;
   markAlerts: (ids: string[]) => Promise<void>;
+  deleteMessages: typeof api.deleteAlertHistory;
   previewBackup: typeof api.previewApplicationBackup;
   restoreBackup: (path: string, fingerprint: string) => Promise<void>;
   scanLarge: (host: string, root: string, limit: number) => Promise<unknown>;
@@ -373,6 +374,7 @@ if (params.has("batch")) {
   Object.assign(api, {
     listAlertHistory: window.readBatchAlerts,
     markAlertsRead: window.markAlerts,
+    deleteAlertHistory: window.deleteMessages,
   });
 }
 
@@ -540,7 +542,7 @@ function Fixture() {
   if (params.has("select")) return <SelectTest />;
   if (params.has("messages"))
     return <>
-      {params.has("batch") && <AlertObserver />}
+      {params.has("batch") && <><AlertObserver /><DialogHost /></>}
       <MessagesPage kind="metricMessages" focusAlertId={focus} onFocusConsumed={() => setFocus("")} />
     </>;
   if (params.has("table")) return <GroupTable />;

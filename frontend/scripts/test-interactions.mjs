@@ -1470,7 +1470,7 @@ try {
       await checkRailDrop(page, origin, theme);
       await checkRackOrder(page, origin, theme);
       await checkLargeRack(page, origin, theme);
-      await checkSubscriptions(page, origin, theme);
+      await checkSubscriptions(page, origin, theme, engine);
       await checkHostSearch(page, origin, theme);
       await checkNavigation(page, origin, theme, engine);
       await checkShell(page, origin, theme);

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Pencil, X } from "lucide-react";
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { resolveAlertFocus, useAlertFocus } from "@/react/lib/use-notification-history";
 import { DistroBadge } from "@/react/components/distro-badge";
@@ -181,14 +181,16 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
       const bounds = node.getBoundingClientRect();
       const rect = row.getBoundingClientRect();
       node.scrollTop += rect.top - bounds.top - (node.clientHeight - rect.height) / 2;
-      const checkbox = [...row.querySelectorAll<HTMLElement>('[role="checkbox"]')]
-        .find(item => item.getAttribute("aria-label") === `${focus.host} ${focus.field}`);
-      if (!checkbox) return;
-      const cell = checkbox.getBoundingClientRect();
+      const field = focus.javaKey !== undefined
+        ? [...row.querySelectorAll<HTMLElement>("[data-java-key]")].find(item => item.dataset.javaKey === focus.javaKey)
+        : [...row.querySelectorAll<HTMLElement>('[role="checkbox"]')]
+            .find(item => item.getAttribute("aria-label") === `${focus.host} ${focus.field}`);
+      if (!field) return;
+      const cell = field.getBoundingClientRect();
       const frozenEnd = node.querySelector("th.notify-sub-host")?.getBoundingClientRect().right || bounds.left;
       if (cell.right > bounds.right - 16) node.scrollLeft += cell.right - bounds.right + 16;
       else if (cell.left < frozenEnd + 16) node.scrollLeft += cell.left - frozenEnd - 16;
-      checkbox.focus({ preventScroll: true });
+      field.focus({ preventScroll: true });
     } };
   }, [focus, rows]);
 
@@ -330,7 +332,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                   ) : null}
                 </TableRow>
               </TableHeader>
-              <VirtualTableBody rows={rows} colSpan={colSpan} rowHeightToken="--spacing-matrix-row" target={target} empty={
+              <VirtualTableBody rows={rows} colSpan={colSpan} focusableRows="all" rowHeightToken="--spacing-matrix-row" target={target} empty={
                 <TableRow className="h-table-row border-b border-line">
                   <TableCell className="px-3 text-muted" colSpan={colSpan}>没有匹配的主机</TableCell>
                 </TableRow>
@@ -424,7 +426,14 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         ) : (
                           <>
                           <TableCell className="max-w-72 px-3 text-xs" data-tip="在组件监测的 Java 应用详情中管理">
-                            {javaRules?.map((r) => r.name + " ≥ " + r.minimum).join("、") || "—"}
+                            {javaRules?.length ? javaRules.map((rule, index) => (
+                              <Fragment key={rule.key}>
+                                {index > 0 ? "、" : null}
+                                <span data-java-key={rule.key} tabIndex={-1} aria-label={`${host} ${rule.name}`}>
+                                  {rule.name} ≥ {rule.minimum}
+                                </span>
+                              </Fragment>
+                            )) : "—"}
                           </TableCell>
                           {WATCH_SERVICE_ORDER.map((svc) => (
                             <TableCell key={svc} className="p-0">

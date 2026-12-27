@@ -88,7 +88,9 @@ export function MessagesPage({
   const setView = store.setState;
   const [now, setNow] = useState(Date.now);
   const [narrow, setNarrow] = useState(true);
-  const [focusOverride, setFocusOverride] = useState("");
+  // 同一条告警可能被多次打开，告警和恢复也共用一个事件组。仅在收到新定位时重新滚动。
+  const [focusRequest, setFocusRequest] = useState<{ id: string }>();
+  const focusOverride = focusRequest?.id ?? "";
   const [menu, setMenu] = useState<MessageMenuTarget | null>(null);
   const actionKeys = ["alert-history-write"];
   const isBusy = useIsSubmitting(actionKeys);
@@ -111,39 +113,28 @@ export function MessagesPage({
     () => query.incidents.filter((inc) => notifySourceOf(inc.kind) === source),
     [query.incidents, source],
   );
-  const visible = useMemo(
-    () =>
-      pageIncidents.filter((inc) => {
-        if (inc.id === focusOverride) return true;
-        if (
-          view.kindFilter !== "all" &&
-          (certPage ? inc.host : inc.kind) !== view.kindFilter
-        )
-          return false;
-        if (
-          view.statusFilter === "open" &&
-          (certPage ? !!inc.up : inc.status !== "active")
-        )
-          return false;
-        if (
-          view.statusFilter === "closed" &&
-          (certPage ? !inc.up : inc.status !== "resolved")
-        )
-          return false;
-        if (view.statusFilter === "unclosed" && inc.status !== "unclosed")
-          return false;
-        return !view.unreadOnly || inc.unread || inc.id === view.selectedId;
-      }),
-    [
-      pageIncidents,
-      view.kindFilter,
-      view.statusFilter,
-      view.unreadOnly,
-      view.selectedId,
-      focusOverride,
-      certPage,
-    ],
-  );
+  const { visible, inScope, unreadCount, clearable } = useMemo(() => {
+    const visible: Incident[] = [];
+    const inScope: Incident[] = [];
+    const clearable: Incident[] = [];
+    let unreadCount = 0;
+    for (const inc of pageIncidents) {
+      const isKind = view.kindFilter === "all" || (certPage ? inc.host : inc.kind) === view.kindFilter;
+      const isStatus = view.statusFilter === "all"
+        || (view.statusFilter === "open" && (certPage ? !inc.up : inc.status === "active"))
+        || (view.statusFilter === "closed" && (certPage ? !!inc.up : inc.status === "resolved"))
+        || (view.statusFilter === "unclosed" && inc.status === "unclosed");
+      const isMatch = isKind && isStatus;
+      const isInScope = isMatch && (!view.unreadOnly || inc.unread);
+      // 临时定位和自动已读后保留的详情只参与展示，不扩大批量操作范围。
+      if (isInScope || inc.id === focusOverride || (isMatch && inc.id === view.selectedId)) visible.push(inc);
+      if (!isInScope) continue;
+      inScope.push(inc);
+      if (inc.unread) unreadCount++;
+      if (inc.status !== "active") clearable.push(inc);
+    }
+    return { visible, inScope, unreadCount, clearable };
+  }, [pageIncidents, view.kindFilter, view.statusFilter, view.unreadOnly, view.selectedId, focusOverride, certPage]);
   const { rows, indexById } = useMemo(() => messageListRows(visible), [visible]);
   const selected = selectedIncident(visible, view.selectedId, focusOverride);
   const isListHidden = narrow && view.detailOpen && !!selected;
@@ -165,8 +156,6 @@ export function MessagesPage({
     }, [rows]),
   });
   const items = virtual.getVirtualItems();
-  const unreadCount = visible.filter((inc) => inc.unread).length;
-  const clearable = visible.filter((inc) => inc.status !== "active");
   const hasActive = pageIncidents.some((inc) => inc.status === "active");
   const statuses: { value: StatusFilter; label: string }[] = certPage
     ? [
@@ -265,22 +254,22 @@ export function MessagesPage({
     void runAction(() => mark.mutateAsync(ids));
   }, [selected, narrow, view.detailOpen, query.data, isBusy, menu]);
   useLayoutEffect(() => {
-    if (!query.isSuccess || isListHidden || !focusOverride) return;
-    const index = indexById.get(focusOverride);
+    if (!query.isSuccess || isListHidden || !focusRequest) return;
+    const index = indexById.get(focusRequest.id);
     if (index !== undefined) virtual.scrollToIndex(index, { align: "center" });
-  }, [query.isSuccess, isListHidden, focusOverride, virtual]);
+  }, [query.isSuccess, isListHidden, focusRequest, virtual]);
   useEffect(() => {
     const id = focusAlertId.trim();
     if (!id || !query.data) return;
     const target = pageIncidents.find((inc) => inc.eventIds.includes(id));
     if (!target) return;
-    setFocusOverride(target.id);
+    setFocusRequest({ id: target.id });
     setView({ detailOpen: true });
     consumeFocus();
   }, [focusAlertId, pageIncidents, query.data]);
   function changeFilter(patch: Partial<MessageView>) {
     setMenu(null);
-    setFocusOverride("");
+    setFocusRequest(undefined);
     setView({
       ...patch,
       selectedId: "",
@@ -291,7 +280,7 @@ export function MessagesPage({
   }
   function select(id: string, focus = false) {
     setMenu(null);
-    setFocusOverride("");
+    setFocusRequest(undefined);
     setView({ selectedId: id, detailOpen: true });
     const index = indexById.get(id);
     if (!focus || narrow || index === undefined) return;
@@ -342,11 +331,11 @@ export function MessagesPage({
       if (previous.selectedId !== incident.id && (previous.selectedId || selected?.id !== incident.id)) return previous;
       return { selectedId: next && next.id !== incident.id ? next.id : "", detailOpen: !!next };
     });
-    setFocusOverride((id) => id === incident.id ? "" : id);
+    setFocusRequest(current => current?.id === incident.id ? undefined : current);
   }
   async function clearVisible() {
     if (!clearable.length) return;
-    const kept = visible.length - clearable.length;
+    const kept = inScope.length - clearable.length;
     const accepted = await confirmDialog({
       title: `清理 ${clearable.length} 条历史消息？`,
       body: `仅删除「${info.label}」当前结果中的 ${clearable.length} 条历史消息。筛选：${kindOptions.find((option) => option.value === view.kindFilter)?.label || view.kindFilter}，${statuses.find((status) => status.value === view.statusFilter)?.label}${view.unreadOnly ? "，只看未读" : ""}。${kept ? `进行中的 ${kept} 条会保留。` : ""}此操作不可撤销。`,
@@ -359,7 +348,7 @@ export function MessagesPage({
     setView((previous) => removedIds.has(previous.selectedId)
       ? { selectedId: "", detailOpen: false }
       : previous);
-    setFocusOverride((id) => removedIds.has(id) ? "" : id);
+    setFocusRequest(current => current && removedIds.has(current.id) ? undefined : current);
   }
   const subscribed = appPage
     ? Object.values(settings.hostAppNotifySubs).some(
@@ -417,7 +406,7 @@ export function MessagesPage({
               aria-label={`当前结果全部已读（${unreadCount} 条）`}
               data-tip="将当前筛选结果中的未读消息标记为已读"
               disabled={isBusy || !unreadCount}
-              onClick={() => markRead(visible)}
+              onClick={() => markRead(inScope)}
             >
               全部已读
               <span className="font-mono text-xs text-muted tabular-nums">{unreadCount}</span>
@@ -441,7 +430,7 @@ export function MessagesPage({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setFocusOverride("")}
+              onClick={() => setFocusRequest(undefined)}
             >
               恢复原筛选
             </Button>

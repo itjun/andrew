@@ -1,4 +1,4 @@
-import { queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
+import { CancelledError, queryOptions, useQuery, type QueryClient } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
 import { useEffect } from "react";
 import { create } from "zustand";
@@ -26,11 +26,19 @@ export async function resolveAlertFocus(client: QueryClient, target: AlertFocus)
   if (!id && !host) return;
   const matches = (event: AlertEvent) => id ? event.id === id : event.host?.trim() === host;
   let history = client.getQueryData(alertHistoryQuery.queryKey);
-  try {
-    const isCached = history?.events.some(matches);
-    history = await client.fetchQuery(isCached ? alertHistoryQuery : { ...alertHistoryQuery, staleTime: 0 });
-  } catch {
-    // 消息页会显示查询错误，仍可按缓存或明确的 ID 定位。
+  // 同主机的旧消息不代表这次通知。没有事件 ID 时等最新一次查询，复用在途读取。
+  const isCached = !!id && history?.events.some(matches);
+  const options = isCached ? alertHistoryQuery : { ...alertHistoryQuery, staleTime: 0 };
+  for (;;) {
+    try {
+      history = await client.fetchQuery(options);
+      break;
+    } catch (error) {
+      // 连续通知会用新查询接替前一次刷新。接着等新请求，不让旧缓存抢先改变选中项。
+      if (error instanceof CancelledError && client.getQueryState(options.queryKey)?.fetchStatus === "fetching") continue;
+      history = client.getQueryData(options.queryKey);
+      break;
+    }
   }
   const events = history?.events;
   const unread = !id && events?.find(event => matches(event) && !event.read);

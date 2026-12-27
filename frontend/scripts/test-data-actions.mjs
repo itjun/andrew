@@ -310,6 +310,7 @@ export async function checkSyncSSH(page, url) {
 export async function checkAlertBatch(page, url) {
   const reads = await capture(page, "readBatchAlerts");
   const marks = await capture(page, "markAlerts");
+  const deletes = await capture(page, "deleteMessages");
   const viewport = page.viewportSize();
   await page.setViewportSize({ width: 780, height: 740 });
   await page.goto(url);
@@ -376,6 +377,34 @@ export async function checkAlertBatch(page, url) {
   await count(0).waitFor();
   assert.equal(marks.calls.length, 3);
   await page.setViewportSize(viewport);
+
+  // 定位的消息和只看未读时保留的已读详情，都不能扩大清理范围。
+  for (const [index, filters] of [{ kindFilter: "cpu" }, { unreadOnly: true, selectedId: "other" }].entries()) {
+    await page.evaluate(filters => sessionStorage.setItem("1pannel.notify.metricMessages", JSON.stringify(filters)), filters);
+    await page.goto(url + "?messages&batch" + (index ? "" : "&focus=other"));
+    const data = [
+      { ...event("in", "cpu", !index), at: Date.now() - 120000 },
+      { ...event("other", "mem", true), at: Date.now() - 60000, level: index ? "warn" : "danger",
+        value: index ? "99%" : "55%", threshold: "≥ 40%" },
+    ];
+    (await reads.at(6 + 2 * index)).resolve(data);
+    await list.getByRole("button").filter({ hasText: "host-other" }).waitFor();
+    const reading = page.getByRole("definition").filter({ hasText: data[1].value });
+    await reading.waitFor();
+    assert.equal(await reading.evaluate(el => el.classList.contains("text-danger")), !index);
+    const tone = await page.locator('dl [data-slot="meter"] .meter-cell').first().evaluate(el => el.style.backgroundColor);
+    assert.equal(tone, index ? "var(--meter-warn)" : "var(--meter-danger)", "历史读数沿用事件发生时的等级");
+    await page.getByRole("button", { name: /清理当前结果历史/ }).click();
+    const dialog = page.getByRole("alertdialog");
+    assert.match(await dialog.innerText(), /清理 1 条历史消息/);
+    await dialog.getByRole("button", { name: "清理", exact: true }).click();
+    const deletion = await deletes.at(index);
+    assert.deepEqual(deletion.args, [["in"]]);
+    deletion.resolve();
+    (await reads.at(7 + 2 * index)).resolve([data[1]]);
+    await list.getByRole("button").filter({ hasText: "host-in" }).waitFor({ state: "detached" });
+  }
+  await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
 }
 
 export async function checkNginxExport(page, url) {

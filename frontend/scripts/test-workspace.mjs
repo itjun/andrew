@@ -518,18 +518,74 @@ export async function checkAlertFocus(page, origin, theme) {
   await focused("cert-node");
   assert.equal(reads.calls.length, 1, "缺失记录只补读一次");
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("1pannel-focus-alert", { detail: { host: "dev-build" } })));
+  (await reads.at(1)).resolve();
   await focused("dev-build");
   const notify = () => page.evaluate(() => window.dispatchEvent(new Event("alerts-changed")));
   await notify();
-  const old = await reads.at(1);
+  const old = await reads.at(2);
   await notify();
-  const latest = await reads.at(2);
+  const latest = await reads.at(3);
   latest.resolve();
   old.resolve();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await open({ eventId: "latest" });
   await focused("latest-node");
-  assert.equal(reads.calls.length, 3, "旧读取不能吞掉后来的通知更新");
+  assert.equal(reads.calls.length, 4, "旧读取不能吞掉后来的通知更新");
+
+  const fixture = variant => page.goto(origin + "/scripts/host-shortcuts-qa.html?focus&theme=" + theme + "&" + variant);
+  await fixture("longHistory");
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  const stack = page.locator('[aria-label$="消息列表"]');
+  for (const eventId of ["event-120", "event-120", "event-120-up", "event-121"]) {
+    await open({ eventId });
+    await focused(eventId.replace("-up", ""));
+    assert(await stack.evaluate(node => node.scrollTop > 6000), "同一条告警和恢复消息每次打开都要滚回对应行");
+    await stack.evaluate(node => { node.scrollTop = 0; });
+    await list.waitFor({ state: "detached" });
+  }
+  await fixture("hostOnly");
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  await open({ eventId: "fx1" });
+  await focused("app-main");
+  await notify();
+  const refresh = await reads.at(4);
+  await open({ host: "dev-build" });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(await list.filter({ hasText: "app-main" }).isVisible(), "只有主机名时必须等本轮回读");
+  assert.equal(reads.calls.length, 5, "复用同一轮刷新");
+  refresh.resolve();
+  await list.filter({ hasText: "dev-build" }).filter({ hasText: "证书" }).waitFor();
+  (await reads.at(5)).resolve();
+
+  await fixture("hostOnly&interrupt");
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  await open({ eventId: "fx1" });
+  await focused("app-main");
+  await notify();
+  const first = await reads.at(6);
+  await open({ host: "dev-build" });
+  await notify();
+  const second = await reads.at(7);
+  first.resolve();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(await list.filter({ hasText: "app-main" }).isVisible(), "刷新被接替时不能先跳到同主机的旧消息");
+  second.resolve();
+  await list.filter({ hasText: "dev-build" }).filter({ hasText: "证书" }).waitFor();
+  (await reads.at(8)).resolve();
+
+  await fixture("cancel");
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  await open({ eventId: "later" });
+  const late = await reads.at(9);
+  const subs = page.getByRole("button", { name: "主机系统 / 主机订阅" });
+  await subs.click();
+  await page.getByLabel("按主机分组筛选").waitFor();
+  late.resolve();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await subs.getAttribute("aria-current"), "page", "未完成的通知定位不能覆盖手动切换");
+  await open({ eventId: "later" });
+  await focused("cert-node");
+  assert.equal(reads.calls.length, 10, "主动再次打开可复用已读回的事件");
 }
 
 export async function checkWebhook(page, origin, theme) {
@@ -659,7 +715,7 @@ export async function checkLargeRack(page, origin, theme) {
   }
 }
 
-export async function checkSubscriptions(page, origin, theme) {
+export async function checkSubscriptions(page, origin, theme, engine) {
   const size = page.viewportSize();
   await page.setViewportSize({ width: 900, height: 700 });
   await page.goto(origin + "/scripts/host-shortcuts-qa.html?fleet&subscriptions&theme=" + theme);
@@ -701,7 +757,78 @@ export async function checkSubscriptions(page, origin, theme) {
         return [viewport.scrollTop, viewport.scrollLeft];
       });
       assert.deepEqual(position, [0, 0]);
+      const filter = page.getByLabel("按主机分组筛选");
+      const viewport = page.locator("[data-table-viewport]").last();
+      await filter.focus();
+      await viewport.evaluate(el => { el.scrollTop = 1950; });
+      await page.locator('[data-notify-host="demo-host-40"]').waitFor();
+      await page.keyboard.press(engine.name() === "webkit" ? "Alt+Tab" : "Tab");
+      const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+      assert.equal(await focused(), "dev-build cpu", "从筛选框进入应落到逻辑首行");
+      await viewport.evaluate(el => { el.scrollTop = 2200; });
+      await page.locator('[data-notify-host="demo-host-49"]').waitFor();
+      assert.equal(await focused(), "dev-build cpu", "滚远后仍保留已聚焦的订阅格");
+      assert(await rows.count() < 48);
     }
+  }
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  for (const rowCount of [48, 49]) {
+    await page.goto(origin + "/scripts/host-shortcuts-qa.html?fleet=" + rowCount + "&theme=" + theme);
+    await page.getByRole("navigation", { name: "切换模块" }).getByRole("button", { name: "通知" }).click();
+    for (const section of ["主机订阅", "应用订阅"]) {
+      await page.locator(".notify-nav-entry").filter({ hasText: section }).click();
+      const filter = page.getByLabel("按主机分组筛选");
+      await filter.click();
+      await page.getByRole("option", { name: "全部分组" }).click();
+      await page.locator('[data-notify-host="staging"]').waitFor();
+      const viewport = page.locator("[data-table-viewport]").last();
+      if (rowCount === 48) assert.equal(await rows.count(), rowCount);
+      else assert(await rows.count() < rowCount, "超过 48 行仍须虚拟化");
+      await filter.focus();
+      await viewport.evaluate(el => { el.scrollTop = 1050; });
+      await page.locator('[data-notify-host="demo-host-25"]').waitFor();
+      const focusedHost = () => page.evaluate(() => document.activeElement?.closest("tr")?.dataset.notifyHost);
+      await page.keyboard.press(tab);
+      assert.equal(await focusedHost(), "dev-build", section + " 从表前进入首行");
+      // 在表格后模拟一个焦点起点，反向 Tab 应从最后一台主机进入。
+      await viewport.evaluate(el => {
+        const end = document.createElement("span");
+        end.tabIndex = -1;
+        el.after(end);
+        end.focus({ preventScroll: true });
+      });
+      await page.keyboard.press("Shift+" + tab);
+      assert.equal(await focusedHost(), "staging", section + " 从表后进入末行");
+      await filter.click();
+      await page.getByRole("option", { name: "业务服务" }).click();
+      await page.locator('[data-notify-host="app-main"]').waitFor();
+      assert.equal(await rows.count(), 2, "筛选后清除原焦点行");
+      await filter.press(tab);
+      assert.equal(await focusedHost(), "app-main");
+    }
+  }
+  for (const variant of ["legacyControl", "javaOnly", "javaCollision", "javaRenamed", "javaRemoved"]) {
+    await page.goto(origin + "/scripts/host-shortcuts-qa.html?focus&fleet&subscriptions&theme=" + theme + "&" + variant);
+    await page.locator('html[data-history-reads="1"]').waitFor();
+    await page.evaluate(() => window._wails.dispatchWailsEvent({ name: "alert-open-host", data: { eventId: "fx0" } }));
+    await page.getByRole("button", { name: "调整订阅" }).first().click();
+    const host = page.locator('[data-notify-host="demo-host-85"]');
+    const service = host.getByRole("checkbox", { name: "demo-host-85 sapi-agent" });
+    if (variant === "legacyControl") {
+      await service.and(page.locator(":focus")).waitFor();
+    } else {
+      if (variant === "javaRemoved") {
+        await host.waitFor();
+        assert.equal(await host.locator("[data-java-key]:focus").count(), 0, "原规则已删除，不能聚焦同名的新规则");
+      } else {
+        const name = variant === "javaCollision" ? "sapi-agent" : "订单";
+        await host.getByText(name + " ≥ 1", { exact: true }).and(page.locator(":focus")).waitFor();
+      }
+      assert(!(await service.isChecked()), "Java 告警不能切换同名旧服务");
+      assert(!(await service.evaluate(el => el === document.activeElement)));
+    }
+    await page.getByRole("button", { name: "取消定位" }).click();
+    await page.getByRole("button", { name: "取消定位" }).waitFor({ state: "detached" });
   }
   await page.setViewportSize(size);
 }

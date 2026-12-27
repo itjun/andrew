@@ -7,7 +7,8 @@ import "@/react/styles/globals.css";
 
 const params = new URLSearchParams(location.search);
 Object.defineProperty(navigator, "platform", { configurable: true, value: params.get("os") === "win" ? "Win32" : "MacIntel" });
-const extraHosts = params.has("fleet") ? 90 : params.has("many") ? 24 : 0;
+const fleetSize = Number(params.get("fleet")) || 96;
+const extraHosts = params.has("fleet") ? fleetSize - 6 : params.has("many") ? 24 : 0;
 const names = ["dev-build", "app-main", "app-raven", "gateway", "docs", "staging", ...Array.from({ length: extraHosts }, (_, i) => `demo-host-${i + 1}`)];
 const systems = ["Ubuntu 22.04 LTS", "Debian 12", "Rocky Linux 9", "Alpine Linux", "CentOS Stream", "Fedora Linux"];
 const hosts = names.map((name) => ({ name, hostName: "example.invalid", user: "demo", port: "22", identityFile: "", proxyJump: "", proxyCommand: "", identityAgent: "", forwardAgent: false, hostKeyAlgos: "" }));
@@ -68,15 +69,33 @@ if (params.has("focus")) {
     detail: "", level: "warn", stage: "fire", channels: ["inApp"], metric: "", value: "", threshold: "",
     peak: "", service: "", read: true, at: now - index * 5000,
   }));
+  if (params.has("longHistory")) {
+    for (let i = 0; i < 140; i++) {
+      const id = "event-" + i;
+      const event = { ...messages[0], id, incidentId: id, host: id, at: now - 16000 - i * 5000 };
+      messages.push(event);
+      if (i === 120) messages.push({ ...event, id: id + "-up", state: "up", at: event.at + 2000 });
+    }
+  }
+  if (params.has("subscriptions")) {
+    Object.assign(messages[0], {
+      kind: params.has("legacyControl") ? "app:sapi-agent" : "app:java:orders",
+      host: "demo-host-85", service: params.has("javaOnly") ? "订单" : "sapi-agent",
+    });
+  }
   let reads = 0;
   Object.assign(api, {
+    markAlertsRead: async () => {},
     listAlertHistory: async () => {
       const request = ++reads;
       document.documentElement.dataset.historyReads = String(request);
       if (reads > 1) {
         await (window as typeof window & { readAlerts: () => Promise<void> }).readAlerts();
         const more = [...messages, { ...messages[0], id: "later", incidentId: "later", host: "cert-node", kind: "cert" }];
-        if (request === 4) more.push({ ...messages[0], id: "latest", incidentId: "latest", host: "latest-node" });
+        if (params.has("hostOnly")) more.push({
+          ...messages[0], id: "unread", incidentId: "unread", kind: "cert", read: request > (params.has("interrupt") ? 3 : 2),
+        });
+        if (request === 5) more.push({ ...messages[0], id: "latest", incidentId: "latest", host: "latest-node" });
         return more;
       }
       return messages;
@@ -285,8 +304,9 @@ if (params.has("subscriptions")) {
     app: { host: "demo-host-85", field: "sapi-agent" },
     metric: { host: "demo-host-52", field: "net" },
   });
-  updateSettings({ javaSubscriptions: [{
-    host: "demo-host-85", key: "orders", name: "订单", minimum: 1, grace: 15,
+  updateSettings({ hostAppNotifySubs: { "demo-host-85": [] }, javaSubscriptions: [{
+    host: "demo-host-85", key: params.has("javaRemoved") ? "new-orders" : "orders",
+    name: params.has("javaCollision") || params.has("javaRemoved") ? "sapi-agent" : "订单", minimum: 1, grace: 15,
     offline: true, shortage: true, recover: true, restart: false, legacy: "std", cutover: 100,
   }] });
 }

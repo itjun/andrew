@@ -59,13 +59,17 @@ export const ruleViews = {
   cert: createView("rules-cert", { scrollTop: 0 }),
 };
 
-type SubscriptionFocus = { host: string; field: string };
+type SubscriptionFocus = { host: string; field: string; javaKey?: string };
 export const useSubscriptionFocus = create<Partial<Record<NotifySource, SubscriptionFocus>>>(() => ({}));
 
 export function setSubscriptionFocus(source: NotifySource, incident?: Incident) {
   useSubscriptionFocus.setState({
     [source]: incident
-      ? { host: incident.host, field: source === "app" ? incident.service : incident.kind }
+      ? {
+          host: incident.host,
+          field: source === "app" ? incident.service : incident.kind,
+          javaKey: incident.kind.startsWith("app:java:") ? incident.kind.slice("app:java:".length) : undefined,
+        }
       : undefined,
   });
 }
