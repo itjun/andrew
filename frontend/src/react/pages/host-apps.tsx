@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { useSession } from "@/react/state/session";
-import { useHostConnections } from "@/react/lib/host-queries";
+import { CONNECTION_CHANGED, useHostConnections, watchInstancesQuery } from "@/react/lib/host-queries";
 import { isConnectionLost, isTimeout } from "@/react/lib/host-connection-error";
 import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery } from "@/react/lib/process-queries";
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
@@ -694,7 +694,7 @@ export function AppsPage({ host }: { host: string }) {
   const pendingConfig = useRef<{ before: string; submitted: string } | null>(null);
   const config = useForm({ resolver: zodResolver(watchSchema), defaultValues: { yaml: "" } });
   const originalConfig = config.formState.defaultValues?.yaml ?? "";
-  const [shutdownTarget, setShutdownTarget] = useState<InstRow | null>(null);
+  const [shutdownTarget, setShutdownTarget] = useState<(InstRow & { connectionId: string }) | null>(null);
   const shutdownLock = useRef(false);
   const shutdownKeys = processKeys(host, shutdownTarget?.pid);
   if (shutdownTarget) shutdownKeys.push(JSON.stringify(["shutdown", host, shutdownTarget.service, shutdownTarget.port, shutdownTarget.screen]));
@@ -712,12 +712,11 @@ export function AppsPage({ host }: { host: string }) {
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   const instances = useQuery({
-    queryKey: ["apps", host],
-    queryFn: () => api.agentWatchInstances(host),
+    ...watchInstancesQuery(host, connectionId),
     refetchInterval: 8000,
   });
   const status = useQuery({
-    queryKey: ["apps-status", host],
+    queryKey: ["apps-status", host, connectionId],
     queryFn: () => api.agentWatchStatus(host),
     refetchInterval: 8000,
   });
@@ -918,6 +917,11 @@ export function AppsPage({ host }: { host: string }) {
 
   const confirmShutdown = submitOnce(shutdownLock, async () => {
     if (!shutdownTarget) return;
+    if (!connectionId || shutdownTarget.connectionId !== connectionId) {
+      setShutdownTarget(null);
+      flash.showError(CONNECTION_CHANGED);
+      return;
+    }
     try {
       const req: agentapi.AppShutdownReq = {
         service: shutdownTarget.service,
@@ -925,7 +929,7 @@ export function AppsPage({ host }: { host: string }) {
         port: shutdownTarget.port,
         screen: shutdownTarget.screen,
       };
-      const r = await api.agentAppShutdown(host, req);
+      const r = await api.agentAppShutdown(host, req, shutdownTarget.connectionId);
       if (r.ok) {
         flash.showToast(r.msg || "已发起下架");
         setRefreshVersion(version => version + 1);
@@ -996,7 +1000,7 @@ export function AppsPage({ host }: { host: string }) {
             migrated={(name) => settings.javaSubscriptions.some((r) => r.host === host && r.legacy === name)}
             onToggleSubscribe={toggleSubscribe}
             onRowContextMenu={(row, position) => setChartMenu({ row, ...position })}
-            onShutdown={setShutdownTarget}
+            onShutdown={row => setShutdownTarget({ ...row, connectionId })}
           />
         ))}
         </div>

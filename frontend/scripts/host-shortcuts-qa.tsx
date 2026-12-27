@@ -132,10 +132,14 @@ if (params.has("apps")) {
       return { points };
     },
     agentRange: async () => ({ points }),
-    agentWatchInstances: async () => [{ service: "test-ops", group: "std", healthUp: true, runtime: "java", pid: 42, port: 8123, processUp: true, deployVer: "261001_01", screen: "demo", startTime: 0 }],
+    agentWatchInstances: async (host: string) => {
+      const service = hosts.find(item => item.name === host)?.hostName === "replacement.invalid" ? "new-ops" : "test-ops";
+      return [{ service, group: "std", healthUp: true, runtime: "java", pid: 42, port: 8123, processUp: true, deployVer: "261001_01", screen: "demo", startTime: 0 }];
+    },
     collectRuntimeProcs: async () => [{ pid: 42, identity: "boot:42:1", cpu: 1, mem: 2, rss: 1234567, elapsed: 60, user: "demo", args: "demo-worker", ports: [8123], entry: "demo.jar", deploy: "fixture" }],
     collectJavaDetail: async () => null,
-    agentAppShutdown: async () => ({ ok: false, msg: "模拟下架失败" }),
+    agentAppShutdown: (window as typeof window & { shutdownApp?: typeof api.agentAppShutdown }).shutdownApp
+      ?? (async () => ({ ok: false, msg: "模拟下架失败" })),
     killProcess: (window as typeof window & { endProcess: typeof api.killProcess }).endProcess,
   });
 }

@@ -20,6 +20,7 @@ import { AppChartsDialog, AppMenu, serviceNameColors } from "@/react/pages/host-
 import { MOTION_MS } from "@/react/lib/motion";
 import { cardSpring, useReducedMotionPreference } from "@/react/lib/card-motion";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { watchInstancesQuery } from "@/react/lib/host-queries";
 import { useSession } from "@/react/state/session";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { componentView, filterInstances, instanceKey, instancePath, javaSamples, listenPorts, type ProcessSample, uninstallPrompt, type ComponentView, type Instance } from "@/utils/componentMonitor";
@@ -299,6 +300,7 @@ export function AppStorePage({ host }: { host: string }) {
 
 function HostComponents({ host }: { host: string }) {
   const flash = useFlashMessage();
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
   const javaRules = useSettings(state => state.javaSubscriptions.filter(rule => rule.host === host));
   const [category, setCategory] = useState("all");
   const isReducedMotion = useReducedMotionPreference();
@@ -336,8 +338,7 @@ function HostComponents({ host }: { host: string }) {
   const isBunVisible = isDetail ? selected === "bun" || selected === "node"
     : data?.items?.some((item) => item.id === "bun" || item.id === "node");
   const bunWatch = useQuery({
-    queryKey: ["apps", host],
-    queryFn: () => api.agentWatchInstances(host),
+    ...watchInstancesQuery(host, connectionId),
     enabled: !!data?.supported && !!isBunVisible,
     refetchInterval: 10000,
     retry: false,

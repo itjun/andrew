@@ -13,6 +13,14 @@ export const agentLatestQuery = queryOptions({
   staleTime: Infinity,
 });
 
+// 应用页和组件页共用实例列表。同名主机换连接后，不能用旧列表生成新确认。
+export function watchInstancesQuery(host: string, connectionId: string) {
+  return queryOptions({
+    queryKey: ["apps", host, connectionId],
+    queryFn: () => api.agentWatchInstances(host),
+  });
+}
+
 // 每次打开重新检查。同名主机更换地址、账号或代理后，旧结果失效，连接配置本身不进缓存键。
 export function useHostConnections(hosts: readonly sshconfig.HostConfig[]) {
   const scope = useId();

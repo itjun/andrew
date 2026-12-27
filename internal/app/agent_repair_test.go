@@ -68,6 +68,8 @@ func TestHostActionsRejectReplacedConnection(t *testing.T) {
 	rejected("读取监视配置", err)
 	_, err = agent.AgentPutWatch("web", "services: []", first)
 	rejected("下发监视配置", err)
+	_, err = agent.AgentAppShutdown("web", agentcli.AppShutdownReq{Service: "test-ops", PID: 42}, first)
+	rejected("下架实例", err)
 }
 
 func TestAgentQueueRejectsReplacedConnection(t *testing.T) {

@@ -488,13 +488,33 @@ export async function checkProcessDetails(page, origin, theme) {
       assert.equal(writes.calls.length, start + 3, "超时后不能沿用旧 PID 重发信号");
     }
   }
+  const shutdown = await capture(page, "shutdownApp");
   await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&theme=" + theme);
-  await page.getByRole("button", { name: "下架", exact: true }).first().click();
-  await page.getByRole("button", { name: "确认下架", exact: true }).click();
+  const openShutdown = page.getByRole("button", { name: "下架", exact: true }).first();
+  const confirmShutdown = page.getByRole("button", { name: "确认下架", exact: true });
+  await openShutdown.click();
+  await confirmShutdown.dblclick();
+  const first = await shutdown.at(0);
+  assert(await confirmShutdown.isDisabled());
+  first.resolve({ ok: false, msg: "模拟下架失败" });
   const failure = page.getByText("模拟下架失败", { exact: true });
   await failure.waitFor();
   await page.waitForTimeout(1800);
   assert(await failure.isVisible(), "后台刷新不能清除下架错误");
+  await openShutdown.click();
+  await replaceConnection(page, "app-main");
+  await page.getByText("new-ops", { exact: true }).first().waitFor();
+  await confirmShutdown.press("Enter");
+  await page.getByText(/主机连接已变化/).first().waitFor();
+  assert.equal(shutdown.calls.length, 1, "旧确认不能下架新主机上同一 PID 的实例");
+  assert.equal(first.args[2], "qa-app-main");
+  await openShutdown.click();
+  await confirmShutdown.click();
+  const current = await shutdown.at(1);
+  assert.deepEqual(current.args, ["app-main", { service: "new-ops", pid: 42, port: 8123, screen: "demo" }, "next-app-main"]);
+  current.resolve({ ok: true });
+  await confirmShutdown.waitFor({ state: "detached" });
+  assert.equal(shutdown.calls.length, 2);
 
   const start = writes.calls.length;
   await page.goto(origin + "/scripts/interactions-qa.html?ops=local");

@@ -150,8 +150,9 @@ const apiImpl = {
   agentWatchInstances: (host: string) => arr(Agent.AgentWatchInstances(host)),
   agentAppShutdown: (
     host: string,
-    req: agentcli.AppShutdownReq
-  ): Promise<agentcli.AppShutdownResult> => must(Agent.AgentAppShutdown(host, req)),
+    req: agentcli.AppShutdownReq,
+    connectionId: string
+  ): Promise<agentcli.AppShutdownResult> => must(Agent.AgentAppShutdown(host, req, connectionId)),
   agentWatchRange: (
     host: string,
     service: string,

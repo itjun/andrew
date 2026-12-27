@@ -21,8 +21,8 @@ import * as $models from "./models.js";
 /**
  * AgentAppShutdown 下线单个 Java 实例（SIGTERM → 轮询 → SIGKILL → screen quit）
  */
-export function AgentAppShutdown(host: string, req: agentcli$0.AppShutdownReq): $CancellablePromise<agentcli$0.AppShutdownResult> {
-    return $Call.ByID(201804065, host, req);
+export function AgentAppShutdown(host: string, req: agentcli$0.AppShutdownReq, connectionID: string): $CancellablePromise<agentcli$0.AppShutdownResult> {
+    return $Call.ByID(201804065, host, req, connectionID);
 }
 
 /**

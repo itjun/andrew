@@ -55,8 +55,8 @@ func (s *Agent) AgentWatchInstances(host string) ([]agentcli.JavaAppInstance, er
 }
 
 // AgentAppShutdown 下线单个 Java 实例（SIGTERM → 轮询 → SIGKILL → screen quit）
-func (s *Agent) AgentAppShutdown(host string, req agentcli.AppShutdownReq) (agentcli.AppShutdownResult, error) {
-	cli, err := s.agentPool.Get(host)
+func (s *Agent) AgentAppShutdown(host string, req agentcli.AppShutdownReq, connectionID string) (agentcli.AppShutdownResult, error) {
+	cli, _, err := s.resolveTarget(host, connectionID)
 	if err != nil {
 		return agentcli.AppShutdownResult{}, err
 	}
