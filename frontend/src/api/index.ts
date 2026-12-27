@@ -326,9 +326,9 @@ const apiImpl = {
   /** 按需读取单个本机进程的文件描述符资源 */
   localAppsResources: (pid: number): Promise<localapps.ResourceSnapshot> =>
     must(LocalApps.Resources(pid)),
-  /** 结束本机进程；force=true 发 SIGKILL */
-  localAppsKill: async (pid: number, force: boolean): Promise<void> => {
-    await LocalApps.Kill(pid, force);
+  /** 启动标识与本机采集结果一致时才允许结束进程。 */
+  localAppsKill: async (pid: number, force: boolean, identity: string): Promise<void> => {
+    await LocalApps.Kill(pid, force, identity);
   },
 
   /** 本机系统概览 */

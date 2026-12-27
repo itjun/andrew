@@ -59,6 +59,7 @@ export interface AppNode {
  * ProcNode 单个运行时进程。
  */
 export interface ProcNode {
+    "identity"?: string;
     "pid": number;
     "ppid": number;
     "user": string;

@@ -129,15 +129,28 @@ func Resources(pid int) (*ResourceSnapshot, error) {
 	return listProcResources(pid)
 }
 
-// Kill 结束本机进程；force 为 true 时强杀。属主校验由平台实现负责。
-func Kill(pid int, force bool) error {
-	if pid <= 0 {
+// 启动时间使用平台提供的原始精度。字符串避免跨 Wails 边界时丢失低位。
+func processIdentity(pid int, started int64) string {
+	if started <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", pid, started)
+}
+
+var errProcessChanged = fmt.Errorf("进程已变化或已退出，请重新选择")
+
+// Kill 由各平台在发出信号前核对进程属主和启动标识。
+func Kill(pid int, force bool, identity string) error {
+	if pid <= 0 || pid > 1<<31-1 {
 		return fmt.Errorf("非法 PID")
 	}
 	if pid == os.Getpid() {
 		return fmt.Errorf("不能结束本程序自身")
 	}
-	return killProc(pid, force)
+	if identity == "" {
+		return fmt.Errorf("无法核对进程启动标识，请刷新后重新选择")
+	}
+	return killProc(pid, force, identity)
 }
 
 // detectGoInfo 无名进程查 Go buildinfo（带 15s 路径缓存），并写入 Extra。

@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 const nettopIdleStop = 60 * time.Second
@@ -31,6 +32,15 @@ func collectProcs(now time.Time) ([]RawProc, []string, error) {
 	ensureNettopLocked()
 	warnings := []string{}
 
+	// 在 ps 前一次性记录本用户的进程，采集期间出现的新 PID 没有可用于结束的标识。
+	entries, identityErr := unix.SysctlKinfoProcSlice("kern.proc.uid", os.Getuid())
+	identities := make(map[int]string, len(entries))
+	if identityErr != nil {
+		warnings = append(warnings, "读取进程启动标识失败: "+identityErr.Error())
+	}
+	for i := range entries {
+		identities[int(entries[i].Proc.P_pid)] = darwinIdentity(&entries[i])
+	}
 	psList, err := listPSProcesses()
 	if err != nil {
 		return nil, nil, err
@@ -58,6 +68,7 @@ func collectProcs(now time.Time) ([]RawProc, []string, error) {
 		}
 		rp := RawProc{
 			PID:         base.pid,
+			Identity:    identities[base.pid],
 			PPID:        base.ppid,
 			User:        base.user,
 			CPU:         base.cpu,
@@ -113,6 +124,7 @@ func fillProcCwds(kept []*RawProc) {
 
 // collectProcDetail macOS：单进程基础字段，并经 fd 表强刷 cwd / 监听地址。
 func collectProcDetail(pid int, now time.Time) (*RawProc, error) {
+	info, _ := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	psList, err := listPSProcesses()
 	if err != nil {
 		return nil, err
@@ -141,6 +153,7 @@ func collectProcDetail(pid int, now time.Time) (*RawProc, error) {
 
 	rp := &RawProc{
 		PID:         base.pid,
+		Identity:    darwinIdentity(info),
 		PPID:        base.ppid,
 		User:        base.user,
 		CPU:         base.cpu,
@@ -188,39 +201,31 @@ func collectProcDetail(pid int, now time.Time) (*RawProc, error) {
 	return rp, nil
 }
 
-// killProc macOS：仅允许当前用户的进程；SIGTERM / SIGKILL。
-func killProc(pid int, force bool) error {
-	cur, err := user.Current()
-	if err != nil {
-		return fmt.Errorf("获取当前用户失败: %w", err)
+func darwinIdentity(info *unix.KinfoProc) string {
+	if info == nil {
+		return ""
 	}
-	psList, err := listPSProcesses()
-	if err != nil {
-		return err
-	}
-	var target *psRow
-	for i := range psList {
-		if psList[i].pid == pid {
-			target = &psList[i]
-			break
-		}
-	}
-	if target == nil {
-		return fmt.Errorf("进程不存在: %d", pid)
-	}
-	if target.user != cur.Username {
-		return fmt.Errorf("只能结束当前用户(%s)的进程，目标属主为 %s", cur.Username, target.user)
-	}
+	start := info.Proc.P_starttime
+	return processIdentity(int(info.Proc.P_pid), start.Sec*1_000_000+int64(start.Usec))
+}
 
+// macOS 从同一份内核快照核对属主和启动时刻，紧接着发信号。
+func killProc(pid int, force bool, identity string) error {
 	sig := syscall.SIGTERM
 	if force {
 		sig = syscall.SIGKILL
 	}
-	proc, err := os.FindProcess(pid)
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {
-		return err
+		return fmt.Errorf("无法核对进程 %d，请刷新后重新选择: %w", pid, err)
 	}
-	return proc.Signal(sig)
+	if darwinIdentity(info) != identity {
+		return errProcessChanged
+	}
+	if info.Eproc.Ucred.Uid != uint32(os.Getuid()) {
+		return fmt.Errorf("只能结束当前用户的进程")
+	}
+	return syscall.Kill(pid, sig)
 }
 
 // cleanupScanHistory macOS：速率历史由公共流程清理，无平台缓存。

@@ -1,7 +1,9 @@
 import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
-import { selectableTableFeatures } from "@/utils/tableFeatures";
+import { rowMenu } from "@/react/components/ui/action-menu";
+import { isTimeout } from "@/react/lib/host-connection-error";
+import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { expandedTableFeatures, selectableTableFeatures } from "@/utils/tableFeatures";
 import {
-  createExpandedRowModel, rowExpandingFeature,
   sortFn_basic, tableFeatures, useTable, type ColumnDef, type SortingState,
 } from "@tanstack/react-table";
 import { TableRow, TableCell, Table, TableHeader, TableHead, TableBody, VirtualTableBody, type VirtualRowProps } from "@/react/components/ui/table";
@@ -12,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type localapps } from "@/api";
 import {
   LocalAppContextMenu,
+  missingIdentityTip,
   type LocalAppMenuTarget,
 } from "@/react/components/local-app-context-menu";
 import { Button } from "@/react/components/ui/button";
@@ -36,7 +39,8 @@ import {
 import { LOCAL_LANG_OPTIONS, localLangLabel } from "@/utils/localLang";
 import { appBundlePath, LocalAppIcon } from "./app-icon";
 
-type KillTarget = { pid: number; name?: string; cmd?: string };
+type KillTarget = Pick<localapps.ProcNode, "pid" | "identity" | "cmd">;
+type IdentifiedTarget = KillTarget & { identity: string };
 type TreeRow = {
   id: string;
   kind: "app" | "proc";
@@ -66,7 +70,7 @@ type TreeRow = {
 
 const appFeatures = tableFeatures({
   ...selectableTableFeatures,
-  rowExpandingFeature, expandedRowModel: createExpandedRowModel(),
+  ...expandedTableFeatures,
 });
 const appCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 // 只给应用提供排序值。展开的子进程始终按扫描顺序展示。
@@ -119,7 +123,7 @@ function formatIoPair(row: TreeRow, kind: "disk" | "net") {
 
 function procToRow(p: localapps.ProcNode, runtime: string): TreeRow {
   return {
-    id: `proc:${p.pid}`,
+    id: `proc:${p.pid}:${p.identity ?? ""}`,
     kind: "proc",
     name: baseName(p.exe) || `pid-${p.pid}`,
     typeLabel: "进程",
@@ -141,26 +145,14 @@ function procToRow(p: localapps.ProcNode, runtime: string): TreeRow {
     confidence: p.confidence,
     evidence: p.evidence || [],
     proc: p,
-    killTargets:
-      p.pid && !isSelfProc(p)
-        ? [
-            {
-              pid: p.pid,
-              name: baseName(p.exe) || `pid-${p.pid}`,
-              cmd: p.cmd || "",
-            },
-          ]
-        : [],
+    killTargets: p.pid && !isSelfProc(p) ? [p] : [],
   };
 }
 
 function appToRow(a: localapps.AppNode): TreeRow {
   const procs = a.procs || [];
   const children = procs.map((p) => procToRow(p, a.runtime));
-  const killTargets: KillTarget[] = [];
-  for (const c of children) {
-    killTargets.push(...c.killTargets);
-  }
+  const killTargets = children.flatMap(child => child.killTargets);
   const portSet = new Set<number>();
   for (const c of children) {
     for (const port of c.ports) {
@@ -214,7 +206,7 @@ function filterTree(rows: TreeRow[], q: string): TreeRow[] {
     if (selfHit) {
       out.push(row);
     } else if (filteredChildren.length) {
-      out.push({ ...row, children: filteredChildren });
+      out.push({ ...row, children: filteredChildren, killTargets: filteredChildren.flatMap(child => child.killTargets) });
     }
   }
   return out;
@@ -229,21 +221,24 @@ export function LocalAppsPage() {
   if (detail) lastDetailRef.current = detail;
   const shownDetail = detail ?? lastDetailRef.current;
   const [menu, setMenu] = useState<LocalAppMenuTarget | null>(null);
-  const [killTargets, setKillTargets] = useState<KillTarget[]>([]);
+  const [killTargets, setKillTargets] = useState<IdentifiedTarget[]>([]);
   const [forceKill, setForceKill] = useState(false);
   const killLock = useRef(false);
   const killKeys = killTargets.map(target => "local-process:" + target.pid);
   const isKilling = useIsSubmitting(killKeys);
-  const [killError, setKillError] = useState("");
+  const flash = useFlashMessage();
 
   const query = useQuery({
     queryKey: ["local-apps"],
     queryFn: () => api.localAppsScan(),
     refetchInterval: 5000,
+    networkMode: "always",
+    retry: false,
   });
 
   const resourcesQuery = useQuery({
-    queryKey: ["local-app-resources", detail?.pid],
+    queryKey: ["local-app-resources", detail?.pid, detail?.identity],
+    networkMode: "always",
     queryFn: () => api.localAppsResources(detail!.pid),
     enabled: detail !== null,
     retry: false,
@@ -318,11 +313,16 @@ export function LocalAppsPage() {
   });
   const flatRows = table.getRowModel().rows;
   // 展开后的识别依据独占一行，和子进程一起计入滚动高度。
-  const lines = useMemo(() => flatRows.flatMap((item) => {
-    const line = { item, isEvidence: false };
-    return item.original.kind === "app" && item.getIsExpanded()
-      ? [line, { item, isEvidence: true }] : [line];
-  }), [flatRows]);
+  const { lines, focusableRows } = useMemo(() => {
+    const lines: { item: typeof flatRows[number]; isEvidence: boolean }[] = [];
+    const focusableRows: number[] = [];
+    for (const item of flatRows) {
+      if (item.original.proc || item.getCanExpand()) focusableRows.push(lines.length);
+      lines.push({ item, isEvidence: false });
+      if (item.original.kind === "app" && item.getIsExpanded()) lines.push({ item, isEvidence: true });
+    }
+    return { lines, focusableRows };
+  }, [flatRows]);
   const selectedRow = table.getCoreRowModel().rowsById[table.getSelectedRowIds()[0]]?.original;
 
   useEffect(() => {
@@ -340,40 +340,75 @@ export function LocalAppsPage() {
     setDetail(proc);
   }
 
+  const selectedTargets = selectedRow?.killTargets ?? [];
+  const isMissingIdentity = selectedTargets.some(target => !target.identity);
+  const isTargetBusy = useIsSubmitting((menu ? [menu.proc] : selectedTargets).map(target => "local-process:" + target.pid));
+  const isKillDisabled = isTargetBusy || !query.isSuccess || !query.isFetchedAfterMount;
+
   function openKill(targets: KillTarget[]) {
+    if (killLock.current || isKillDisabled || !targets.length) return;
+    if (!targets.every((target): target is IdentifiedTarget => !!target.identity)) return;
     setForceKill(false);
-    setKillError("");
     setKillTargets(targets);
+  }
+
+  function resetKill() {
+    setKillTargets([]);
+    table.resetRowSelection();
+    setMenu(null);
+    setDetail(null);
   }
 
   const confirmKill = submitOnce(killLock, async () => {
     if (!killTargets.length) return;
-    setKillError("");
-    const failed: KillTarget[] = [];
+    flash.clearError();
+    // 整批核对完再发第一个信号。后端在实际操作前还会核对一次。
+    try {
+      const { data } = await query.refetch({ throwOnError: true });
+      const current = new Map<number, string>();
+      for (const app of data?.apps ?? []) {
+        for (const proc of app.procs ?? []) {
+          if (proc.identity && !isSelfProc(proc)) current.set(proc.pid, proc.identity);
+        }
+      }
+      if (killTargets.some(target => current.get(target.pid) !== target.identity)) {
+        resetKill();
+        flash.showError("进程已变化或已退出，请重新选择");
+        return;
+      }
+    } catch (error) {
+      resetKill();
+      flash.showError(formatErr(error));
+      return;
+    }
+
+    const failed: IdentifiedTarget[] = [];
     let lastError = "";
     for (const target of killTargets) {
       try {
-        await api.localAppsKill(target.pid, forceKill);
+        await api.localAppsKill(target.pid, forceKill, target.identity);
       } catch (error) {
-        failed.push(target);
         lastError = formatErr(error);
+        if (isTimeout(lastError) || lastError.includes("重新选择")) {
+          // 信号可能已送达，停止本批，回读完成后也必须重新选择。
+          resetKill();
+          flash.showError(lastError);
+          await query.refetch();
+          return;
+        }
+        failed.push(target);
       }
     }
-    // 只允许重试失败项，避免再次向已成功处理的 PID 发送信号。
-    setKillTargets(failed);
     const completed = killTargets.length - failed.length;
-    if (!completed) {
-      setKillError(lastError);
-      return;
-    }
     if (failed.length) {
-      setKillError(`已结束 ${completed}/${killTargets.length}。其余失败，${lastError}`);
+      setKillTargets(failed);
+      flash.showError(completed ? `已结束 ${completed}/${killTargets.length}。其余失败，${lastError}` : lastError);
+    } else {
+      resetKill();
     }
-    setDetail(null);
-    await query.refetch();
+    if (completed) await query.refetch();
   }, killKeys);
 
-  const canKillSelected = (selectedRow?.killTargets || []).length > 0;
   const killButtonLabel =
     selectedRow?.kind === "app" ? "结束应用" : "结束进程";
 
@@ -427,22 +462,17 @@ export function LocalAppsPage() {
             ? "h-table-row cursor-pointer border-b border-line bg-item-selected text-item-selected-text"
             : "h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
         }
-        onClick={() => item.toggleSelected(true)}
+        onClick={() => { if (!killLock.current) item.toggleSelected(true); }}
         onDoubleClick={() => {
           if (hasChildren) item.toggleExpanded();
           else if (row.proc) loadDetail(row.proc);
         }}
-        onContextMenu={(event) => {
-          if (!row.proc) return;
-          event.preventDefault();
-          setMenu({
-            x: event.clientX,
-            y: event.clientY,
-            appName: item.getParentRow()?.original.name || row.name,
-            runtime: row.runtime || "",
-            proc: row.proc,
-          });
-        }}
+        {...(row.proc && rowMenu(position => setMenu({
+          ...position,
+          appName: item.getParentRow()?.original.name || row.name,
+          runtime: row.runtime || "",
+          proc: row.proc!,
+        })))}
       >
         <TableCell className="px-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -509,8 +539,10 @@ export function LocalAppsPage() {
         <>
           <Button
             size="sm"
-            disabled={!canKillSelected}
-            onClick={() => openKill(selectedRow?.killTargets || [])}
+            disabled={!selectedTargets.length || isMissingIdentity || isKillDisabled}
+            data-tip={isMissingIdentity ? missingIdentityTip : undefined}
+            className="disabled:data-tip:pointer-events-auto"
+            onClick={() => openKill(selectedTargets)}
           >
             {killButtonLabel}
           </Button>
@@ -603,7 +635,7 @@ export function LocalAppsPage() {
                 <TableHead className="w-24 px-2">运行时长</TableHead>
               </TableRow>
             </TableHeader>
-            <VirtualTableBody rows={lines} colSpan={9}
+            <VirtualTableBody rows={lines} colSpan={9} focusableRows={focusableRows}
               empty={
                 <TableRow className="h-table-row border-b border-line">
                   <TableCell className="px-3 text-muted" colSpan={9}>
@@ -829,15 +861,8 @@ export function LocalAppsPage() {
         menu={menu}
         onClose={() => setMenu(null)}
         onDetail={loadDetail}
-        onKill={(proc) => {
-          openKill([
-            {
-              pid: proc.pid,
-              name: baseName(proc.exe) || `pid-${proc.pid}`,
-              cmd: proc.cmd || "",
-            },
-          ]);
-        }}
+        isKillDisabled={isKillDisabled}
+        onKill={(proc) => openKill([proc])}
       />
 
       <ConfirmDialog
@@ -854,7 +879,6 @@ export function LocalAppsPage() {
         <Checkbox className="mt-3" disabled={isKilling} checked={forceKill} onChange={setForceKill}>
           强制结束（SIGKILL；默认发送 SIGTERM）
         </Checkbox>
-        {killError && <Notice text={killError} />}
       </ConfirmDialog>
     </Page>
   );

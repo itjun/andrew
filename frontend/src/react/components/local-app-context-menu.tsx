@@ -1,13 +1,14 @@
 import { Separator } from "@/react/components/ui/separator";
-import { ActionMenu, MenuItem } from "./ui/action-menu";
+import { ActionMenu, MenuItem, type MenuPosition } from "./ui/action-menu";
 import type { localapps } from "@/api";
-import { copyText } from "@/utils/clipboard";
-import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
+import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { formatBytes, formatDurationLong } from "@/utils/format";
 import { localLangLabel } from "@/utils/localLang";
 
-export type LocalAppMenuTarget = {
-  x: number;
-  y: number;
+export const missingIdentityTip = "无法核对进程启动标识，请刷新后重新选择";
+
+export type LocalAppMenuTarget = MenuPosition & {
   appName: string;
   runtime: string;
   proc: localapps.ProcNode;
@@ -18,12 +19,15 @@ export function LocalAppContextMenu({
   onClose,
   onDetail,
   onKill,
+  isKillDisabled,
 }: {
+  isKillDisabled: boolean;
   menu: LocalAppMenuTarget | null;
   onClose: () => void;
   onDetail: (proc: localapps.ProcNode) => void;
   onKill: (proc: localapps.ProcNode) => void;
 }) {
+  const flash = useFlashMessage();
   if (!menu) return null;
   const current = menu;
   const proc = current.proc;
@@ -34,10 +38,14 @@ export function LocalAppContextMenu({
   const isSelf = proc.extra?.self === "1";
   const canKill = !!proc.pid && !isSelf;
 
-  async function copyAll() {
+  function copy(value: string) {
+    onClose();
+    void copyWithFeedback(value, flash);
+  }
+
+  function copyAll() {
     const appName = current.appName;
     const runtime = current.runtime;
-    onClose();
     const lines = [
       `### 进程 ${appName || proc.pid}`,
       `- PID / PPID: ${proc.pid ?? "—"} / ${proc.ppid ?? "—"}`,
@@ -59,35 +67,11 @@ export function LocalAppContextMenu({
         }
       }
     }
-    try {
-      await copyText(lines.join("\n"));
-    } catch (error) {
-      console.error(`复制失败: ${formatErr(error)}`);
-    }
-  }
-
-  async function copyStart() {
-    onClose();
-    if (!startCmd) return;
-    try {
-      await copyText(startCmd);
-    } catch (error) {
-      console.error(`复制失败: ${formatErr(error)}`);
-    }
-  }
-
-  async function copyCd() {
-    onClose();
-    if (!cdAndCmd) return;
-    try {
-      await copyText(cdAndCmd);
-    } catch (error) {
-      console.error(`复制失败: ${formatErr(error)}`);
-    }
+    copy(lines.join("\n"));
   }
 
   return (
-    <ActionMenu x={menu.x} y={menu.y} onClose={onClose} className="[&_button]:h-9 [&_button:disabled]:opacity-40">
+    <ActionMenu x={menu.x} y={menu.y} anchor={menu.anchor} onClose={onClose} className="[&_button]:h-9 [&_button:disabled]:opacity-40">
       <MenuItem
         label="查看详情"
         onClick={() => {
@@ -96,16 +80,16 @@ export function LocalAppContextMenu({
         }}
       />
       <Separator className="my-1" />
-      <MenuItem label="复制全部信息" onClick={() => void copyAll()} />
+      <MenuItem label="复制全部信息" onClick={copyAll} />
       <MenuItem
         label="复制启动命令"
         disabled={!startCmd}
-        onClick={() => void copyStart()}
+        onClick={() => copy(startCmd)}
       />
       <MenuItem
         label="复制 cd && cmd"
         disabled={!cdAndCmd}
-        onClick={() => void copyCd()}
+        onClick={() => copy(cdAndCmd)}
       />
       {canKill ? (
         <>
@@ -113,6 +97,9 @@ export function LocalAppContextMenu({
           <MenuItem
             label="结束进程"
             danger
+            disabled={isKillDisabled || !proc.identity}
+            tip={proc.identity ? undefined : missingIdentityTip}
+            className="disabled:data-tip:pointer-events-auto"
             onClick={() => {
               onKill(proc);
               onClose();

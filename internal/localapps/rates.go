@@ -2,16 +2,14 @@ package localapps
 
 import "time"
 
-// 速率差分（macOS / Windows 共用）：进程级 IO 计数在两次扫描间做差算速率。
+// 速率差分：进程级 IO 计数在两次扫描间做差算速率。
 type rateSample struct {
-	at             time.Time
-	diskRead       uint64
-	diskWrite      uint64
-	netIn          uint64
-	netOut         uint64
-	diskReadKnown  bool
-	diskWriteKnown bool
-	netKnown       bool
+	identity  string
+	at        time.Time
+	diskRead  uint64
+	diskWrite uint64
+	netIn     uint64
+	netOut    uint64
 }
 
 var rateHistory = map[int]rateSample{}
@@ -19,18 +17,16 @@ var rateHistory = map[int]rateSample{}
 func applyRates(rp *RawProc, now time.Time) {
 	prev, ok := rateHistory[rp.PID]
 	sample := rateSample{
-		at:             now,
-		diskRead:       rp.DiskRead,
-		diskWrite:      rp.DiskWrite,
-		netIn:          rp.NetIn,
-		netOut:         rp.NetOut,
-		diskReadKnown:  true,
-		diskWriteKnown: true,
-		netKnown:       true,
+		identity:  rp.Identity,
+		at:        now,
+		diskRead:  rp.DiskRead,
+		diskWrite: rp.DiskWrite,
+		netIn:     rp.NetIn,
+		netOut:    rp.NetOut,
 	}
 	rateHistory[rp.PID] = sample
 
-	if !ok || prev.at.IsZero() {
+	if !ok || prev.identity != rp.Identity || prev.at.IsZero() {
 		rp.RateKnown = false
 		return
 	}

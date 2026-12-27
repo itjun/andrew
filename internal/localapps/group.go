@@ -10,6 +10,7 @@ import (
 // RawProc 分组前的原始进程（由扫描器填充；IsGo 由调用方根据 buildinfo 判定）。
 type RawProc struct {
 	PID             int
+	Identity        string
 	PPID            int
 	User            string
 	Kind            string
@@ -361,6 +362,7 @@ func rawToProcNode(rp *RawProc, runtime string) ProcNode {
 
 	return ProcNode{
 		PID:             rp.PID,
+		Identity:        rp.Identity,
 		PPID:            rp.PPID,
 		User:            rp.User,
 		Kind:            rp.Kind,

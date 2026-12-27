@@ -130,8 +130,9 @@ func procNetBytes(pid int) netPair {
 }
 
 type linuxCPUSample struct {
-	cpuSec float64
-	at     time.Time
+	started int64
+	cpuSec  float64
+	at      time.Time
 }
 
 // collectProcs Linux：/proc 全量进程，只保留当前用户的；CPU 按两次扫描差分。
@@ -164,48 +165,54 @@ func collectProcs(now time.Time) ([]RawProc, []string, error) {
 		cwd, _ := p.Cwd()
 
 		rp := RawProc{
-			PID:     int(pid),
-			User:    lookupUIDName(uids[0]),
-			Comm:    comm,
-			Exe:     exe,
-			Cwd:     cwd,
-			Cmd:     strings.Join(args, " "),
-			Args:    args,
-			Extra:   map[string]string{},
-			CPU:     linuxProcCPUPercent(p, int(pid), now),
-			Threads: linuxThreads(int(pid), now),
+			PID:   int(pid),
+			User:  lookupUIDName(uids[0]),
+			Comm:  comm,
+			Exe:   exe,
+			Cwd:   cwd,
+			Cmd:   strings.Join(args, " "),
+			Args:  args,
+			Extra: map[string]string{},
 		}
-		rp.ThreadCount = len(rp.Threads)
-		if rp.ThreadCount == 0 {
-			if n, err := p.NumThreads(); err == nil && n > 0 {
-				rp.ThreadCount = int(n)
-			} else {
-				rp.ThreadCount = 1
-			}
-		}
-		if mi, err := p.MemoryInfo(); err == nil && mi != nil {
-			rp.RSS = mi.RSS
-		}
-		if ct, err := p.CreateTime(); err == nil && ct > 0 {
-			if up := time.Now().Unix() - ct/1000; up > 0 {
-				rp.Elapsed = uint64(up)
-			}
-		}
-		if io, err := p.IOCounters(); err == nil && io != nil {
-			rp.DiskRead = io.ReadBytes
-			rp.DiskWrite = io.WriteBytes
-		}
-		if nb := procNetBytes(rp.PID); nb.in > 0 || nb.out > 0 {
-			rp.NetIn = nb.in
-			rp.NetOut = nb.out
-		}
+		fillLinuxUsage(p, &rp, now)
 		raws = append(raws, rp)
 	}
 	return raws, warnings, nil
 }
 
+func fillLinuxUsage(p *process.Process, rp *RawProc, now time.Time) {
+	rp.Threads = linuxThreads(rp.PID, now)
+	rp.ThreadCount = len(rp.Threads)
+	if rp.ThreadCount == 0 {
+		if n, err := p.NumThreads(); err == nil && n > 0 {
+			rp.ThreadCount = int(n)
+		} else {
+			rp.ThreadCount = 1
+		}
+	}
+	if mi, err := p.MemoryInfo(); err == nil && mi != nil {
+		rp.RSS = mi.RSS
+	}
+	ct, err := p.CreateTime()
+	if err == nil && ct > 0 {
+		rp.Identity = processIdentity(rp.PID, ct)
+		if up := now.Unix() - ct/1000; up > 0 {
+			rp.Elapsed = uint64(up)
+		}
+	}
+	rp.CPU = linuxProcCPUPercent(p, rp.PID, ct, now)
+	if io, err := p.IOCounters(); err == nil && io != nil {
+		rp.DiskRead = io.ReadBytes
+		rp.DiskWrite = io.WriteBytes
+	}
+	if nb := procNetBytes(rp.PID); nb.in > 0 || nb.out > 0 {
+		rp.NetIn = nb.in
+		rp.NetOut = nb.out
+	}
+}
+
 // linuxProcCPUPercent CPU 时间增量 / 实际经过时间（可超 100%，与 ps / Windows 口径一致）。
-func linuxProcCPUPercent(p *process.Process, pid int, now time.Time) float64 {
+func linuxProcCPUPercent(p *process.Process, pid int, started int64, now time.Time) float64 {
 	t, err := p.Times()
 	if err != nil || t == nil {
 		return 0
@@ -214,8 +221,8 @@ func linuxProcCPUPercent(p *process.Process, pid int, now time.Time) float64 {
 	linuxCPUMu.Lock()
 	defer linuxCPUMu.Unlock()
 	prev, ok := linuxCPUPrev[pid]
-	linuxCPUPrev[pid] = linuxCPUSample{cpuSec: cur, at: now}
-	if !ok {
+	linuxCPUPrev[pid] = linuxCPUSample{started: started, cpuSec: cur, at: now}
+	if !ok || prev.started != started {
 		return 0
 	}
 	dt := now.Sub(prev.at).Seconds()
@@ -651,42 +658,17 @@ func collectProcDetail(pid int, now time.Time) (*RawProc, error) {
 	cwd, _ := p.Cwd()
 
 	rp := &RawProc{
-		PID:     pid,
-		PPID:    ppidLinux(p),
-		User:    lookupUIDName(uids[0]),
-		Comm:    comm,
-		Exe:     exe,
-		Cwd:     cwd,
-		Cmd:     strings.Join(args, " "),
-		Args:    args,
-		Extra:   map[string]string{},
-		CPU:     linuxProcCPUPercent(p, pid, now),
-		Threads: linuxThreads(pid, now),
+		PID:   pid,
+		PPID:  ppidLinux(p),
+		User:  lookupUIDName(uids[0]),
+		Comm:  comm,
+		Exe:   exe,
+		Cwd:   cwd,
+		Cmd:   strings.Join(args, " "),
+		Args:  args,
+		Extra: map[string]string{},
 	}
-	rp.ThreadCount = len(rp.Threads)
-	if rp.ThreadCount == 0 {
-		if n, err := p.NumThreads(); err == nil && n > 0 {
-			rp.ThreadCount = int(n)
-		} else {
-			rp.ThreadCount = 1
-		}
-	}
-	if mi, err := p.MemoryInfo(); err == nil && mi != nil {
-		rp.RSS = mi.RSS
-	}
-	if ct, err := p.CreateTime(); err == nil && ct > 0 {
-		if up := time.Now().Unix() - ct/1000; up > 0 {
-			rp.Elapsed = uint64(up)
-		}
-	}
-	if io, err := p.IOCounters(); err == nil && io != nil {
-		rp.DiskRead = io.ReadBytes
-		rp.DiskWrite = io.WriteBytes
-	}
-	if nb := procNetBytes(pid); nb.in > 0 || nb.out > 0 {
-		rp.NetIn = nb.in
-		rp.NetOut = nb.out
-	}
+	fillLinuxUsage(p, rp, now)
 	listeners, _ := collectListeners([]int{pid})
 	rp.ListenAddresses = listeners[pid]
 	for _, address := range rp.ListenAddresses {
@@ -710,7 +692,13 @@ func ppidLinux(p *process.Process) int {
 }
 
 // killProc Linux：仅允许当前用户的进程；SIGTERM / SIGKILL。
-func killProc(pid int, force bool) error {
+func killProc(pid int, force bool, identity string) error {
+	// 与 Agent 一样先拿 pidfd。复核后即使 PID 被复用，也不能把信号发给新进程。
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		return errProcessChanged
+	}
+	defer proc.Release()
 	statusPath := filepath.Join("/proc", strconv.Itoa(pid), "status")
 	b, err := os.ReadFile(statusPath)
 	if err != nil {
@@ -727,8 +715,20 @@ func killProc(pid int, force bool) error {
 	if force {
 		sig = syscall.SIGKILL
 	}
-	if err := syscall.Kill(pid, sig); err != nil {
-		return fmt.Errorf("结束进程失败: %w", err)
+	current, err := process.NewProcess(int32(pid))
+	if err != nil {
+		return errProcessChanged
+	}
+	start, err := current.CreateTime()
+	if err != nil || processIdentity(pid, start) != identity {
+		return errProcessChanged
+	}
+	var signalErr error
+	if err := proc.WithHandle(func(_ uintptr) { signalErr = proc.Signal(sig) }); err != nil {
+		return fmt.Errorf("系统无法锁定该进程，已取消操作: %w", err)
+	}
+	if signalErr != nil {
+		return fmt.Errorf("结束进程失败: %w", signalErr)
 	}
 	return nil
 }

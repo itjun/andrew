@@ -19,6 +19,7 @@ var (
 
 // procCPUSample 单轮扫描内的进程 CPU 时间，供下一轮差分。
 type procCPUSample struct {
+	started  int64
 	cpu100ns uint64
 	at       time.Time
 }
@@ -59,6 +60,7 @@ func collectProcs(now time.Time) ([]RawProc, []string, error) {
 
 		rp := RawProc{
 			PID:         p.PID,
+			Identity:    processIdentity(p.PID, p.CreateTime),
 			PPID:        p.PPID,
 			User:        owner,
 			CPU:         procCPUPercent(p, now),
@@ -133,6 +135,7 @@ func collectProcDetail(pid int, now time.Time) (*RawProc, error) {
 
 	rp := &RawProc{
 		PID:         base.PID,
+		Identity:    processIdentity(base.PID, base.CreateTime),
 		PPID:        base.PPID,
 		User:        owner,
 		CPU:         procCPUPercent(base, now),
@@ -185,31 +188,48 @@ func listProcResources(pid int) (*ResourceSnapshot, error) {
 
 // killProc Windows：force=false 时先向窗口投递 WM_CLOSE 优雅关闭，
 // 无窗口或未退出时报错提示改用强制结束；force=true 直接 TerminateProcess。
-func killProc(pid int, force bool) error {
-	currentUser := currentUserName()
-	owner := processOwner(pid)
+func killProc(pid int, force bool, identity string) error {
+	access := uint32(windows.PROCESS_QUERY_LIMITED_INFORMATION | windows.SYNCHRONIZE)
+	if force {
+		access |= windows.PROCESS_TERMINATE
+	}
+	h, err := windows.OpenProcess(access, false, uint32(pid))
+	if err != nil {
+		return fmt.Errorf("无法核对进程 %d，请刷新后重新选择: %w", pid, err)
+	}
+	defer windows.CloseHandle(h)
+	owner := processHandleOwner(h)
 	if owner == "" {
-		// 找不到属主多半是权限不足的系统进程
 		return fmt.Errorf("无法读取进程 %d 的属主（可能需要管理员权限）", pid)
 	}
-	if currentUser != "" && owner != currentUser && !isAdminToken() {
+	if currentUser := currentUserName(); owner != currentUser && !isAdminToken() {
 		return fmt.Errorf("只能结束当前用户(%s)的进程，目标属主为 %s", currentUser, owner)
 	}
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return fmt.Errorf("无法核对进程启动标识，请刷新后重新选择: %w", err)
+	}
+	start := int64(created.HighDateTime)<<32 | int64(created.LowDateTime)
+	if processIdentity(pid, start) != identity || exited != (windows.Filetime{}) {
+		return errProcessChanged
+	}
 	if force {
-		return terminateProcess(pid)
-	}
-	if posted := postCloseToWindows(pid); posted {
-		// 给窗口化的进程一点自行退出的时间
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			if !processAlive(pid) {
-				return nil
-			}
-			time.Sleep(100 * time.Millisecond)
+		if err := windows.TerminateProcess(h, 1); err != nil {
+			return fmt.Errorf("结束进程失败: %w", err)
 		}
-		return fmt.Errorf("已发送关闭消息但进程未退出（控制台/服务进程需要强制结束）")
+		return nil
 	}
-	return fmt.Errorf("该进程没有可关闭的窗口，请使用强制结束")
+	if !postCloseToWindows(pid, h) {
+		return fmt.Errorf("该进程没有可关闭的窗口，请使用强制结束")
+	}
+	status, err := windows.WaitForSingleObject(h, 2000)
+	if err != nil {
+		return fmt.Errorf("已发送关闭消息，无法确认退出状态，请刷新后重新选择: %w", err)
+	}
+	if status != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("已发送关闭消息，等待进程退出超时，请刷新后重新选择")
+	}
+	return nil
 }
 
 // cleanupScanHistory Windows：清理进程 / 线程差分缓存。
@@ -224,46 +244,30 @@ func cleanupScanHistory(alive map[int]bool, now time.Time) {
 	}
 }
 
-func terminateProcess(pid int) error {
-	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, uint32(pid))
-	if err != nil {
-		return fmt.Errorf("打开进程失败: %w", err)
-	}
-	defer windows.CloseHandle(h)
-	if err := windows.TerminateProcess(h, 1); err != nil {
-		return fmt.Errorf("结束进程失败: %w", err)
-	}
-	return nil
+type windowCloseTarget struct {
+	pid      uint32
+	process  windows.Handle
+	isPosted bool
 }
 
-// postCloseToWindows 向属于 pid 的顶层窗口投递 WM_CLOSE；返回是否投递成功。
-func postCloseToWindows(pid int) bool {
-	posted := false
-	cb := windows.NewCallback(func(hwnd windows.HWND, lparam uintptr) uintptr {
-		var winPid uint32
-		if _, err := windows.GetWindowThreadProcessId(hwnd, &winPid); err == nil && int(winPid) == pid {
-			r0, _, _ := procPostMessageW.Call(uintptr(hwnd), wmClose, 0, 0)
-			if r0 != 0 {
-				posted = true
-			}
+// Windows 回调不可释放。只注册一次，枚举期间通过参数传递本次的进程句柄。
+var closeWindowCallback = windows.NewCallback(func(hwnd windows.HWND, target *windowCloseTarget) uintptr {
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err == nil && pid == target.pid {
+		if state, err := windows.WaitForSingleObject(target.process, 0); err != nil || state != uint32(windows.WAIT_TIMEOUT) {
+			return 0
 		}
-		return 1 // 继续枚举
-	})
-	_ = windows.EnumWindows(cb, nil)
-	return posted
-}
+		if result, _, _ := procPostMessageW.Call(uintptr(hwnd), wmClose, 0, 0); result != 0 {
+			target.isPosted = true
+		}
+	}
+	return 1
+})
 
-func processAlive(pid int) bool {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
-	if err != nil {
-		return false
-	}
-	defer windows.CloseHandle(h)
-	var code uint32
-	if err := windows.GetExitCodeProcess(h, &code); err != nil {
-		return true
-	}
-	return code == 259 // STILL_ACTIVE
+func postCloseToWindows(pid int, process windows.Handle) bool {
+	target := windowCloseTarget{pid: uint32(pid), process: process}
+	_ = windows.EnumWindows(closeWindowCallback, unsafe.Pointer(&target))
+	return target.isPosted
 }
 
 // isAdminToken 当前进程是否以管理员令牌运行。
@@ -300,8 +304,8 @@ func isAdminToken() bool {
 func procCPUPercent(p *winProcEntry, now time.Time) float64 {
 	cur := p.UserTime + p.KernelTime
 	prev, ok := procCPUPrev[p.PID]
-	procCPUPrev[p.PID] = procCPUSample{cpu100ns: cur, at: now}
-	if !ok || prev.at.IsZero() {
+	procCPUPrev[p.PID] = procCPUSample{started: p.CreateTime, cpu100ns: cur, at: now}
+	if !ok || prev.started != p.CreateTime || prev.at.IsZero() {
 		return 0
 	}
 	dt := now.Sub(prev.at).Seconds()

@@ -37,6 +37,7 @@ type AppNode struct {
 
 // ProcNode 单个运行时进程。
 type ProcNode struct {
+	Identity        string            `json:"identity,omitempty"`
 	PID             int               `json:"pid"`
 	PPID            int               `json:"ppid"`
 	User            string            `json:"user"`

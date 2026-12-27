@@ -65,6 +65,7 @@ declare const window: Window & {
   readRange: typeof api.agentRange;
   writeOperation: (...args: unknown[]) => Promise<void>;
   endProcess: typeof api.localAppsKill;
+  readLocalApps: typeof api.localAppsScan;
   readProcesses: typeof api.collectProcesses;
   readProcessInfo: typeof api.collectJavaDetail;
   endRemoteProcess: typeof api.killProcess;
@@ -251,11 +252,20 @@ if (params.has("ops")) {
     ],
     collectPackageDepends: window.readDeps,
     localAppsKill: window.endProcess,
-    localAppsScan: async () => ({ apps: [{ key: "demo", name: "demo app", kind: "app", runtime: "go", procs: [
-      { pid: 42, exe: "/bin/demo-worker", cmd: "demo-worker", ports: [1234], evidence: ["sample"] },
-      { pid: 43, exe: "/bin/demo-helper", cmd: "demo-helper", ports: [], evidence: ["sample"] },
+    localAppsScan: params.has("verify") ? window.readLocalApps : async () => ({ apps: [{ key: "demo", name: "demo app", kind: "app", runtime: "go", procs: [
+      { pid: 42, identity: "42:101", exe: "/bin/demo-worker", cmd: "demo-worker", ports: [1234], evidence: ["sample"] },
+      { pid: 43, identity: "43:201", exe: "/bin/demo-helper", cmd: "demo-helper", ports: [], evidence: ["sample"] },
     ] }] }),
     localAppsResources: async () => ({ resources: [] }),
+  });
+  if (params.has("many")) Object.assign(api, {
+    localAppsScan: async () => ({ apps: Array.from({ length: 115 }, (_, i) => ({
+      key: "app" + i, name: "app" + String(i).padStart(3, "0"), kind: "app", runtime: "go",
+      procs: [{ pid: i + 101, identity: "id" + i, exe: "/bin/worker-" + i, cmd: "worker-" + i, ports: [] }],
+    })) }),
+    collectServices: async () => Array.from({ length: 100 }, (_, i) => ({
+      name: "demo" + String(i).padStart(3, "0") + ".service", active: "active",
+    })),
   });
 }
 if (params.has("java")) {

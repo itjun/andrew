@@ -334,9 +334,9 @@ export async function checkProcessDetails(page, origin, theme) {
     await page.keyboard.press("Escape");
     const request = await writes.at(start);
     if (isRemote) await checkBusyDialog(page, submit);
-    assert.deepEqual(writes.calls.slice(start), [isRemote ? ["app-main", 42, false, "boot:42:1"] : [42, true]]);
+    assert.deepEqual(writes.calls.slice(start), [isRemote ? ["app-main", 42, false, "boot:42:1"] : [42, true, "42:101"]]);
     request.reject(new Error("模拟结束失败"));
-    await dialog.getByText(/模拟结束失败/).waitFor();
+    await (isRemote ? dialog : page).getByText(/模拟结束失败/).waitFor();
     await submit.press("Enter");
     const retry = await writes.at(start + 1);
     assert.deepEqual(retry.args, request.args);
@@ -371,11 +371,92 @@ export async function checkProcessDetails(page, origin, theme) {
   await batch.getByRole("button", { name: "结束全部" }).click();
   (await writes.at(start)).resolve();
   (await writes.at(start + 1)).reject(new Error("第二个进程结束失败"));
-  await batch.getByText(/已结束 1\/2/).waitFor();
+  await page.getByText(/已结束 1\/2/).waitFor();
   await batch.getByRole("button", { name: "结束", exact: true }).click();
   (await writes.at(start + 2)).resolve();
   await batch.waitFor({ state: "detached" });
-  assert.deepEqual(writes.calls.slice(start), [[42, false], [43, false], [43, false]], "只重试失败的进程");
+  assert.deepEqual(writes.calls.slice(start), [[42, false, "42:101"], [43, false, "43:201"], [43, false, "43:201"]], "只重试失败的进程");
+  await checkLocalProcessTarget(page, origin, writes);
+}
+
+async function checkLocalProcessTarget(page, origin, writes) {
+  const reads = await capture(page, "readLocalApps");
+  const url = origin + "/scripts/interactions-qa.html?ops=local&verify";
+  const worker = page.getByText("demo-worker", { exact: true });
+  const end = page.getByRole("button", { name: "结束进程", exact: true });
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "结束", exact: true });
+  const start = writes.calls.length;
+  const snapshot = (identity, helper) => ({ apps: [{ key: "demo", name: "demo app", kind: "app",
+    procs: [{ pid: 42, identity, exe: "/bin/demo-worker", cmd: "demo-worker" },
+      ...(helper ? [{ pid: 43, identity: helper, exe: "/bin/demo-helper", cmd: "demo-helper" }] : [])],
+  }] });
+  await page.goto(url);
+  (await reads.at(0)).resolve(snapshot("42:101"));
+  await page.getByText("demo app", { exact: true }).dblclick();
+  await worker.click();
+  await end.click();
+  await confirm.click();
+  (await reads.at(1)).resolve(snapshot("42:102"));
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/进程已变化/).waitFor();
+  assert.equal(writes.calls.length, start, "同一 PID 已换进程，确认失效");
+  await worker.click();
+  await end.click();
+  await confirm.click();
+  (await reads.at(2)).resolve(snapshot("42:102"));
+  const request = await writes.at(start);
+  assert.deepEqual(request.args, [42, false, "42:102"]);
+  request.reject(new Error("操作超时"));
+  const pending = await reads.at(3);
+  await dialog.waitFor({ state: "detached" });
+  assert(await end.isDisabled(), "超时回读期间不能再次提交");
+  await worker.click();
+  pending.resolve(snapshot("42:102", "43:201"));
+  await page.getByText("demo-helper", { exact: true }).waitFor();
+  await page.getByText(/操作超时/).waitFor();
+  assert(await end.isDisabled(), "超时回读完成后即使标识相同也要重新选择");
+  await page.getByText("demo app", { exact: true }).click();
+  await page.getByRole("button", { name: "结束应用" }).click();
+  await dialog.getByRole("button", { name: "结束全部" }).click();
+  (await reads.at(4)).resolve(snapshot("42:102", "43:202"));
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/进程已变化/).waitFor();
+  assert.equal(writes.calls.length, start + 1, "第二个 PID 已复用，不能先结束第一个进程");
+  await worker.click();
+  await end.click();
+  await confirm.click();
+  (await reads.at(5)).reject(new Error("核对进程列表失败"));
+  await dialog.waitFor({ state: "detached" });
+  await page.locator("[data-sonner-toast]").getByText(/核对进程列表失败/).waitFor();
+  assert.equal(writes.calls.length, start + 1, "核对失败时不能发送信号");
+  await page.goto(url);
+  (await reads.at(6)).resolve(snapshot(""));
+  await page.getByText("demo app", { exact: true }).dblclick();
+  await worker.click();
+  assert(await end.isDisabled());
+  await end.hover();
+  await page.getByText(/无法核对进程启动标识/).waitFor();
+  const row = page.getByRole("row").filter({ has: worker });
+  await row.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "查看详情" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.tagName === "TR");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.execCommand = () => false;
+  });
+  await row.press("Enter");
+  await page.getByRole("menuitem", { name: "复制启动命令" }).click();
+  await page.locator("[data-sonner-toast]").getByText(/复制失败/).waitFor();
+  await worker.click({ button: "right" });
+  const item = page.getByRole("menuitem", { name: "结束进程" });
+  assert(await item.isDisabled());
+  await item.hover();
+  await page.getByText(/无法核对进程启动标识/).waitFor();
+  await page.getByRole("menuitem", { name: "查看详情" }).click();
+  await page.getByRole("dialog", { name: "demo-worker" }).waitFor();
+  assert.equal(writes.calls.length, start + 1);
 }
 
 export async function checkAlertFocus(page, origin, theme) {

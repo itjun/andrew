@@ -381,6 +381,10 @@ func processOwner(pid int) string {
 		return ""
 	}
 	defer windows.CloseHandle(h)
+	return processHandleOwner(h)
+}
+
+func processHandleOwner(h windows.Handle) string {
 	var tok windows.Token
 	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok); err != nil {
 		return ""

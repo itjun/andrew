@@ -15,10 +15,10 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as localapps$0 from "../localapps/models.js";
 
 /**
- * Kill 结束本机进程；force 为 true 时发送 SIGKILL。
+ * Kill 仅结束本次选中的进程，执行前由系统接口复核启动标识。
  */
-export function Kill(pid: number, force: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2755989625, pid, force);
+export function Kill(pid: number, force: boolean, identity: string): $CancellablePromise<void> {
+    return $Call.ByID(2755989625, pid, force, identity);
 }
 
 /**

@@ -20,7 +20,7 @@ func (s *LocalApps) Resources(pid int) (*localapps.ResourceSnapshot, error) {
 	return localapps.Resources(pid)
 }
 
-// Kill 结束本机进程；force 为 true 时发送 SIGKILL。
-func (s *LocalApps) Kill(pid int, force bool) error {
-	return localapps.Kill(pid, force)
+// Kill 仅结束本次选中的进程，执行前由系统接口复核启动标识。
+func (s *LocalApps) Kill(pid int, force bool, identity string) error {
+	return localapps.Kill(pid, force, identity)
 }

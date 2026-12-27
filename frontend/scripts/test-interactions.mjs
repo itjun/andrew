@@ -581,7 +581,7 @@ async function checkJava(page, url) {
   await page.getByText("已订阅", { exact: true }).waitFor();
 }
 
-async function checkDetail(page, url) {
+async function checkDetail(page, url, engine) {
   await page.setViewportSize({ width: 1480, height: 720 });
   await page.goto(url + "?ops=local");
   await page.getByText("demo app", { exact: true }).dblclick();
@@ -597,6 +597,28 @@ async function checkDetail(page, url) {
   }
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "detached" });
+
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  const viewport = page.locator("[data-table-viewport]").last();
+  await page.goto(url + "?ops=local&many");
+  await page.getByRole("button", { name: "展开app000" }).press("Enter");
+  await page.getByText("worker-0", { exact: true }).waitFor();
+  await page.keyboard.press(tab);
+  const focusedRow = () => page.evaluate(() => document.activeElement?.closest("tr")?.innerText);
+  assert.match(await focusedRow(), /worker-0/);
+  await viewport.evaluate(el => { el.scrollTop = 2350; });
+  await page.getByText("app059", { exact: true }).waitFor();
+  assert.match(await focusedRow(), /worker-0/, "展开的子进程滚出视口不能丢失焦点");
+  await page.locator("thead button").last().press(tab);
+  assert.match(await focusedRow(), /app000/);
+
+  await page.goto(url + "?ops=services&many");
+  const service = page.getByRole("button", { name: "demo000.service", exact: true });
+  await service.focus();
+  await viewport.evaluate(el => { el.scrollTop = 2100; });
+  await page.getByText("demo055.service", { exact: true }).first().waitFor();
+  assert.match(await focusedRow(), /demo000.service/, "通用服务表滚动后保留焦点");
+  assert(await viewport.locator("tbody tr[data-index]").count() < 48);
 }
 
 async function checkDetailRequests(page, url) {
@@ -1329,7 +1351,7 @@ try {
       await checkFields(page, url);
       await checkSelect(page, url, engine);
       await checkHistory(page, url);
-      await checkDetail(page, url);
+      await checkDetail(page, url, engine);
       await checkDetailRequests(page, url);
       await checkConfirmations(page, url);
       await checkProcessDetails(page, origin, theme);
