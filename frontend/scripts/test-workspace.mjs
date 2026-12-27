@@ -652,6 +652,13 @@ export async function checkWebhook(page, origin, theme) {
   const close = page.getByRole("button", { name: "关闭提示" });
   assert.equal(await close.count(), 1, "设置错误与成功提示不能叠加");
   assert.equal(await page.getByText(/地址已保存/).count(), 0);
+  await page.getByRole("button", { name: "复制完整地址" }).click();
+  await page.getByText("已复制完整地址").waitFor();
+  await warning.waitFor({ state: "detached" });
+  await page.getByRole("switch", { name: "桌面通知", exact: true }).click();
+  (await requests.at(10)).reject(new Error("再次保存失败"));
+  await warning.waitFor();
+  assert.equal(await close.count(), 1, "相同错误再次发生时仍要显示最新结果");
   await close.click();
   await warning.waitFor({ state: "detached" });
   assert.equal(await stored(), address);

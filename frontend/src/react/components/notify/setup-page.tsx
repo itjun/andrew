@@ -165,14 +165,14 @@ export function SetupPage() {
       const message = await testAndSaveWebhook(webhook, settings.wecomWebhook);
       if (message) flash.showToast(message);
     } catch (error) {
-      useNotifySave.setState({ webhookError: formatErr(error) });
+      useNotifySave.setState({ webhookError: { message: formatErr(error) } });
     }
   }, (errors) => flash.showError(errors.webhook?.message || "请检查通知回调地址"));
 
   async function testAndSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (useNotifySave.getState().isSavingWebhook || !readSettings().notifyEnabled) return;
-    useNotifySave.setState({ isSavingWebhook: true, webhookError: "" });
+    useNotifySave.setState({ isSavingWebhook: true, webhookError: undefined });
     flash.clear();
     try {
       await save();

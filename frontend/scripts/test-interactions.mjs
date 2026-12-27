@@ -661,12 +661,21 @@ async function checkJava(page, url) {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   assert(await page.getByRole("dialog").isVisible());
+  assert(await minimum.isDisabled() && await grace.isDisabled(), "保存期间不能再修改实例数或宽限期");
+  for (const checkbox of await page.getByRole("dialog").getByRole("checkbox").all()) assert(await checkbox.isDisabled());
   const saveRequest = await writes.at(0);
   assert.equal(writes.calls.length, 1);
   const [rules] = saveRequest.args;
   assert.equal(rules[0].minimum, 10000);
   assert.equal(rules[0].grace, 0);
-  saveRequest.resolve();
+  saveRequest.reject(new Error("模拟订阅保存失败"));
+  await page.getByText(/模拟订阅保存失败/).waitFor();
+  assert(await minimum.isEnabled() && await grace.isEnabled());
+  await minimum.fill("2");
+  await minimum.press("Enter");
+  const retry = await writes.at(1);
+  assert.equal(retry.args[0][0].minimum, 2);
+  retry.resolve();
   await page.getByText("已订阅", { exact: true }).waitFor();
 }
 

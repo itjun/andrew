@@ -508,19 +508,35 @@ function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySu
 }
 
 // 切换页面也要保留测试中的状态和保存结果。
-export const useNotifySave = create(() => ({ isSavingWebhook: false, webhookError: "", writeError: "" }));
+// 每次失败都是独立事件，文案相同也需要重新显示。
+type NotifySaveState = {
+  isSavingWebhook: boolean;
+  webhookError?: { message: string };
+  writeError?: { message: string };
+};
+export const useNotifySave = create<NotifySaveState>(() => ({ isSavingWebhook: false }));
 
 // 每次都要写整个通知文件。按提交顺序写，避免慢请求最后覆盖新设置。
 let notifyWrite: Promise<void> | undefined;
+// 地址与 Java 规则只有确认落盘才进本地状态。两次桥接都失败时，下一次整份写入必须先补查。
+let unconfirmed: { webhook?: string; reconcile: (disk: notifysubs.Data) => void } | undefined;
 function enqueueNotifyWrite(write: () => Promise<void>) {
-  const pending = notifyWrite ? notifyWrite.then(write, write) : write();
+  const run = async () => {
+    if (unconfirmed) {
+      const disk = await api.getNotifySubs();
+      unconfirmed.reconcile(disk);
+      unconfirmed = undefined;
+    }
+    await write();
+  };
+  const pending = notifyWrite ? notifyWrite.then(run, run) : run();
   notifyWrite = pending;
   const release = () => {
     if (notifyWrite === pending) notifyWrite = undefined;
   };
   void pending.then(() => {
     release();
-    if (useNotifySave.getState().writeError) useNotifySave.setState({ writeError: "" });
+    if (useNotifySave.getState().writeError) useNotifySave.setState({ writeError: undefined });
   }, release);
   return pending;
 }
@@ -542,24 +558,40 @@ export async function hydrateNotifySettings() {
 // 只检查本次编辑的目标。等待队列和写盘期间，别的开关、主机或订阅都可能改变。
 type NotifyPatch = Pick<AppSettings, "wecomWebhook"> | Pick<AppSettings, "javaSubscriptions" | "hostAppNotifySubs">;
 
-function saveNotifyChanges(changes: (current: AppSettings) => NotifyPatch, isSaved: (disk: notifysubs.Data) => boolean) {
+function saveNotifyChanges(changes: (current: AppSettings) => NotifyPatch | undefined, isSaved: (disk: notifysubs.Data) => boolean) {
+  function applyConfirmed() {
+    const latest = readSettings();
+    const patch = changes(latest);
+    if (!patch) return false;
+    storeSettings({ ...latest, ...patch });
+    return true;
+  }
+
   return enqueueNotifyWrite(async () => {
     const before = readSettings();
+    const payload = notifySubsPayload(before);
+    if (isSaved(payload)) return;
     const patch = changes(before);
+    if (!patch) throw new Error("通知设置已改变，请重新保存");
     try {
-      await api.setNotifySubs({ ...notifySubsPayload(before), ...patch });
+      await api.setNotifySubs({ ...payload, ...patch });
     } catch (error) {
-      // 桥接异常不代表写入失败。回读只核对这次提交，不覆盖排队中的其他设置。
       let disk: notifysubs.Data;
       try {
         disk = await api.getNotifySubs();
       } catch (readError) {
+        unconfirmed = {
+          webhook: "wecomWebhook" in patch ? patch.wecomWebhook : undefined,
+          reconcile(disk) {
+            // 此后对同一目标的新编辑优先，其他字段则与确认过的结果合并。
+            if (disk.fromDisk && isSaved(disk)) applyConfirmed();
+          },
+        };
         throw new Error(`${formatErr(error)}。回读出错：${formatErr(readError)}`);
       }
       if (!disk.fromDisk || !isSaved(disk)) throw error;
     }
-    const latest = readSettings();
-    storeSettings({ ...latest, ...changes(latest) });
+    if (!applyConfirmed()) throw new Error("通知设置已改变，请重新保存");
   });
 }
 
@@ -572,7 +604,8 @@ export function expandWecomWebhook(raw = ""): string {
 
 export async function testAndSaveWebhook(webhook: string, previous: string) {
   const isChanged = webhook !== expandWecomWebhook(previous);
-  if (webhook) {
+  const isSaveRetry = isChanged && unconfirmed?.webhook === webhook;
+  if (webhook && !isSaveRetry) {
     try {
       await api.testWecomWebhook(webhook);
     } catch (error) {
@@ -582,10 +615,9 @@ export async function testAndSaveWebhook(webhook: string, previous: string) {
   }
   if (!isChanged) return webhook ? "测试消息已发到群里" : "";
   try {
+    if (!readSettings().notifyEnabled) throw new Error("通知设置已改变，请重新保存");
     await saveNotifyChanges(current => {
-      if (!current.notifyEnabled || current.wecomWebhook !== previous) {
-        throw new Error("通知设置已改变，请重新保存");
-      }
+      if (current.wecomWebhook !== previous) return;
       return { wecomWebhook: webhook };
     }, disk => disk.wecomWebhook === webhook);
     return webhook ? "测试消息已发到群里，地址已保存" : "已清除通知回调";
@@ -607,9 +639,7 @@ export async function saveJavaSubscription(rule: notifysubs.JavaSubscription, re
       !!settings.hostAppNotifySubs[rule.host]?.includes(rule.legacy);
     await saveNotifyChanges(current => {
       if (!shallow(current.javaSubscriptions.find(isTarget), previous.javaSubscriptions.find(isTarget)) ||
-          isLegacyEnabled(current) !== isLegacyEnabled(previous)) {
-        throw new Error("通知设置已改变，请重新保存");
-      }
+          isLegacyEnabled(current) !== isLegacyEnabled(previous)) return;
       const javaSubscriptions = current.javaSubscriptions.filter(item => !isTarget(item));
       const hostAppNotifySubs = { ...current.hostAppNotifySubs };
       if (!remove) {
@@ -639,7 +669,7 @@ function commitSettings(next: AppSettings, patch: Partial<AppSettings> = next) {
   if (patch.appearance !== undefined) syncNativeAppearance();
   if (isNotifyChanged) {
     void enqueueNotifyWrite(() => api.setNotifySubs(notifySubsPayload())).catch(() => {
-      useNotifySave.setState({ writeError: "通知设置未能写入本机文件，请检查后重试" });
+      useNotifySave.setState({ writeError: { message: "通知设置未能写入本机文件，请检查后重试" } });
     });
   }
 }

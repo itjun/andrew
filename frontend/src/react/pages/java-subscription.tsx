@@ -86,16 +86,16 @@ export function JavaSubscription({ host, group, onClose }: { host: string; group
           <div className="break-all text-xs text-muted">{host} / {group.key}</div>
           {!group.key.startsWith("spring:") && <>
             <Label className="flex items-center justify-between">订阅名称
-              <Input className="h-8 w-52 px-2" maxLength={100} {...register("rule.name")} />
+              <Input disabled={isBusy} className="h-8 w-52 px-2" maxLength={100} {...register("rule.name")} />
             </Label>
-            <Checkbox checked={confirmed} onChange={(value) => setValue("confirmed", value, { shouldValidate: true })}>跟踪所有匹配此{group.key.startsWith("unit:") ? "服务单元" : "启动入口"}的进程</Checkbox>
+            <Checkbox disabled={isBusy} checked={confirmed} onChange={(value) => setValue("confirmed", value, { shouldValidate: true })}>跟踪所有匹配此{group.key.startsWith("unit:") ? "服务单元" : "启动入口"}的进程</Checkbox>
           </>}
           {check.isLoading ? <p>正在确认 Agent 采样…</p> : isUnavailable ?
             <Notice tone="warn" text={frame?.error || "暂无有效采样，请检查主机的 jps 和 Agent 版本。"} /> :
             !isMatched && !group.rule ? <Notice tone="warn" text="Agent 尚未确认当前进程，请等下一次采样或刷新列表。" /> :
             <p className="text-xs text-muted">Agent 匹配到 {matched.length} 个实例{matched.length ? "，PID " + matched.map((p) => p.pid).join("、") : ""}</p>}
           {!group.rule?.legacy && legacy.length > 0 && <Label className="flex items-center justify-between gap-2">迁移旧订阅
-            <Select aria-label="迁移旧订阅" className="w-52" value={rule.legacy || "-"}
+            <Select disabled={isBusy} aria-label="迁移旧订阅" className="w-52" value={rule.legacy || "-"}
               options={[{ value: "-", label: "不迁移" }, ...legacy.map((name) => ({ value: name, label: name }))]}
               onChange={(value) => {
                 setValue("rule.legacy", value === "-" ? "" : value);
@@ -110,7 +110,7 @@ export function JavaSubscription({ host, group, onClose }: { host: string; group
               <div>
                 <div className="flex items-center justify-between">
                   <Label htmlFor={id}>{label}</Label>
-                  <InputNumber {...field} id={id} min={min} max={max} className="w-28 [&_button]:w-6"
+                  <InputNumber {...field} disabled={isBusy} id={id} min={min} max={max} className="w-28 [&_button]:w-6"
                     aria-invalid={fieldState.invalid} aria-describedby={fieldState.invalid ? id + "-error" : undefined} />
                 </div>
                 {fieldState.invalid && <p className="mt-1 text-right text-xs text-danger" id={id + "-error"}>请输入 {min} 至 {max} 的整数</p>}
@@ -118,7 +118,7 @@ export function JavaSubscription({ host, group, onClose }: { host: string; group
             )} />;
           })}
           <div className="grid grid-cols-2 gap-3">{flags.map(([key, text]) =>
-            <Checkbox key={key} checked={rule[key]} onChange={(value) => setValue(`rule.${key}`, value, { shouldValidate: true })}>{text}</Checkbox>)}</div>
+            <Checkbox disabled={isBusy} key={key} checked={rule[key]} onChange={(value) => setValue(`rule.${key}`, value, { shouldValidate: true })}>{text}</Checkbox>)}</div>
           <p className="text-xs text-muted">按运行中的 JVM 数量判断。Agent 持续采样，Andrew 运行时发送通知。</p>
           {!settings.alertContentKinds.includes("app") && <Notice tone="warn" text="通知设置中的应用告警已关闭。" />}
         </div>}

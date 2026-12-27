@@ -10,6 +10,7 @@ Object.assign(globalThis, {
 });
 const saved: unknown[] = [];
 let isFailing = false;
+let isReadUnavailable = false;
 let writing: Promise<void> | undefined;
 let frame: Frame;
 const notices: { state: string; incidentId?: string; stage?: string }[] = [];
@@ -19,6 +20,10 @@ const service: JavaRule = {
 };
 mock.module("@/api", () => ({ api: {
   setThemeAppearance: async () => {},
+  getNotifySubs: async () => {
+    if (isReadUnavailable) throw new Error("回读失败");
+    return saved.at(-1) ?? { fromDisk: false };
+  },
   setNotifySubs: async (data: unknown) => {
     if (isFailing) throw new Error("disk");
     saved.push(data);
@@ -133,4 +138,24 @@ test("告警轮询不依赖旧服务，采集失败不误报，实例不足升�
   await tick(180, 0);
   await tick(195, 0);
   expect(notices).toHaveLength(3);
+});
+
+test("Java 迁移响应和回读丢失，后续开关不恢复旧服务或丢失其他订阅", async () => {
+  settings.updateSettings({ hostAppNotifySubs: { demo: ["old"] }, javaSubscriptions: [] });
+  await Bun.sleep(0);
+  const gate = Promise.withResolvers<void>();
+  writing = gate.promise;
+  const subscription = settings.saveJavaSubscription(service);
+  isReadUnavailable = true;
+  writing = undefined;
+  gate.reject(new Error("响应超时"));
+  await expect(subscription).rejects.toThrow("回读失败");
+  expect(settings.readSettings().javaSubscriptions).toEqual([]);
+  isReadUnavailable = false;
+  settings.updateSettings({ hostAppNotifySubs: { demo: ["old", "extra"], web: ["api"] } });
+  await Bun.sleep(0);
+  const expected = { javaSubscriptions: [service], hostAppNotifySubs: { demo: ["extra"], web: ["api"] } };
+  expect(settings.readSettings()).toMatchObject(expected);
+  expect(saved.at(-1)).toMatchObject(expected);
+  await settings.saveJavaSubscription(service, true);
 });

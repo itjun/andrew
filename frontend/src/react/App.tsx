@@ -75,12 +75,17 @@ export function App() {
 }
 
 function useNotifyError(key: "webhookError" | "writeError") {
-  const message = useNotifySave(state => state[key]);
+  const error = useNotifySave(state => state[key]);
   const flash = useFlashMessage();
   useEffect(() => {
-    if (message) flash.showError(message, () => useNotifySave.setState({ [key]: "" }));
-    else flash.clearError();
-  }, [flash, key, message]);
+    if (!error) {
+      flash.clearError();
+      return;
+    }
+    flash.showError(error.message, () => {
+      if (useNotifySave.getState()[key] === error) useNotifySave.setState({ [key]: undefined });
+    });
+  }, [flash, key, error]);
 }
 
 function Shell() {
