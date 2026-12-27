@@ -257,7 +257,7 @@ export function GroupPage({
   const [columnOrder, setColumnOrder] = useState<GroupColumnKey[]>(readColumnOrder);
   const [sort, setSort] = useState(readTableSort);
   const [refreshing, setRefreshing] = useState(false);
-  const ipFlash = useFlashMessage();
+  const flash = useFlashMessage();
 
   const [agentStatuses, setAgentStatuses] = useState<Record<string, agentcli.Status>>({});
   const [latestAgentVersion, setLatestAgentVersion] = useState("");
@@ -377,8 +377,8 @@ export function GroupPage({
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
 
   const copyIp = useCallback((ip: string) => {
-    void copyIpWithFeedback(ip, ipFlash);
-  }, [ipFlash]);
+    void copyIpWithFeedback(ip, flash);
+  }, [flash]);
 
   const columns: InteractiveColumn<GroupRow>[] = useMemo(
     () =>
@@ -551,7 +551,10 @@ export function GroupPage({
       {isSettingsOpen && canEditGroup ? (
         <GroupSettingsDialog key={groupId} id={groupId} name={groupLabel}
           onClose={() => setIsSettingsOpen(false)}
-          onSaved={(nextId) => { if (nextId !== groupId) session.openGroup(nextId); }} />
+          onSaved={(nextId, warning) => {
+            if (nextId !== groupId) session.openGroup(nextId);
+            if (warning) flash.showError(warning);
+          }} />
       ) : null}
     </Page>
   );

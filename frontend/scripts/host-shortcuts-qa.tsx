@@ -164,25 +164,38 @@ if (params.has("orders")) {
 }
 if (params.has("deletion")) {
   const { groupOperation } = window as typeof window & { groupOperation: (action: string, id: string) => Promise<string | void> };
-  let isAfterDeletion = false;
+  let isNextReadFailing = false;
   Object.assign(api, {
     previewDeleteGroup: async (id: string) => {
       await groupOperation("预览", id);
       return { groupCount: 1, hostCount: 2 };
     },
     renameGroup: async (id: string, name: string) => {
-      await groupOperation("修改分组", name);
-      return id;
+      const result = await groupOperation("修改分组", name);
+      const group = groups.find(group => group.id === id);
+      if (!group) throw new Error("旧分组不存在");
+      if (result === "未保存且回读失败") {
+        isNextReadFailing = true;
+        throw new Error("模拟未保存");
+      }
+      if (result === "其他分组占用") {
+        Object.assign(groups[1], { id: name, name });
+      } else {
+        Object.assign(group, { id: name, name });
+      }
+      isNextReadFailing = result === "回读失败";
+      if (result) throw new Error("分组改名回执丢失");
+      return name;
     },
     deleteGroup: async (id: string) => {
       await groupOperation("删除", id);
       const index = groups.findIndex(group => group.id === id);
       if (index >= 0) groups.splice(index, 1);
-      isAfterDeletion = true;
+      isNextReadFailing = true;
     },
     listGroups: async () => {
-      if (isAfterDeletion) {
-        isAfterDeletion = false;
+      if (isNextReadFailing) {
+        isNextReadFailing = false;
         throw new Error("模拟列表刷新失败");
       }
       return structuredClone(groups);
@@ -191,7 +204,7 @@ if (params.has("deletion")) {
       const result = await groupOperation("删除主机", name);
       const index = hosts.findIndex((host) => host.name === name);
       if (index >= 0) hosts.splice(index, 1);
-      if (result === "回读失败") isAfterDeletion = true;
+      if (result === "回读失败") isNextReadFailing = true;
       if (result) throw new Error("模拟删除超时");
     },
   });

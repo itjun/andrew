@@ -1336,7 +1336,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
       <Suspense fallback={null}>
         {editor?.kind === "group" && (
           <GroupSettingsDialog id={editor.id} name={editor.name} isCompact
-            onClose={closeEditor} onSaved={() => showToast("已保存")} />
+            onClose={closeEditor} onSaved={(_, warning) => warning ? showError(warning) : showToast("已保存")} />
         )}
         {editor?.kind === "host" && <HostRenameDialog host={editor.name} onClose={closeEditor} />}
       </Suspense>

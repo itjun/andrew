@@ -179,6 +179,42 @@ export async function checkGroupDeletion(page, origin, theme) {
   assert.equal(requests.calls.length, 11);
   rename.resolve();
   await group.waitFor({ state: "detached" });
+  await page.locator('[data-drop-group="test-group"]').waitFor();
+
+  for (const outcome of ["超时", "回读失败", "未保存且回读失败", "其他分组占用"]) {
+    await openRack(page, origin, theme, "deletion");
+    await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+    await page.getByRole("menuitem", { name: /分组设置/ }).click();
+    const index = requests.calls.length;
+    await name.fill("new-dev");
+    await name.press("Enter");
+    (await requests.at(index)).resolve(outcome);
+    if (outcome.endsWith("回读失败")) {
+      await group.getByText(/模拟列表刷新失败/).waitFor();
+      assert(!await name.isEditable(), "核对前保留提交时的名称");
+      await group.getByRole("button", { name: "保存" }).evaluate(el => { el.click(); el.click(); });
+    }
+    if (outcome === "未保存且回读失败") {
+      const retry = await requests.at(index + 1);
+      assert.deepEqual(retry.args, ["修改分组", "new-dev"]);
+      retry.resolve();
+      await group.waitFor({ state: "detached" });
+      await page.locator('[data-drop-group="new-dev"] [data-host-sort="dev-build"]').waitFor();
+      assert.equal(requests.calls.length, index + 2, "用户再次保存应先核对原分组，未改名时只补一次写入");
+    } else if (outcome === "其他分组占用") {
+      await group.getByText(/分组改名回执丢失/).waitFor();
+      assert(await group.isVisible(), "原分组仍在时不能认领其他同名分组");
+      await name.fill("dev-alt");
+      await name.press("Enter");
+      (await requests.at(index + 1)).resolve();
+      await page.locator('[data-drop-group="dev-alt"]').waitFor();
+    } else {
+      await group.waitFor({ state: "detached" });
+      await page.locator('[data-drop-group="new-dev"] [data-host-sort="dev-build"]').waitFor();
+      await page.getByText(/分组改名回执丢失/).waitFor();
+      assert.deepEqual(requests.calls.slice(index), [["修改分组", "new-dev"]], "核对已生效后不能再按旧 ID 改名");
+    }
+  }
 }
 
 export async function checkWriteDialogs(page, origin, theme) {
