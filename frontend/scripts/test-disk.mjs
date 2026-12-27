@@ -245,6 +245,9 @@ export async function checkDiskOverlays(page, url) {
   }
   await page.goto(url + "?mounts&copy");
   const canvas = page.locator(".ds-canvas");
+  for (const selector of [".ds-scan", ".ds-modes"]) {
+    assert.equal(await page.locator(selector).evaluate(el => getComputedStyle(el).borderRadius), "4px");
+  }
   const tip = page.getByText(/占本层/).last();
   const menu = page.getByRole("menu");
   const style = el => {

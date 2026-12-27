@@ -1288,6 +1288,7 @@ export async function checkHostBands(page, origin, theme) {
   await openRack(page, origin, theme, "bands");
   const card = page.locator('[data-host-sort="dev-build"]');
   await card.locator('.host-card-metric[data-tone="danger"]').getByText("CPU").waitFor();
+  assert.equal(await card.getByText("%", { exact: true }).first().evaluate(el => getComputedStyle(el).fontSize), "12px");
   assert.equal(await card.getAttribute("data-host-tone"), "danger", "CPU 圆环和卡片要使用同一台主机的告警档位");
   assert.notEqual(await page.locator('[data-host-sort="gateway"]').getAttribute("data-host-tone"), "danger");
   await page.getByRole("button", { name: "主机状态：需关注 1 台" }).waitFor();

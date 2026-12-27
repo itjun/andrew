@@ -8,7 +8,7 @@ export const overviewLayout = {
   resource: "local-summary-resource flex min-w-0 flex-col items-center gap-(--gap-card) text-center text-[14px] @max-[741px]/local-summary:text-[13px] [&>button]:rounded-[50%] [&>p]:max-w-full [&>p]:truncate [&>p]:tabular-nums data-[tone=unknown]:[&_strong]:text-muted",
   sectionHeading: "mb-(--gap-card) [&_:is(h2,button)]:flex [&_:is(h2,button)]:min-h-6 [&_:is(h2,button)]:items-center [&_:is(h2,button)]:gap-[9px] [&_:is(h2,button)]:text-[17px] [&_:is(h2,button)]:font-semibold [&_h2_svg]:text-muted [html.malt_&_h2_svg]:text-[color:var(--color-nav-selected-icon)]",
   trigger: "shrink-0 cursor-pointer rounded-control border-0 bg-transparent text-ink aria-expanded:bg-item-selected not-aria-expanded:hover:bg-item-hover focus-visible:outline-offset-4 focus-visible:outline-accent",
-  panel: "min-w-0 rounded-[10px] px-[clamp(18px,2cqw,28px)] py-[clamp(13px,1.35cqw,19px)]",
+  panel: "min-w-0 rounded-panel px-[clamp(18px,2cqw,28px)] py-[clamp(13px,1.35cqw,19px)]",
   facts: "bg-[color:var(--color-panel,var(--color-sidebar))] text-[14px] leading-[1.55] tabular-nums [&_dt]:text-muted [&_dd]:min-w-0 [&_dd]:wrap-anywhere",
   diskDetails: "local-summary-disk-details mt-4 [&+.local-summary-disk-details]:border-t [&+.local-summary-disk-details]:border-line [&+.local-summary-disk-details]:pt-4 [&_p]:wrap-anywhere",
 } as const;

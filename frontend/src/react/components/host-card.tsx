@@ -66,7 +66,7 @@ export const HostCardContent = memo(function HostCardContent({ view, osRelease, 
         data-tone={metric.tone}>
         <ResourceRing className="size-13 [&_.resource-ring-center_strong]:text-[16px] [&_.resource-ring-center_strong]:leading-5" label={`${name} ${metric.label}`} value={metric.value} tone={metric.tone}
           valueText={metric.value != null ? `${metric.value.toFixed(1)}%` : "暂无有效读数"}>
-          <strong>{metric.value != null ? <>{Math.round(metric.value)}<span className="text-[10px] ml-px font-normal">%</span></> : "—"}</strong>
+          <strong>{metric.value != null ? <>{Math.round(metric.value)}<span className="text-[12px] ml-px font-normal">%</span></> : "—"}</strong>
         </ResourceRing>
         <span className="text-[12px] leading-4.5 text-muted">{metric.label}</span>
       </div>)}

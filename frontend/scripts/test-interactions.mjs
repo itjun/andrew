@@ -1684,6 +1684,7 @@ async function checkShell(page, origin, theme) {
   await tab.focus();
   await page.keyboard.press("Home");
   await page.getByRole("tab", { selected: true, name: "概览" }).waitFor();
+  assert.equal(await page.getByLabel("系统信息", { exact: true }).evaluate(el => getComputedStyle(el).borderRadius), "6px");
   assert.equal(await tab.getAttribute("aria-controls"), await page.getByRole("tabpanel").getAttribute("id"));
   await page.keyboard.press("Meta+r");
   await page.getByText("刷新成功", { exact: true }).waitFor();

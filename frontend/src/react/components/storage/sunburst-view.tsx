@@ -173,7 +173,7 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
         </div>
       </div>
       <Button variant="plain"
-        className="ds-scan no-drag h-[34px] gap-1.5 rounded-[7px] bg-primary px-[15px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60 @max-[761px]:px-2"
+        className="ds-scan no-drag h-[34px] gap-1.5 rounded-control bg-primary px-[15px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60 @max-[761px]:px-2"
         disabled={isPending || !(isBusy ? onStop : onScan)}
         onClick={isBusy ? onStop : onScan}
       >
@@ -634,7 +634,7 @@ export function SunburstView(p: Props) {
             )}
             <RadioGroup variant="plain" aria-label="图表样式" value={diskChart}
               onChange={diskChart => updateSettings({ diskChart })}
-              className="ds-modes ml-auto flex flex-none items-center rounded-[8px] bg-raised p-[3px]"
+              className="ds-modes ml-auto flex flex-none items-center rounded-control bg-raised p-[3px]"
               itemClassName={buttonVariants({ variant: "plain", className: chartMode })}
               options={[
                 { value: "sunburst", label: <><ChartPie size={15} />扇形</> },
