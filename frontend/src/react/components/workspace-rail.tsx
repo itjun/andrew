@@ -34,7 +34,7 @@ import { readSettings } from "@/react/state/settings";
 import { LOCAL_SECTIONS } from "@/react/lib/local-sections";
 import { useHostCards } from "@/react/lib/use-host-cards";
 import { DndContext, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type CollisionDetection, type DragMoveEvent } from "@dnd-kit/core";
-import type { HostCardEntry } from "@/utils/hostCardPoller";
+import type { HostCardView } from "@/utils/hostCardModel";
 import {
   buildRailGroups,
   railOrderOf,
@@ -86,7 +86,7 @@ export function WorkspaceRail() {
   const isHostList = !session.settingsOpen && session.workspace === "remote";
   const openedHostNames = useMemo(() => isHostList ? session.openedHosts.map(host => host.name) : [],
     [isHostList, session.openedHosts]);
-  const hostCards = useHostCards(openedHostNames, openedHostNames);
+  const hostCards = useHostCards(openedHostNames, openedHostNames, session.hostsByName);
 
   // 打开过的分组记入侧栏（本组件本地持久化）
   useEffect(() => {
@@ -229,7 +229,7 @@ export function WorkspaceRail() {
         entryKey={name}
         onActivate={activate}
         label={name}
-        leading={<HostRailLamp entry={hostCards.entries[name]} now={hostCards.now} hostName={name} />}
+        leading={<HostRailLamp view={hostCards.get(name)} />}
         indented={indented}
         active={activeHost === name}
         selected={selectedHostNames.includes(name)}
@@ -463,8 +463,8 @@ function RailNavButton({
   );
 }
 
-function HostRailLamp({ entry, now, hostName }: { entry?: HostCardEntry; now: number; hostName?: string }) {
-  const status = hostSidebarLamp(entry, now, hostName);
+function HostRailLamp({ view }: { view?: HostCardView }) {
+  const status = hostSidebarLamp(view);
   return (
     <span
       className="inline-grid size-5 shrink-0 place-items-center before:size-2 before:rounded-full before:bg-muted data-[tone=ok]:before:bg-(--meter-ok) data-[tone=warn]:before:bg-(--meter-warn) data-[tone=danger]:before:bg-(--meter-danger)"
@@ -481,7 +481,6 @@ function RailSessionRow({
   label,
   icon: Icon,
   leading,
-  prefix,
   indented = false,
   active,
   selected,
@@ -497,7 +496,6 @@ function RailSessionRow({
   label: string;
   icon?: LucideIcon;
   leading?: ReactNode;
-  prefix?: string;
   indented?: boolean;
   active: boolean;
   selected: boolean;
@@ -537,7 +535,6 @@ function RailSessionRow({
         <span className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-accent" />
       ) : null}
       {leading ?? (Icon ? <Icon size={20} strokeWidth={1.5} aria-hidden className="shrink-0" /> : null)}
-      {prefix ? <span className="shrink-0 text-xs opacity-70">{prefix}</span> : null}
       <span className="truncate">{label}</span>
       {dropEdge === "after" ? (
         <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-accent" />

@@ -55,7 +55,7 @@ import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
 import { Notice } from "@/react/components/page";
 import { isPrimaryModifier, shortcutLabel } from "@/react/lib/platform";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { selectAlertBands, updateSettings, useSettings } from "@/react/state/settings";
+import { updateSettings, useSettings } from "@/react/state/settings";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
 import { useRegisterPageRefresh } from "@/react/state/page-refresh";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
@@ -176,14 +176,13 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
   }, isRefreshing);
   const settings = useSettings(({ hostHomeRacks, terminalOpenMode, terminalApp }) =>
     ({ hostHomeRacks, terminalOpenMode, terminalApp }));
-  const alertSettings = useSettings(selectAlertBands);
   const editHost = useCallback((name: string) => session.openHostForm({ kind: "edit", name }), [session.openHostForm]);
   const [visibleHosts, setVisibleHosts] = useState<string[]>([]);
   const allNames = useMemo(() => [...session.hostsByName.keys()], [session.hostsByName]);
-  const hostCards = useHostCards(allNames, visibleHosts);
   const latestAgentVersion = useQuery({
     queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion(), staleTime: Infinity,
   });
+  const hostCards = useHostCards(allNames, visibleHosts, session.hostsByName, latestAgentVersion.data);
   const latestVersion = latestAgentVersion.data?.trim().replace(/^v/, "");
   const searchRef = useRef<HTMLInputElement>(null);
   const suppressClick = useRef(false);
@@ -275,8 +274,8 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
 
   // 移动插入线不改变采样、筛选和阈值，避免在每个落点重新汇总整批主机。
   const sectionStatus = useMemo(() => new Map(sections.map(section => [
-    section.id, summarizeHostCards(section.hosts.map(host => host.name), hostCards.entries, hostCards.now, alertSettings),
-  ])), [sections, hostCards, alertSettings]);
+    section.id, summarizeHostCards(section.hosts.map(host => host.name), hostCards),
+  ])), [sections, hostCards]);
   const fleetNames = useMemo(() => {
     if (!keyword) return allNames;
     return [...new Set(sections.filter(section => !section.isPinned).flatMap(section => section.hosts.map(host => host.name)))];
@@ -287,10 +286,10 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     const matches = new Set(fleetNames);
     return matches.has(hostMenu.host) ? selected.filter(name => matches.has(name)) : [];
   }, [hostMenu, selected, fleetNames]);
-  const fleetStatus = useMemo(() => summarizeHostCards(fleetNames, hostCards.entries, hostCards.now, alertSettings),
-    [fleetNames, hostCards, alertSettings]);
-  const agentStatus = useMemo(() => summarizeHostAgents(fleetNames, hostCards.entries, hostCards.now, latestAgentVersion.data),
-    [fleetNames, hostCards, latestAgentVersion.data]);
+  const fleetStatus = useMemo(() => summarizeHostCards(fleetNames, hostCards),
+    [fleetNames, hostCards]);
+  const agentStatus = useMemo(() => summarizeHostAgents(fleetNames, hostCards),
+    [fleetNames, hostCards]);
 
   const isOrderUncertain = session.rackOrder === "unknown";
   const pendingOrder = session.rackOrder === "unknown" ? null : session.rackOrder;
@@ -807,13 +806,8 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
           )}>
           {(host, gridRow) => {
             const selectedRow = selected.includes(host.name);
-            const surface = hostCardSurfaceState(
-              hostCards.entries[host.name],
-              hostCards.now,
-              highlight,
-              latestAgentVersion.data,
-              host.name,
-            );
+            const view = hostCards.get(host.name)!;
+            const surface = hostCardSurfaceState(view, highlight);
             const mark =
               insertMark?.sectionId === section.id &&
               insertMark.target === host.name
@@ -870,9 +864,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                   {mark === "after" ? (
                     <div className="pointer-events-none absolute inset-y-2 right-0 w-0.5 rounded-[1px] bg-accent motion-safe:animate-[motion-fade-in_var(--duration-base)_var(--ease-out)]" data-side="after" />
                   ) : null}
-                  <HostCardContent name={host.name} entry={hostCards.entries[host.name]} now={hostCards.now}
-                    latestAgentVersion={latestAgentVersion.data}
-                    osRelease={session.osRelease[host.name]} alertSettings={alertSettings} onEdit={editHost} />
+                  <HostCardContent view={view} osRelease={session.osRelease[host.name]} onEdit={editHost} />
                 </Card>
               </RackHandle>
             );

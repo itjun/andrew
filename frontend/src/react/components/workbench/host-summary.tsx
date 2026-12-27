@@ -4,19 +4,14 @@ import { OverviewResources, overviewStatusSentence, type OverviewMetric, type Ov
 import { fullestDisk, isDiskFull, summarizeDisks } from "@/utils/alerts";
 import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
 import { formatBytes } from "@/utils/format";
-import { hostCardView } from "@/utils/hostCardModel";
-import { HOST_CARD_STALE_MS, type HostCardEntry } from "@/utils/hostCardPoller";
+import type { HostCardView } from "@/utils/hostCardModel";
 
 /** 侧栏主机灯。和概览主机名旁的状态同一口径。 */
-export function hostSidebarLamp(
-  entry: HostCardEntry | undefined,
-  now: number,
-  hostName?: string,
-): { text: string; tone: OverviewStatusTone } {
+export function hostSidebarLamp(view?: HostCardView): { text: string; tone: OverviewStatusTone } {
+  const hostName = view?.hostName;
   const bands = percentBands(resolveAlertBands(hostName));
-  if (!entry) return overviewStatusSentence([], { isLoading: true, bands });
-  const view = hostCardView(entry, now, "", hostName);
-  const isStale = now - entry.updatedAt > HOST_CARD_STALE_MS;
+  if (!view?.sample.entry) return overviewStatusSentence([], { isLoading: true, bands });
+  const { entry, isStale } = view.sample;
   if (entry.error || view.connection === "failed" || isStale) {
     return overviewStatusSentence([], { isUnavailable: true, failureTitle: view.statusLabel || "连接或采集失败", bands });
   }

@@ -1,13 +1,11 @@
 import { cva } from "class-variance-authority";
 import { memo } from "react";
-import type { AlertBandsSettingsSnap } from "@/utils/alert-bands";
 import { CardHeader } from "@/react/components/ui/card";
 import { Button } from "@/react/components/ui/button";
 import { Check, Pencil } from "lucide-react";
 import { DistroBadge } from "@/react/components/distro-badge";
 import { ResourceRing } from "@/react/components/ui/resource-ring";
-import { hostCardView } from "@/utils/hostCardModel";
-import type { HostCardEntry } from "@/utils/hostCardPoller";
+import type { HostCardView } from "@/utils/hostCardModel";
 import "./host-card.css";
 
 // 选中异常主机时仍展示告警底色，健康主机使用普通选中色。
@@ -33,18 +31,14 @@ export const hostCardVariants = cva(
   },
 );
 
-export const HostCardContent = memo(function HostCardContent({ name, entry, now, latestAgentVersion, osRelease, alertSettings, onEdit }: {
-  name: string;
-  entry?: HostCardEntry;
-  now: number;
-  latestAgentVersion?: string;
+export const HostCardContent = memo(function HostCardContent({ view, osRelease, onEdit }: {
+  view: HostCardView;
   osRelease?: string;
-  alertSettings?: AlertBandsSettingsSnap;
   onEdit: (name: string) => void;
 }) {
-  const view = hostCardView(entry, now, latestAgentVersion, name, alertSettings);
+  const { hostName: name, latestAgentVersion } = view;
   const agentTip = view.isAgentOutdated
-    ? `${view.agentLabel}，与内置版本 v${latestAgentVersion?.trim().replace(/^v/, "")} 不一致，需要处理`
+    ? `${view.agentLabel}，与内置版本 v${latestAgentVersion.trim().replace(/^v/, "")} 不一致，需要处理`
     : view.agentLabel;
   return <>
     <CardHeader className="min-h-5.5 min-w-0">
