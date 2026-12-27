@@ -1,5 +1,5 @@
-import { Annotation, EditorState } from "@codemirror/state";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { EditorState } from "@codemirror/state";
+import { defaultKeymap } from "@codemirror/commands";
 import { json } from "@codemirror/lang-json";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { searchKeymap } from "@codemirror/search";
@@ -92,23 +92,13 @@ const theme = EditorView.theme(
   { dark: true },
 );
 
-// Controlled value updates are loads, not edits made in the editor.
-const valueSync = Annotation.define<boolean>();
-
-export function CodeSurface({
-  value,
-  language = "ssh",
-  readOnly = true,
-  onChange,
-}: {
+export function CodeSurface({ value, language }: {
   value: string;
-  language?: "json" | "ssh";
-  readOnly?: boolean;
-  onChange?: (value: string) => void;
+  language: "json" | "ssh";
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  const editorRef = useRef<EditorView>(null);
+  const loaded = useRef(value);
 
   useEffect(() => {
     const parent = hostRef.current;
@@ -119,43 +109,35 @@ export function CodeSurface({
         doc: value,
         extensions: [
           lineNumbers(),
-          history(),
           drawSelection(),
           highlightActiveLine(),
           highlightActiveLineGutter(),
-          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+          keymap.of([...defaultKeymap, ...searchKeymap]),
           language === "json" ? json() : ssh,
           syntaxHighlighting(highlighting),
-          EditorState.readOnly.of(readOnly),
-          EditorView.editable.of(!readOnly),
+          EditorState.readOnly.of(true),
+          EditorView.editable.of(false),
           EditorView.contentAttributes.of({
             "aria-label": language === "json" ? "JSON 文本" : "SSH 配置文本",
-            ...(readOnly ? { tabindex: "0" } : {}),
+            tabindex: "0",
           }),
           theme,
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged && update.transactions.some((tr) => tr.docChanged && !tr.annotation(valueSync))) {
-              onChangeRef.current?.(update.state.doc.toString());
-            }
-          }),
         ],
       }),
     });
-    return () => view.destroy();
-  }, [language, readOnly]);
+    editorRef.current = view;
+    loaded.current = value;
+    return () => {
+      editorRef.current = null;
+      view.destroy();
+    };
+  }, [language]);
 
   useEffect(() => {
-    const parent = hostRef.current;
-    const view = parent?.querySelector(".cm-editor");
-    if (!view) return;
-    const editor = EditorView.findFromDOM(view as HTMLElement);
-    if (!editor) return;
-    const current = editor.state.doc.toString();
-    if (current === value) return;
-    editor.dispatch({
-      changes: { from: 0, to: current.length, insert: value },
-      annotations: valueSync.of(true),
-    });
+    const editor = editorRef.current;
+    if (!editor || loaded.current === value) return;
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: value } });
+    loaded.current = value;
   }, [value]);
 
   return <div ref={hostRef} className="cm-editor-host h-full min-h-[240px]" />;
