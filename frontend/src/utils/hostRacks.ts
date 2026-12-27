@@ -1,3 +1,6 @@
+import { shallow } from "zustand/vanilla/shallow";
+import type { groups } from "@/api";
+
 /**
  * 分组拖拽落点：
  * - block：插到某分组块之前 / 之后
@@ -74,4 +77,20 @@ export function moveGroupInRacks(racks: HostRack[], dragged: string, mark: RackD
 /** 兼容旧版本布局读取及全站分组排序。 */
 export function hostRackRows(racks: HostRack[]): string[][] {
   return racks.filter((rack) => rack.id !== UNGROUPED_RACK).map((rack) => [...rack.groups]);
+}
+
+// 分组 ID 随名称迁移。核对前后两份列表，不能只凭新名称认领另一个分组。
+export function verifyGroupRename(before: groups.Group[], after: groups.Group[], id: string, name: string) {
+  const original = before.find(group => group.id === id);
+  const current = after.find(group => group.id === id);
+  const target = after.find(group => group.id === name);
+  const matches = (group?: groups.Group) => original && group && group.parentId === original.parentId
+    && group.order === original.order && shallow(group.hosts ?? [], original.hosts ?? []);
+  const isTaken = (list: groups.Group[]) => list.some(group =>
+    group.id !== id && (group.id === name || group.name === name));
+  if (current && current.name === original?.name && matches(current)) {
+    return isTaken(after) ? "taken" : "unchanged";
+  }
+  if ((id === name || !current) && target?.name === name && matches(target) && !isTaken(before)) return "renamed";
+  return "changed";
 }

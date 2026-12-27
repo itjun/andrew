@@ -188,14 +188,35 @@ export async function checkGroupDeletion(page, origin, theme) {
   await group.waitFor({ state: "detached" });
   await page.locator('[data-drop-group="test-group"]').waitFor();
 
-  for (const outcome of ["超时", "回读失败", "未保存且回读失败", "其他分组占用"]) {
+  for (const outcome of ["超时", "回读失败", "未保存且回读失败", "其他分组占用", "已保存但刷新失败", "后台已同步"]) {
     await openRack(page, origin, theme, "deletion");
     await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
     await page.getByRole("menuitem", { name: /分组设置/ }).click();
     const index = requests.calls.length;
     await name.fill("new-dev");
     await name.press("Enter");
-    (await requests.at(index)).resolve(outcome);
+    const isBackgroundSync = outcome === "后台已同步";
+    (await requests.at(index)).resolve(isBackgroundSync ? "已保存但刷新失败" : outcome);
+    if (outcome === "已保存但刷新失败" || isBackgroundSync) {
+      await group.getByText(/名称已保存，刷新失败/).waitFor();
+      await page.keyboard.press("Escape");
+      await group.waitFor({ state: "detached" });
+      await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+      await page.getByRole("menuitem", { name: /分组设置/ }).click();
+      assert.equal(await name.inputValue(), "new-dev");
+      assert(!await name.isEditable(), "已保存的名称重开后只能核对");
+      await group.getByText(/分组列表尚未同步/).waitFor();
+      if (isBackgroundSync) {
+        await page.evaluate(() => window._wails.dispatchWailsEvent({ name: "panel-config-imported", data: null }));
+        await page.locator('[data-drop-group="new-dev"]').waitFor({ state: "attached" });
+        assert(!await name.isEditable(), "后台确认了改名后，旧窗口不能再编辑已经迁移的分组");
+      }
+      await group.getByRole("button", { name: "保存" }).evaluate(el => { el.click(); el.click(); });
+      await group.waitFor({ state: "detached" });
+      await page.locator('[data-drop-group="new-dev"] [data-host-sort="dev-build"]').waitFor();
+      assert.deepEqual(requests.calls.slice(index), [["修改分组", "new-dev"]], "刷新失败不能按旧 ID 改名或写回旧顺序");
+      continue;
+    }
     if (outcome.endsWith("回读失败")) {
       await group.getByText(/模拟列表刷新失败/).waitFor();
       assert(!await name.isEditable(), "核对前保留提交时的名称");
@@ -222,6 +243,23 @@ export async function checkGroupDeletion(page, origin, theme) {
       assert.deepEqual(requests.calls.slice(index), [["修改分组", "new-dev"]], "核对已生效后不能再按旧 ID 改名");
     }
   }
+
+  await openRack(page, origin, theme, "deletion");
+  await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: /分组设置/ }).click();
+  const index = requests.calls.length;
+  await name.fill("new-dev");
+  await name.press("Enter");
+  (await requests.at(index)).resolve("回读失败");
+  await group.getByText(/模拟列表刷新失败/).waitFor();
+  await page.keyboard.press("Escape");
+  await group.waitFor({ state: "detached" });
+  await page.keyboard.press("Meta+r");
+  await page.locator('[data-drop-group="new-dev"] [data-host-sort="dev-build"]').waitFor();
+  await page.locator('[data-drop-group="dev"]').waitFor({ state: "detached" });
+  assert.deepEqual(await page.locator("[data-drop-group][data-group-sortable]").evaluateAll(items => items.map(item => item.dataset.groupSortable)),
+    ["new-dev", "apps"], "关闭弹窗后刷新仍须把改名分组留在原位");
+  assert.deepEqual(requests.calls.slice(index), [["修改分组", "new-dev"]]);
 }
 
 export async function checkWriteDialogs(page, origin, theme) {

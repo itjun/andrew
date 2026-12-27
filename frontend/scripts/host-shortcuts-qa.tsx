@@ -200,6 +200,7 @@ if (params.has("deletion")) {
   const { groupOperation } = window as typeof window & { groupOperation: (action: string, id: string) => Promise<string | void> };
   let isNextReadFailing = false;
   Object.assign(api, {
+    reorderGroups: async (_parent: string, ids: string[]) => { void groupOperation("排序", ids.join(",")); },
     previewDeleteGroup: async (id: string) => {
       await groupOperation("预览", id);
       return { groupCount: 1, hostCount: 2 };
@@ -216,6 +217,10 @@ if (params.has("deletion")) {
         Object.assign(groups[1], { id: name, name });
       } else {
         Object.assign(group, { id: name, name });
+      }
+      if (result === "已保存但刷新失败") {
+        isNextReadFailing = true;
+        return name;
       }
       isNextReadFailing = result === "回读失败";
       if (result) throw new Error("分组改名回执丢失");

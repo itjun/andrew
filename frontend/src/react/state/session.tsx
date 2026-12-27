@@ -28,7 +28,7 @@ import {
   configSectionFromLegacySettings,
   normalizeConfigSection,
 } from "@/react/lib/config-model";
-import { reconcileHostRacks, type HostRack } from "@/utils/hostRacks";
+import { reconcileHostRacks, verifyGroupRename, type HostRack } from "@/utils/hostRacks";
 import type { PersistTool } from "@/utils/workspaceMigrate";
 import { readPendingFdaFollowUp } from "@/react/components/local/fda-followup";
 import { isMacPlatform } from "@/react/lib/platform";
@@ -327,6 +327,11 @@ async function alignGroupOrder(listed: groups.Group[]): Promise<groups.Group[]> 
   }
 }
 
+type PendingRename = { kind: "rename"; id: string; name: string } & (
+  | { isSaved: true; warning?: string }
+  | { isSaved: false; before: groups.Group[]; error: string }
+);
+
 type RackOrder =
   | { kind: "move"; groupId: string; host: string }
   | { kind: "hosts"; groupId: string; names: string[] }
@@ -342,13 +347,17 @@ function verifyRackOrder(order: RackOrder, listed: groups.Group[]) {
   }
   const ids = listed.map(group => group.id);
   const isSaved = shallow(ids, order.ids);
-  const racks = reconcileHostRacks(isSaved ? order.racks : readSettings().hostHomeRacks, ids);
-  if (!isSaved && shallow(ids, racks.flatMap(rack => rack.groups))) return false;
+  restoreGroupOrder(ids, isSaved ? order.racks : undefined);
+  return isSaved;
+}
+
+function restoreGroupOrder(ids: string[], saved?: HostRack[]) {
+  const racks = reconcileHostRacks(saved ?? readSettings().hostHomeRacks, ids);
+  if (!saved && shallow(ids, racks.flatMap(rack => rack.groups))) return;
   // 若期间发生导入、删除等操作，保留机柜及其容量，用实际顺序填回各排。
   let index = 0;
   const hostHomeRacks = racks.map(rack => ({ ...rack, groups: rack.groups.map(() => ids[index++]!) }));
   updateSettings({ hostHomeRacks });
-  return isSaved;
 }
 
 export type CreateTarget = { kind: "host" | "group"; groupId?: string };
@@ -365,6 +374,8 @@ type SessionValue = Nav & {
   refresh: () => Promise<Pick<SessionValue, "hosts" | "groups"> | undefined>;
   rackOrder: RackOrder | "unknown" | null;
   isOrderLocked: boolean;
+  pendingRename?: Pick<PendingRename, "id" | "name" | "isSaved">;
+  renameGroup: (id: string, name: string) => Promise<{ id: string; warning?: string }>;
   saveRackOrder: (order: RackOrder, beforeMove?: () => Promise<void>) => Promise<void>;
   setWorkspace: (workspace: Workspace) => void;
   openSettings: (open?: boolean) => void;
@@ -416,10 +427,61 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [nav.workspace, nav.settingsOpen]);
 
-  const [rackOrder, setRackOrder] = useState<SessionValue["rackOrder"]>(null);
+  const [rackOrder, setRackOrder] = useState<SessionValue["rackOrder"] | PendingRename>(null);
   const pendingOrder = useRef<Promise<void> | null>(null);
-  const uncertainOrder = useRef<RackOrder | null>(null);
+  const uncertainOrder = useRef<RackOrder | PendingRename | null>(null);
   const activeRefresh = useRef<symbol | null>(null);
+
+  const trackOrder = useCallback((save: Promise<unknown>) => {
+    const release = () => {
+      pendingOrder.current = null;
+      const order = uncertainOrder.current;
+      setRackOrder(order && order.kind !== "rename" ? "unknown" : order);
+    };
+    pendingOrder.current = save.then(release, release);
+  }, []);
+
+  // 改名也会改变机柜的分组 ID。即使弹窗关闭，刷新也得先解决这次改名再对齐顺序。
+  const renameGroup = useCallback(async (id: string, name: string) => {
+    if (pendingOrder.current || activeRefresh.current) throw new Error("主机列表正在更新，请稍后再试");
+    const pending = uncertainOrder.current;
+    if (!pending && !groups.some(group => group.id === id)) throw new Error("分组信息已变化，请刷新列表后核对");
+    if (pending && (pending.kind !== "rename" || pending.id !== id || pending.name !== name)) {
+      throw new Error("顺序尚未确认，请先刷新主机列表");
+    }
+    // 直到列表读回新 ID 才释放顺序锁。关窗后也不能按旧 ID 再写一次。
+    const saved = (nextId: string, warning?: string) => {
+      uncertainOrder.current = { kind: "rename", id, name: nextId, isSaved: true, warning };
+      return { id: nextId, warning };
+    };
+    const verify = async (rename: PendingRename) => {
+      if (rename.isSaved) return { id: rename.name, warning: rename.warning };
+      const result = verifyGroupRename(rename.before, await api.listGroups(), id, name);
+      if (result === "changed") throw new Error("分组信息已变化，请刷新列表后核对");
+      if (result === "renamed") return saved(name, `名称已保存，改名时报告错误：${rename.error}`);
+      uncertainOrder.current = null;
+      if (result === "taken") throw new Error(rename.error);
+    };
+    const save = Promise.resolve().then(async () => {
+      if (pending) {
+        const confirmed = await verify(pending);
+        if (confirmed) return confirmed;
+      }
+      let nextId: string;
+      try {
+        nextId = await api.renameGroup(id, name);
+      } catch (error) {
+        const rename: PendingRename = { kind: "rename", isSaved: false, before: groups, id, name, error: formatErr(error) };
+        uncertainOrder.current = rename;
+        const confirmed = await verify(rename);
+        if (confirmed) return confirmed;
+        throw error;
+      }
+      return saved(nextId);
+    });
+    trackOrder(save);
+    return save;
+  }, [groups, trackOrder]);
 
   const saveRackOrder = useCallback(async (order: RackOrder, beforeMove?: () => Promise<void>) => {
     // 表单保存后若写入和回读都超时，只允许核对原来的移动，不能重新保存主机或分组。
@@ -475,13 +537,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         updateSettings({ hostHomeRacks: order.racks });
       }
     });
-    const release = () => {
-      pendingOrder.current = null;
-      setRackOrder(uncertainOrder.current ? "unknown" : null);
-    };
-    pendingOrder.current = save.then(release, release);
+    trackOrder(save);
     return save;
-  }, []);
+  }, [trackOrder]);
 
   const refresh = useCallback(async () => {
     const request = Symbol();
@@ -500,7 +558,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const nextGroups = order ? listedGroups.sort((a, b) => a.order - b.order) : await alignGroupOrder(listedGroups);
       if (activeRefresh.current !== request) return;
       if (order) {
-        verifyRackOrder(order, nextGroups);
+        if (order.kind === "rename") {
+          const ids = nextGroups.map(group => group.id);
+          const isRenamed = order.isSaved ? ids.includes(order.name)
+            : verifyGroupRename(order.before, nextGroups, order.id, order.name) === "renamed";
+          if (order.isSaved && !isRenamed && ids.includes(order.id)) throw new Error("分组列表尚未同步，请重新刷新");
+          if (isRenamed) {
+            const racks = readSettings().hostHomeRacks.map(rack => ({
+              ...rack, groups: rack.groups.map(item => item === order.id ? order.name : item),
+            }));
+            restoreGroupOrder(ids, racks);
+            setNav(current => current.activeGroupId === order.id ? { ...current, activeGroupId: order.name } : current);
+          } else restoreGroupOrder(ids);
+        } else verifyRackOrder(order, nextGroups);
         uncertainOrder.current = null;
         setRackOrder(null);
       }
@@ -595,8 +665,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       osRelease,
       loading,
       refresh,
-      rackOrder,
+      ...(rackOrder && rackOrder !== "unknown" && rackOrder.kind === "rename"
+        ? { rackOrder: "unknown" as const, pendingRename: rackOrder }
+        : { rackOrder }),
       isOrderLocked: !!rackOrder || loading,
+      renameGroup,
       saveRackOrder,
       setWorkspace: (workspace) => patch({ workspace, settingsOpen: false }),
       openSettings: (open = true) =>
@@ -770,6 +843,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       patch,
       refresh,
       rackOrder,
+      renameGroup,
       saveRackOrder,
       hostForm,
       openHostForm,

@@ -1135,7 +1135,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
               <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="分组设置…"
-                disabled={isOrderLocked}
+                disabled={isOrderLocked && (session.loading || session.pendingRename?.id !== groupMenu.id)}
                 onClick={() => openEditor({ kind: "group", id: groupMenu.id, name: groupMenu.name })}
               />
             </>
