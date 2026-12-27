@@ -27,9 +27,11 @@ type Props = {
   filter: string;
   onInspect: (row: Instance) => void;
   onLogs: (row: Instance) => void;
+  onMenuTrigger?: (row: HTMLTableRowElement) => void;
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
-export function JavaList({ host, rows, history, isUnknown, filter, onInspect, onLogs }: Props) {
+export function JavaList({ host, rows, history, isUnknown, filter, onInspect, onLogs, onMenuTrigger, onCloseAutoFocus }: Props) {
   const client = useQueryClient();
   const javaSubscriptions = useSettings(state => state.javaSubscriptions);
   const rules = useMemo(() => javaSubscriptions.filter((r) => r.host === host), [host, javaSubscriptions]);
@@ -37,7 +39,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
   const colors = useMemo(() => serviceNameColors(groups.map((g) => ({ service: g.name }))), [groups]);
   const [scope, setScope] = useState("全部");
   const [expanded, setExpanded] = useState<ExpandedState>({});
-  const [menu, setMenu] = useState<MenuPosition & { id: string }>();
+  const [menu, setMenu] = useState<MenuPosition & { id: string; row: HTMLTableRowElement }>();
   const [editing, setEditing] = useState<JavaGroup>();
   const [charts, setCharts] = useState<Line>();
   const term = filter.trim().toLowerCase();
@@ -99,7 +101,7 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
             const state = isUnknown ? "未知" : !count ? "离线" : isShort ? "实例不足" : "运行中";
             return <TableRow {...measure} key={id} aria-expanded={menu?.id === id}
               className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-              {...rowMenu(position => setMenu({ id, ...position }))}>
+              {...rowMenu((position, row) => setMenu({ id, row, ...position }))}>
               <TableCell className="px-3 text-xs text-muted">{child ? "" : index}</TableCell>
               <TableCell className="px-3">
                 {child ? <span className="pl-7 text-muted">└ PID {child.pid}</span> :
@@ -132,13 +134,14 @@ export function JavaList({ host, rows, history, isUnknown, filter, onInspect, on
       </p>}
     </div>
     {menu && target && <AppMenu target={menu} name={target.group.name} onClose={() => setMenu(undefined)}
-      onOpenProcess={proc ? () => onInspect(proc) : undefined}
-      onOpenLogs={proc?.start ? () => onLogs(proc) : undefined}
-      onOpen={() => setCharts(target)}
+      onOpenProcess={proc ? () => { onMenuTrigger?.(menu.row); onInspect(proc); } : undefined}
+      onOpenLogs={proc?.start ? () => { onMenuTrigger?.(menu.row); onLogs(proc); } : undefined}
+      onOpen={() => { onMenuTrigger?.(menu.row); setCharts(target); }}
       extra={<MenuItem label="订阅设置" disabled={!target.group.key}
         className="block h-9 border-t border-line disabled:opacity-40"
-        onClick={() => { setMenu(undefined); setEditing(target.group); }} />} />}
-    {editing && <JavaSubscription group={editing} host={host} onClose={() => setEditing(undefined)} />}
-    {charts && <JavaHistory group={charts.group} child={charts.child} host={host} history={history} onClose={() => setCharts(undefined)} />}
+        onClick={() => { onMenuTrigger?.(menu.row); setMenu(undefined); setEditing(target.group); }} />} />}
+    {editing && <JavaSubscription group={editing} host={host} onCloseAutoFocus={onCloseAutoFocus} onClose={() => setEditing(undefined)} />}
+    {charts && <JavaHistory group={charts.group} child={charts.child} host={host} history={history}
+      onCloseAutoFocus={onCloseAutoFocus} onClose={() => setCharts(undefined)} />}
   </>;
 }

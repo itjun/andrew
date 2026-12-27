@@ -611,6 +611,12 @@ async function checkSelect(page, url, engine) {
   await clickAtCenter(page, next);
   await list.waitFor({ state: "detached" });
   assert.equal(await next.innerText(), "下一个 1", "普通下拉外点只需单击一次");
+  await trigger.press("Enter");
+  await page.getByRole("option", { name: "开发", exact: true }).click();
+  await clickAtCenter(page, next);
+  await page.waitForFunction(() => !document.querySelector('[data-slot="select-item"]'));
+  assert.equal(await next.innerText(), "下一个 2", "选择后立刻点击相邻按钮应只执行一次");
+  assert(await trigger.evaluate(el => el !== document.activeElement), "退场结束不能从相邻控件抢回焦点");
   for (const [key, label] of [["ArrowDown", "测试"], ["Home", "未分组"], ["End", "测试"]]) {
     await trigger.press("Enter");
     await list.waitFor();
@@ -631,6 +637,20 @@ async function checkSelect(page, url, engine) {
   await page.keyboard.press("Escape");
   await list.waitFor({ state: "detached" });
   await trigger.evaluate(el => { if (document.activeElement !== el) throw new Error("Esc 应回焦选择器"); });
+  for (const motion of ["no-preference", "reduce"]) {
+    await page.emulateMedia({ reducedMotion: motion });
+    for (const method of ["键盘", "鼠标"]) {
+      await trigger.press("Enter");
+      await page.locator('[role="option"]:focus').waitFor();
+      if (method === "键盘") await page.keyboard.press("Enter");
+      else await page.getByRole("option", { name: "测试", exact: true }).click();
+      await page.keyboard.press(tab);
+      assert(await next.evaluate(el => el === document.activeElement), method + "确认后按 Tab 应立即进入下一项");
+      await page.waitForFunction(() => !document.querySelector('[data-slot="select-item"]'));
+      assert(await next.evaluate(el => el === document.activeElement), "下拉退场后不能抢回焦点");
+    }
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
 }
 
 async function checkOverlays(page) {
@@ -1429,11 +1449,20 @@ async function checkComponentMenu(page, url) {
   prompt.resolve();
   await page.getByText("已复制卸载提示词，可粘贴给 AI").waitFor();
   await page.getByRole("button", { name: "查看服务实例" }).click();
+  await checkInstanceRows(page, ["进程信息", "应用日志", "监控曲线"]);
+
+  await page.goto(url + "?instances&java");
+  await page.getByRole("button", { name: /Java/ }).first().click();
+  await page.getByRole("button", { name: /查看/ }).first().click();
+  await checkInstanceRows(page, ["进程信息", "应用日志", "监控曲线", "订阅设置"]);
+}
+
+async function checkInstanceRows(page, actions) {
   const row = page.getByRole("row").filter({ has: page.getByText("service-2", { exact: true }) });
   await row.focus();
   const menu = page.getByRole("menu");
   const active = page.locator('[role="menuitem"]:focus');
-  for (const [index, label] of ["进程信息", "应用日志", "监控曲线"].entries()) {
+  for (const [index, label] of actions.entries()) {
     await row.press("Shift+F10");
     await menu.waitFor();
     assert.equal(await active.textContent({ timeout: 1500 }), "进程信息");
@@ -1454,6 +1483,7 @@ async function checkComponentMenu(page, url) {
   await page.getByRole("menuitem", { name: "进程信息" }).click();
   await page.getByRole("dialog", { name: "进程信息" }).getByRole("button", { name: "关闭", exact: true }).click();
   await row.and(page.locator(":focus")).waitFor({ timeout: 1500 });
+  if (actions.includes("订阅设置")) return;
   await page.locator("[data-table-viewport]").last().evaluate(el => { el.scrollTop = el.scrollHeight; });
   await page.getByText("service-99", { exact: true }).waitFor();
   assert(await row.evaluate(el => el === document.activeElement), "虚拟滚动后组件实例行保留焦点");

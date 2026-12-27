@@ -34,7 +34,9 @@ const subscriptionSchema = z.object({
   }).refine((rule) => rule.shortage || rule.offline || rule.restart),
 });
 
-export function JavaSubscription({ host, group, onClose }: { host: string; group: JavaGroup; onClose: () => void }) {
+export function JavaSubscription({ host, group, onClose, onCloseAutoFocus }: {
+  host: string; group: JavaGroup; onClose: () => void; onCloseAutoFocus?: (event: Event) => void;
+}) {
   const settings = useSettings(({ hostAppNotifySubs, alertContentKinds }) => ({ hostAppNotifySubs, alertContentKinds }));
   const legacy = (settings.hostAppNotifySubs[host] || []).filter((name) => !WATCH_SERVICE_META.some((m) => m.name === name && m.runtime !== "java"));
   const [error, setError] = useState("");
@@ -77,7 +79,7 @@ export function JavaSubscription({ host, group, onClose }: { host: string; group
   const flags = [["shortage", "实例数量不足"], ["offline", "全部离线"], ["recover", "恢复运行"], ["restart", "进程重启"]] as const;
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !guard.current) onClose(); }}>
-      <DialogContent aria-busy={isBusy || undefined} aria-describedby={undefined}>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} aria-busy={isBusy || undefined} aria-describedby={undefined}>
         <DialogTitle>{isRemoving ? "取消订阅" : "订阅设置"} {group.name}</DialogTitle>
         <form onSubmit={save} noValidate>
         {isRemoving ? (

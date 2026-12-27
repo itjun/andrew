@@ -267,14 +267,17 @@ if (params.has("setup")) {
   });
 }
 if (params.has("instances")) {
+  const isJava = params.has("java");
+  const item = isJava ? { id: "java", name: "Java", category: "runtime" } : { id: "nginx", name: "Nginx", category: "server" };
   Object.assign(api, {
     listAppStoreItems: async () => ({
       supported: true, os: "Linux", arch: "amd64",
-      items: [{ id: "nginx", name: "Nginx", category: "server", summary: "HTTP", installed: "installed", installedMethods: ["apt"] }],
+      items: [{ ...item, summary: "HTTP", installed: "installed", installedMethods: ["apt"] }],
     }),
     componentSnapshot: async () => ({
       instances: Array.from({ length: 100 }, (_, index) => ({
-        component: "nginx", project: "nginx", name: "service-" + index, pid: index + 1, start: "77", status: "running",
+        ...(isJava ? { ...javaInstance, javaKey: "spring:service-" + index } : {}),
+        component: item.id, project: item.id, name: "service-" + index, pid: index + 1, start: "77", status: "running",
         cpu: 1, rss: 50000, entry: "/apps/demo-" + index, workDir: "/apps", ports: ["8080"], watchService: "demo-web",
       })),
     }),

@@ -176,9 +176,11 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   const label = isDocker ? "容器名称" : item.isRuntime ? "应用名称" : "实例名称";
 
   function restoreRow(event: Event) {
-    if (!trigger.current?.isConnected || document.activeElement !== document.body) return;
+    const row = trigger.current;
+    trigger.current = null;
+    if (!row?.isConnected || document.activeElement !== document.body) return;
     event.preventDefault();
-    trigger.current.focus({ preventScroll: true });
+    row.focus({ preventScroll: true });
   }
 
   useEffect(() => {
@@ -209,6 +211,7 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
       {children}
       {item.id === "java" ? (
         <JavaList host={host} rows={rows} filter={filter} history={history} isUnknown={isUnknown}
+          onMenuTrigger={row => { trigger.current = row; }} onCloseAutoFocus={restoreRow}
           onInspect={(row) => setDialog({ kind: "process", row })} onLogs={(row) => setDialog({ kind: "logs", row })} />
       ) : <>
       <div data-table-viewport="" className="min-h-0 overflow-auto">

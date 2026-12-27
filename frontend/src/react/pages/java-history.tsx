@@ -23,9 +23,10 @@ type Props = {
   host: string;
   history: Map<string, ProcessSample[]>;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 };
 
-export function JavaHistory({ group, child, host, history, onClose }: Props) {
+export function JavaHistory({ group, child, host, history, onClose, onCloseAutoFocus }: Props) {
   const themeKey = useThemeKey();
   const colorMode = themeKey.startsWith("dark") ? "dark" : "light";
   const isApp = !!group.rule || group.key.startsWith("spring:");
@@ -67,7 +68,7 @@ export function JavaHistory({ group, child, host, history, onClose }: Props) {
     return <AppChartsDialog host={host} selectedService={group.rule.legacy} endAt={group.rule.cutover} isBun={false} onClose={() => setLegacy(false)} />;
   }
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-    <DialogContent aria-describedby={undefined} className="max-h-[85vh] w-[min(900px,90vw)] max-w-[90vw] overflow-auto">
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} aria-describedby={undefined} className="max-h-[85vh] w-[min(900px,90vw)] max-w-[90vw] overflow-auto">
       <div className="mb-3 flex items-center justify-between gap-3">
         <DialogTitle className="truncate">{group.name} 监控曲线</DialogTitle>
         {group.rule?.legacy && <Button size="sm" onClick={() => setLegacy(true)}>旧服务曲线</Button>}

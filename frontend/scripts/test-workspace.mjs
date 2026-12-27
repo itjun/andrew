@@ -999,6 +999,8 @@ export async function checkSubscriptions(page, origin, theme, engine) {
       const focusedHost = () => page.evaluate(() => document.activeElement?.closest("tr")?.dataset.notifyHost);
       await page.keyboard.press(tab);
       assert.equal(await focusedHost(), "dev-build", section + " 从表前进入首行");
+      await page.waitForFunction(() => !document.querySelector('[data-slot="select-item"]'));
+      assert.equal(await focusedHost(), "dev-build", section + " 筛选退场后仍在首行");
       // 在表格后模拟一个焦点起点，反向 Tab 应从最后一台主机进入。
       await viewport.evaluate(el => {
         const end = document.createElement("span");

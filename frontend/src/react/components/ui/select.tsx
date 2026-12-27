@@ -109,11 +109,16 @@ export function Select<T extends string | number = string>({
       <Menu.Portal>
         <Menu.Content role="listbox" align="start" sideOffset={4} collisionPadding={8} inert={!open}
           ref={focusSelection} {...menuNavigation(buttonRef, setOpen)}
+          onCloseAutoFocus={event => {
+            // 退场期间用户可能已经按 Tab 或点进别的控件。
+            if (document.activeElement && document.activeElement !== document.body) event.preventDefault();
+          }}
           className="react-popup motion-popup z-50 max-h-[min(17.5rem,var(--radix-dropdown-menu-content-available-height))] min-w-(--radix-dropdown-menu-trigger-width) overflow-y-auto rounded-panel border border-border bg-popover p-1 text-popover-foreground">
           {options.map(item => (
             <Menu.Item key={keyOf(item.value)} role="option" aria-selected={item.value === value}
               disabled={item.disabled} data-slot="select-item" data-state={item.value === value ? "checked" : "unchecked"}
               className={itemClass} onSelect={() => {
+                buttonRef.current?.focus({ preventScroll: true });
                 if (item.value === value) onReselect?.(item.value);
                 else onChange(item.value);
               }}>
