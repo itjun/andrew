@@ -1,7 +1,8 @@
 import { DndContext, PointerSensor, pointerWithin, useSensor, useSensors, type CollisionDetection, type DragMoveEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import { useTable, type RowData } from "@tanstack/react-table";
-import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, VIRTUAL_TABLE_THRESHOLD, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
+import { VIRTUAL_LIST_THRESHOLD } from "@/react/lib/virtual-range";
 import {
   useLayoutEffect,
   useMemo,
@@ -54,7 +55,7 @@ export function SimpleRows({
   const { widthSamples, focusableRows } = useMemo(() => {
     const samples: string[] = [];
     const focusable: number[] = [];
-    if (indexed && rows.length > VIRTUAL_TABLE_THRESHOLD) {
+    if (indexed && rows.length > VIRTUAL_LIST_THRESHOLD) {
       for (const [index, row] of rows.entries()) {
         if (row.isFocusable) focusable.push(index);
         row.cells.forEach((cell, i) => {

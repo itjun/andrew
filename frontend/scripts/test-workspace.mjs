@@ -821,7 +821,7 @@ export async function checkWebhook(page, origin, theme) {
   assert.equal(await url.inputValue(), address);
 }
 
-export async function checkLargeRack(page, origin, theme) {
+export async function checkLargeRack(page, origin, theme, engine) {
   await openRack(page, origin, theme, "fleet&bands");
   const list = page.getByRole("region", { name: "主机列表" });
   const cards = list.locator("[data-host-sort]");
@@ -850,7 +850,8 @@ export async function checkLargeRack(page, origin, theme) {
   await search.press("Escape");
   await first.waitFor();
   assert.match(await first.getAttribute("aria-label"), /已选中/);
-  await last.waitFor({ state: "detached" });
+  await list.locator('[data-host-sort="demo-host-72"]').waitFor({ state: "detached" });
+  assert(await cards.count() < 48, "首尾行可供键盘进入，不必保留中间屏外的行");
   await first.click({ button: "right" });
   await menu.getByText("已选 2 台", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
@@ -860,6 +861,29 @@ export async function checkLargeRack(page, origin, theme) {
   assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth));
   const up = page.getByRole("button", { name: "向上查看更多主机" });
   const down = page.getByRole("button", { name: "向下查看更多主机" });
+  const [end, next] = await first.evaluate(el => {
+    const items = [...el.parentElement.querySelectorAll("[data-host-sort]")];
+    const index = items.findLastIndex(item => item.offsetTop === el.offsetTop);
+    return [items[index].dataset.hostSort, items[index + 1].dataset.hostSort];
+  });
+  const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  const card = name => list.locator(`[data-host-sort="${name}"]`);
+  const scrollAway = async () => {
+    await list.evaluate(el => el.scrollTop = el.scrollHeight);
+    await status(last).waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  };
+  await card(end).focus();
+  await page.getByRole("button", { name: "编辑主机 " + end, exact: true }).focus();
+  await scrollAway();
+  await page.keyboard.press(tab);
+  assert(await card(next).evaluate(el => el.contains(document.activeElement)), "滚动后 Tab 仍进入相邻主机");
+  await card(next).focus();
+  await scrollAway();
+  await page.keyboard.press("Shift+" + tab);
+  assert(await card(end).evaluate(el => el.contains(document.activeElement)), "反向 Tab 仍回到上一行末尾");
+  await list.evaluate(el => el.scrollTop = 0);
+  await up.waitFor({ state: "detached" });
   await page.emulateMedia({ reducedMotion: "reduce" });
   try {
     await down.press("Enter");

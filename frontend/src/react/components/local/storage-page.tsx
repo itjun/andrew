@@ -1,5 +1,6 @@
 import { Input } from "@/react/components/ui/input";
-import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell, VIRTUAL_TABLE_THRESHOLD } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
+import { sizingRows } from "@/react/lib/virtual-range";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
@@ -31,22 +32,6 @@ const TAB_OPTIONS: { value: TabId; label: string }[] = [
   { value: "tree", label: "目录" },
   { value: "large", label: "大文件" },
 ];
-
-// 原生表格按已挂载的内容定宽。每列额外保留一个最长样本，避免滚动时容量和路径列跳动。
-function sizingRows<T>(rows: T[], cells: (row: T) => string[]) {
-  if (rows.length <= VIRTUAL_TABLE_THRESHOLD) return;
-  const lengths: number[] = [];
-  const indices: number[] = [];
-  rows.forEach((row, index) => {
-    cells(row).forEach((text, column) => {
-      if (text.length >= (lengths[column] ?? 0)) {
-        lengths[column] = text.length;
-        indices[column] = index;
-      }
-    });
-  });
-  return indices;
-}
 
 function formatScanTime(sec: number) {
   if (!sec) return "";

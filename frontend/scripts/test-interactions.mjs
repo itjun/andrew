@@ -1302,6 +1302,53 @@ async function checkHostSearch(page, origin, theme) {
     await search.waitFor({ state: "detached" });
     assert.match(await active.innerText(), /app-main/);
   }
+  const search = page.getByPlaceholder("搜索主机名称或分组");
+  const results = page.locator(".host-open-row");
+  const selected = page.getByRole("option", { selected: true });
+  async function checkActiveHost() {
+    const id = await selected.getAttribute("id");
+    assert(id && await search.getAttribute("aria-activedescendant") === id, "搜索框应关联当前选中的主机");
+  }
+  for (const size of [48, 49, 500]) {
+    await page.goto(origin + "/scripts/host-shortcuts-qa.html?fleet=" + size + "&theme=" + theme);
+    await page.getByText("全部主机", { exact: true }).first().waitFor();
+    await page.keyboard.press("Meta+o");
+    await results.first().waitFor();
+    await checkActiveHost();
+    assert.equal(await results.first().getAttribute("aria-setsize"), String(size));
+    if (size === 48) assert.equal(await results.count(), 48);
+    else assert(await results.count() < 48, "超过 48 台主机时只挂载可见行和键盘导航需要的行");
+    if (size === 49) {
+      await search.fill("demo-host-");
+      await selected.filter({ hasText: /demo-host-1\b/ }).waitFor();
+      await checkActiveHost();
+      assert.equal(await results.first().getAttribute("aria-setsize"), "43");
+      assert(await results.count() < 43, "大列表筛选到 43 台时不能反过来挂载全部匹配项");
+      await search.fill("空结果");
+      await page.getByText("没有匹配的主机").waitFor();
+      assert.equal(await search.getAttribute("aria-activedescendant"), null);
+      await search.fill("demo-host-43");
+      await selected.filter({ hasText: "demo-host-43" }).waitFor();
+      await checkActiveHost();
+      await search.fill("");
+    }
+    await page.keyboard.type("demo-host-4");
+    await selected.filter({ hasText: /demo-host-4\b/ }).waitFor();
+    await checkActiveHost();
+  }
+  await search.fill("demo-host-");
+  await selected.filter({ hasText: /demo-host-1\b/ }).waitFor();
+  await search.press("ArrowUp");
+  await selected.filter({ hasText: "demo-host-494" }).waitFor();
+  for (let i = 0; i < 40; i++) await search.press("ArrowDown");
+  await selected.filter({ hasText: /demo-host-40\b/ }).waitFor();
+  await search.press("End");
+  await search.press("Home");
+  await selected.filter({ hasText: /demo-host-40\b/ }).waitFor();
+  await checkActiveHost();
+  await search.press("Enter");
+  await search.waitFor({ state: "detached" });
+  await page.locator('.workspace-sidebar [aria-current="page"]').filter({ hasText: "demo-host-40" }).waitFor();
 }
 
 async function checkNavigation(page, origin, theme, engine) {
@@ -1467,6 +1514,33 @@ async function checkSettings(page, origin, theme) {
   }
 }
 
+async function checkVirtualFonts(page, origin, theme) {
+  await page.goto(origin + "/scripts/settings-qa.html?many&theme=" + theme);
+  const input = page.getByPlaceholder("搜索本机字体");
+  await page.getByRole("combobox", { name: "界面字体", exact: true }).click();
+  await page.getByRole("option", { name: "自定义…", exact: true }).click();
+  await page.mouse.move(10, 10);
+  await page.getByText("Demo 000", { exact: true }).waitFor();
+  const active = name => page.waitForFunction(name => {
+    const input = document.activeElement;
+    const item = document.getElementById(input?.getAttribute("aria-activedescendant"));
+    if (item?.getAttribute("aria-selected") !== "true" || item.getAttribute("data-value") !== name) return false;
+    const rect = item.getBoundingClientRect();
+    const box = item.closest('[role="listbox"]').getBoundingClientRect();
+    return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+  }, name);
+  await input.press("End");
+  await active("Demo 499");
+  await input.press("ArrowUp");
+  await active("Demo 498");
+  await input.fill("Demo 34");
+  await active("Demo 340");
+  await input.press("ArrowDown");
+  await active("Demo 341");
+  await input.press("Enter");
+  await page.getByText("已选：Demo 341", { exact: true }).waitFor();
+}
+
 async function checkShell(page, origin, theme) {
   await page.setViewportSize({ width: 1000, height: 752 });
   await page.goto(origin + "/scripts/host-shortcuts-qa.html?theme=" + theme);
@@ -1596,7 +1670,7 @@ try {
       await checkMenuExit(page, origin, theme, engine);
       await checkRailDrop(page, origin, theme);
       await checkRackOrder(page, origin, theme);
-      await checkLargeRack(page, origin, theme);
+      await checkLargeRack(page, origin, theme, engine);
       await checkSubscriptions(page, origin, theme, engine);
       await checkHostSearch(page, origin, theme);
       await checkNavigation(page, origin, theme, engine);
@@ -1604,6 +1678,7 @@ try {
       await checkComponentMenu(page, url);
       await checkOffline(page, url);
       await checkSettings(page, origin, theme);
+      await checkVirtualFonts(page, origin, theme);
       await checkBackupPreview(page, url);
       await checkBackupRows(page, url, theme, engine);
       await checkHostMigration(page, url);

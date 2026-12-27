@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Fragment, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { focusableRange, VIRTUAL_LIST_THRESHOLD } from "@/react/lib/virtual-range";
 import { cn } from "@/react/lib/utils";
 
 // Andrew 的滚动视口属于工作台，原生 table 必须直接留在该视口内，供吸顶、拖列与虚拟行测量。
@@ -21,8 +22,7 @@ export function TableBody(props: ComponentProps<"tbody">) {
   return <tbody data-slot="table-body" {...props} />;
 }
 
-export const VIRTUAL_TABLE_THRESHOLD = 48;
-type RowHeightToken = "--spacing-table-row" | "--spacing-matrix-row";
+type RowHeightToken = "--spacing-table-row" | "--spacing-matrix-row" | "--spacing-detail-row";
 
 // 每个视口只在挂载时读取一次，实际高度由虚拟列表按行测量。
 export function tableRowHeight(property: RowHeightToken = "--spacing-table-row") {
@@ -51,7 +51,7 @@ export function VirtualTableBody<T>({ rows, colSpan, children, empty, enabled = 
   const body = useRef<HTMLTableSectionElement>(null);
   const [rowHeight] = useState(() => tableRowHeight(rowHeightToken));
   const [margin, setMargin] = useState(0);
-  const isVirtual = enabled && rows.length > VIRTUAL_TABLE_THRESHOLD;
+  const isVirtual = enabled && rows.length > VIRTUAL_LIST_THRESHOLD;
   // 连续 Tab 可能比滚动事件更快。保留首尾和当前焦点相邻的可操作行，仍由浏览器负责切换。
   const [focus, setFocus] = useState(-1);
   const isTrackingFocus = isVirtual && !!focusableRows?.length;
@@ -70,24 +70,9 @@ export function VirtualTableBody<T>({ rows, colSpan, children, empty, enabled = 
       entry?.borderBoxSize?.[0]?.blockSize ?? row.getBoundingClientRect().height : undefined,
     scrollMargin: margin,
     overscan: 6,
-    rangeExtractor: keepMounted?.length || isTrackingFocus ? range => {
-      const indices = new Set(defaultRangeExtractor(range));
-      const include = (index: number) => {
-        if (index >= 0 && index < range.count) indices.add(index);
-      };
-      keepMounted?.forEach(include);
-      if (focusableRows === "all") {
-        include(0);
-        include(range.count - 1);
-        if (focus >= 0) [focus - 1, focus, focus + 1].forEach(include);
-      } else if (focusableRows?.length) {
-        include(focusableRows[0]);
-        include(focusableRows[focusableRows.length - 1]);
-        const pos = focusableRows.indexOf(focus);
-        if (pos >= 0) focusableRows.slice(Math.max(0, pos - 1), pos + 2).forEach(include);
-      }
-      return [...indices].sort((a, b) => a - b);
-    } : defaultRangeExtractor,
+    rangeExtractor: keepMounted?.length || isTrackingFocus
+      ? range => focusableRange(range, focus, focusableRows, keepMounted)
+      : defaultRangeExtractor,
   });
 
   useLayoutEffect(() => {
@@ -98,8 +83,13 @@ export function VirtualTableBody<T>({ rows, colSpan, children, empty, enabled = 
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
-    // 同一滚动区上方的服务表增减行时，下面的表也要重算起点。
-    for (const child of viewport.children) observer.observe(child);
+    // 只有表头和前面的内容会改变表体起点。监听自身行高变化会让虚拟列表反复测量。
+    for (const child of viewport.children) {
+      if (child.contains(el)) break;
+      observer.observe(child);
+    }
+    const header = el.closest("table")?.tHead;
+    if (header) observer.observe(header);
     return () => observer.disconnect();
   }, [isVirtual, rows.length]);
 

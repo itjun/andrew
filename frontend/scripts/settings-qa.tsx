@@ -40,6 +40,9 @@ Object.assign(api, {
   setNotifySubs: async () => {},
   listSystemFonts: async () => {
     document.documentElement.dataset.fontReads = String(++fontReads);
+    if (params.has("many")) return Array.from({ length: 500 }, (_, i) => ({
+      family: "Demo " + String(i).padStart(3, "0"), monospace: i % 2 === 0,
+    }));
     return [{ family: "Fixture Sans", monospace: false }, { family: "Fixture Mono", monospace: true }];
   },
   getUpdateState: async () => ({ enabled: true, autoCheck: true, status: "idle", latest: "1.0.0" }),

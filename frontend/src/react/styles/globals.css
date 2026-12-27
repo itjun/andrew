@@ -127,6 +127,7 @@
   /* 表格行高 / 表头高（docs/design/specification.md §4.4）：h-table-row / h-table-head，
      业务里的虚拟表常量须与此同源 */
   --spacing-table-row: 40px;
+  --spacing-detail-row: 32px;
   --spacing-table-head: 36px;
   /* 订阅矩阵的复选框点击区 48px，行间分隔线 1px。 */
   --spacing-matrix-row: 49px;

@@ -1,6 +1,7 @@
-import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useInView } from "motion/react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { focusableRange } from "@/react/lib/virtual-range";
 import type { sshconfig } from "@/api";
 
 export const HOST_GRID_THRESHOLD = 36;
@@ -23,21 +24,15 @@ export function HostRackGrid({ hosts, columns, viewport, isLarge, layoutKey, dra
   const isVisible = !isLarge || isNear || !!dragName || !!focused;
   const isVirtual = hosts.length > HOST_GRID_THRESHOLD && isVisible;
   const count = Math.ceil(hosts.length / columns);
+  const rowOf = (name?: string) => name ? Math.floor(hosts.findIndex(host => host.name === name) / columns) : -1;
+  const focusedRow = rowOf(focused);
+  const dragRow = rowOf(dragName);
   const virtual = useVirtualizer({
     count, enabled: isVirtual, overscan: 2,
     getScrollElement: () => viewport.current,
     estimateSize: () => size.height,
     gap: size.gap, scrollMargin: size.margin,
-    rangeExtractor(range) {
-      const rows = defaultRangeExtractor(range);
-      // 滚动时保留指针捕获和键盘焦点所在的行。
-      for (const name of [dragName, focused]) {
-        if (!name) continue;
-        const index = Math.floor(hosts.findIndex(host => host.name === name) / columns);
-        if (index >= 0 && !rows.includes(index)) rows.push(index);
-      }
-      return rows.sort((a, b) => a - b);
-    },
+    rangeExtractor: range => focusableRange(range, focusedRow, "all", dragRow >= 0 ? [dragRow] : undefined),
   });
 
   useLayoutEffect(() => {

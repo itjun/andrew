@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
-import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
+import { focusableRange, syncActiveOption } from "@/react/lib/virtual-range";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Command } from "cmdk";
 import { isMacPlatform } from "@/react/lib/platform";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { Input } from "@/react/components/ui/input";
 import { Checkbox } from "@/react/components/ui/checkbox";
@@ -61,15 +62,9 @@ export function FontListPanel({
 
   const allFonts = fonts.data ?? [];
   const keyword = query.trim().toLowerCase();
-  const filtered = allFonts.filter((font) => {
-    if (monoOnly && !font.monospace) {
-      return false;
-    }
-    if (keyword && !font.family.toLowerCase().includes(keyword)) {
-      return false;
-    }
-    return true;
-  });
+  const filtered = useMemo(() => allFonts.filter(font =>
+    (!monoOnly || font.monospace) && (!keyword || font.family.toLowerCase().includes(keyword)),
+  ), [allFonts, keyword, monoOnly]);
 
   let currentMissing = false;
   if (currentName && fonts.isSuccess && !isPresetFont(value, kind)) {
@@ -84,18 +79,18 @@ export function FontListPanel({
     overscan: 6,
     initialRect: { width: 0, height: 280 },
     // cmdk 从 DOM 中找相邻选项。连续按键可能快于滚动事件，保留当前项及其前后各一项。
-    rangeExtractor: (range) => {
-      const indices = defaultRangeExtractor(range);
-      if (activeIndex < 0 || (activeIndex >= range.startIndex && activeIndex <= range.endIndex)) return indices;
-      const adjacent = defaultRangeExtractor({ ...range, startIndex: activeIndex, endIndex: activeIndex, overscan: 1 });
-      return [...new Set([...indices, ...adjacent])].sort((a, b) => a - b);
-    },
+    rangeExtractor: range => focusableRange(range, activeIndex, "all"),
   });
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
     setActive("");
   }, [keyword, monoOnly]);
 
+  const input = useRef<HTMLInputElement>(null);
+  const bindResults = useCallback((menu: HTMLDivElement | null) => {
+    list.current = menu;
+    syncActiveOption(input.current, menu, activeIndex);
+  }, [activeIndex, filtered]);
   if (fonts.isError) {
     return (
       <div className="mb-3 flex flex-col gap-2 rounded-panel bg-raised p-3">
@@ -116,7 +111,7 @@ export function FontListPanel({
     <Command label="本机字体" vimBindings={!isMacPlatform()} shouldFilter={false} value={active} onValueChange={setActive}
       className="mb-3 flex flex-col gap-2 rounded-panel bg-raised p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Command.Input asChild value={query} onValueChange={setQuery}>
+        <Command.Input asChild ref={input} value={query} onValueChange={setQuery}>
           <Input autoFocus variant="raised"
             className="h-8 min-w-0 flex-1 rounded-control px-2 text-sm"
             placeholder="搜索本机字体"
@@ -146,7 +141,7 @@ export function FontListPanel({
         </span>
       </div>
 
-      <Command.List ref={list} label="本机字体" className="max-h-[280px] overflow-y-auto rounded-control bg-surface p-1">
+      <Command.List ref={bindResults} label="本机字体" className="max-h-[280px] overflow-y-auto rounded-control bg-surface p-1">
         {currentMissing ? (
           <div className="flex h-9 items-center px-2 text-sm text-muted">
             {currentName}（本机未安装，当前显示系统默认）
