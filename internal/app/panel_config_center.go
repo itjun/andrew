@@ -491,46 +491,23 @@ func stateFromPanelDraft(base panelstore.State, draft PanelStateDraft) (panelsto
 }
 
 func changedConnectionAliases(before, after []panelstore.PanelHost) []string {
-	left := make(map[string]panelstore.PanelHost, len(before))
-	right := make(map[string]panelstore.PanelHost, len(after))
+	remaining := make(map[string]panelstore.PanelHost, len(before))
 	for _, host := range before {
-		left[host.Alias] = host
-	}
-	for _, host := range after {
-		right[host.Alias] = host
+		remaining[host.Alias] = host
 	}
 	changed := make([]string, 0)
-	for alias, host := range right {
-		previous, ok := left[alias]
-		if !ok || !reflect.DeepEqual(connectionShapeOf(previous), connectionShapeOf(host)) {
-			changed = append(changed, alias)
+	for _, host := range after {
+		previous, ok := remaining[host.Alias]
+		if !ok || !previous.SameConnection(host) {
+			changed = append(changed, host.Alias)
 		}
+		delete(remaining, host.Alias)
+	}
+	for removed := range remaining {
+		changed = append(changed, removed)
 	}
 	sort.Strings(changed)
 	return changed
-}
-
-type panelConnectionShape struct {
-	HostName      string
-	User          string
-	Port          string
-	Password      string
-	IdentityFiles []string
-	ProxyJump     string
-	ProxyCommand  string
-	IdentityAgent string
-	ForwardAgent  bool
-	HostKeyAlgos  string
-	PortForwards  []panelstore.PortForward
-	ExtraOptions  []panelstore.SSHOption
-}
-
-func connectionShapeOf(host panelstore.PanelHost) panelConnectionShape {
-	port := host.Port
-	if port == "" {
-		port = "22"
-	}
-	return panelConnectionShape{HostName: host.HostName, User: host.User, Port: port, Password: host.Password, IdentityFiles: append([]string(nil), host.IdentityFiles...), ProxyJump: host.ProxyJump, ProxyCommand: host.ProxyCommand, IdentityAgent: host.IdentityAgent, ForwardAgent: host.ForwardAgent, HostKeyAlgos: host.HostKeyAlgos, PortForwards: append([]panelstore.PortForward(nil), host.PortForwards...), ExtraOptions: append([]panelstore.SSHOption(nil), host.ExtraOptions...)}
 }
 
 func hostByAlias(hosts []panelstore.PanelHost, alias string) (panelstore.PanelHost, bool) {

@@ -6,12 +6,14 @@
 package panelstore
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -100,6 +102,52 @@ type Store struct {
 	path string
 	mu   sync.RWMutex
 	data State
+	live map[string]LiveHost
+}
+
+// LiveHost 只在本次运行有效。连接版本和失效信号不写入 panel.json 或备份。
+type LiveHost struct {
+	PanelHost
+	ConnectionID string
+	expired      chan struct{}
+}
+
+func (h LiveHost) Expired() <-chan struct{} { return h.expired }
+
+// 改备注、排序、分组不应打断正在执行的操作。
+func (h PanelHost) SameConnection(other PanelHost) bool {
+	if h.Port == "" {
+		h.Port = "22"
+	}
+	if other.Port == "" {
+		other.Port = "22"
+	}
+	return h.Alias == other.Alias && h.HostName == other.HostName && h.Port == other.Port &&
+		h.User == other.User && h.Password == other.Password && slices.Equal(h.IdentityFiles, other.IdentityFiles) &&
+		h.ProxyJump == other.ProxyJump && h.ProxyCommand == other.ProxyCommand &&
+		h.IdentityAgent == other.IdentityAgent && h.ForwardAgent == other.ForwardAgent &&
+		h.HostKeyAlgos == other.HostKeyAlgos && slices.Equal(h.PortForwards, other.PortForwards) &&
+		slices.Equal(h.ExtraOptions, other.ExtraOptions)
+}
+
+// 与配置快照在同一把锁内切换。别名换回原地址也不能复活旧的确认或排队任务。
+func (s *Store) apply(next State) {
+	s.data = cloneState(next)
+	current := make(map[string]LiveHost, len(s.data.Hosts))
+	for _, h := range s.data.Hosts {
+		live, ok := s.live[h.Alias]
+		if ok && live.SameConnection(h) {
+			delete(s.live, h.Alias)
+		} else {
+			live = LiveHost{ConnectionID: rand.Text(), expired: make(chan struct{})}
+		}
+		live.PanelHost = h
+		current[h.Alias] = live
+	}
+	for _, old := range s.live {
+		close(old.expired)
+	}
+	s.live = current
 }
 
 // PanelStore is the public domain name for the atomic JSON store.
@@ -156,7 +204,7 @@ func (s *Store) Replace(next State) error {
 	if err := saveFile(s.path, next); err != nil {
 		return err
 	}
-	s.data = cloneState(next)
+	s.apply(next)
 	return nil
 }
 
@@ -175,28 +223,30 @@ func (s *Store) Update(fn func(*State) error) error {
 	if err := saveFile(s.path, next); err != nil {
 		return err
 	}
-	s.data = cloneState(next)
+	s.apply(next)
 	return nil
 }
 
 func (s *Store) GetHost(alias string) (PanelHost, bool) {
-	alias = strings.TrimSpace(alias)
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, h := range s.data.Hosts {
-		if h.Alias == alias {
-			return cloneHost(h), true
-		}
-	}
-	return PanelHost{}, false
+	h, ok := s.ResolveHost(alias)
+	return h.PanelHost, ok
 }
 
-func (s *Store) ListHosts() []PanelHost {
+func (s *Store) ResolveHost(alias string) (LiveHost, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]PanelHost, len(s.data.Hosts))
-	for i, h := range s.data.Hosts {
-		out[i] = cloneHost(h)
+	h, ok := s.live[strings.TrimSpace(alias)]
+	h.PanelHost = cloneHost(h.PanelHost)
+	return h, ok
+}
+
+func (s *Store) ListHosts() []LiveHost {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]LiveHost, 0, len(s.live))
+	for _, h := range s.live {
+		h.PanelHost = cloneHost(h.PanelHost)
+		out = append(out, h)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Alias < out[j].Alias })
 	return out
@@ -233,7 +283,7 @@ func (s *Store) load() error {
 		// JSON file cannot silently discard saved passwords and UI metadata.
 		_ = quarantineCorruptFile(s.path)
 		if recovered, ok := loadLatestBackup(filepath.Dir(s.path)); ok {
-			s.data = recovered
+			s.apply(recovered)
 			return nil
 		}
 		return nil
@@ -243,7 +293,7 @@ func (s *Store) load() error {
 			return fmt.Errorf("迁移 panel.json 分组 ID 失败: %w", err)
 		}
 	}
-	s.data = cloneState(state)
+	s.apply(state)
 	return nil
 }
 

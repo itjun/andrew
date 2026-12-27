@@ -59,9 +59,10 @@ type Manager struct {
 }
 
 type clientEntry struct {
-	client  *ssh.Client
-	created time.Time
-	cancel  context.CancelFunc // 停止 keepalive 心跳
+	connectionID string
+	client       *ssh.Client
+	created      time.Time
+	cancel       context.CancelFunc // 停止 keepalive 心跳
 }
 
 func NewManager() *Manager {
@@ -70,6 +71,8 @@ func NewManager() *Manager {
 
 // ConnectOption 建立连接的可选项
 type ConnectOption struct {
+	ConnectionID  string
+	Expired       <-chan struct{}
 	Host          string // ssh config 里的 Host 别名（或直接 IP）
 	HostName      string // 实际 IP/域名
 	User          string
@@ -83,6 +86,35 @@ type ConnectOption struct {
 	IdentityAgent string // Unix SSH agent socket；为空时尝试 SSH_AUTH_SOCK
 	ForwardAgent  bool
 	Password      string // 与 IdentityFile 二选一；也可同时给（密钥优先）
+	invalidated   <-chan struct{}
+}
+
+// WithInvalidation 在主机配置的有效期之外，同时跟踪 Agent 客户端是否已被替换。
+func (opt ConnectOption) WithInvalidation(done <-chan struct{}) ConnectOption {
+	opt.invalidated = done
+	return opt
+}
+
+func (opt ConnectOption) CheckCurrent() error {
+	select {
+	case <-opt.invalidated:
+	case <-opt.Expired:
+	default:
+		return nil
+	}
+	return opt.connectionChanged()
+}
+
+func (opt ConnectOption) connectionChanged() error {
+	return fmt.Errorf("主机 %s 的连接配置已变化，请重新检查", opt.Host)
+}
+
+// RequireConnection 校验用户看到的连接版本。空版本无法证明是同一台主机。
+func (opt ConnectOption) RequireConnection(id string) error {
+	if id == "" || id != opt.ConnectionID {
+		return opt.connectionChanged()
+	}
+	return opt.CheckCurrent()
 }
 
 // Get 返回一个 host 对应的 ssh.Client；若不存在则建立
@@ -94,7 +126,15 @@ type ConnectOption struct {
 func (m *Manager) Get(host string, opt ConnectOption) (*ssh.Client, error) {
 	// 快路径：复用已有连接
 	m.mu.Lock()
+	if err := opt.CheckCurrent(); err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
 	if entry, ok := m.conns[host]; ok {
+		if entry.connectionID != opt.ConnectionID {
+			m.mu.Unlock()
+			return nil, opt.connectionChanged()
+		}
 		client := entry.client
 		m.mu.Unlock()
 		return client, nil
@@ -110,14 +150,24 @@ func (m *Manager) Get(host string, opt ConnectOption) (*ssh.Client, error) {
 	// 3) 写回缓存；若并发已有人先连上，丢弃本次连接、复用已有
 	ctx, cancel := context.WithCancel(context.Background())
 	m.mu.Lock()
+	// 握手期间主机可能已被重新配置。旧请求既不能覆盖缓存，也不能借用新连接。
+	if err := opt.CheckCurrent(); err != nil {
+		m.mu.Unlock()
+		cancel()
+		_ = client.Close()
+		return nil, err
+	}
 	if entry, ok := m.conns[host]; ok {
 		existing := entry.client
 		m.mu.Unlock()
 		cancel()
 		_ = client.Close()
+		if entry.connectionID != opt.ConnectionID {
+			return nil, opt.connectionChanged()
+		}
 		return existing, nil
 	}
-	m.conns[host] = &clientEntry{client: client, created: time.Now(), cancel: cancel}
+	m.conns[host] = &clientEntry{connectionID: opt.ConnectionID, client: client, created: time.Now(), cancel: cancel}
 	m.mu.Unlock()
 	go m.keepaliveLoop(host, client, ctx)
 	return client, nil

@@ -334,8 +334,7 @@ func (a *App) testPanelHost(host panelstore.PanelHost) (string, error) {
 		os.Getenv("SSH_AUTH_SOCK") == "" {
 		return "", fmt.Errorf("主机 %s 没有可用于 Panel 连接测试的密码或密钥", host.Alias)
 	}
-	defer a.sshMgr.Close(host.Alias)
-	if _, err := a.sshMgr.Run(host.Alias, opt, "true", sshd.RunOptions{Timeout: 15 * time.Second}); err != nil {
+	if _, err := a.sshMgr.RunNew(opt, "true", sshd.RunOptions{Timeout: 15 * time.Second}); err != nil {
 		return "", fmt.Errorf("主机 %s 连接测试失败: %w", host.Alias, err)
 	}
 	return fmt.Sprintf("主机 %s 连接测试通过", host.Alias), nil

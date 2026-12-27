@@ -75,14 +75,14 @@ func (m *Manager) RunAsRoot(host string, opt ConnectOption, script string, runOp
 // errSessionCreate 标识 NewSession 失败（连接级错误），Run 据此判断是否需要重建连接
 var errSessionCreate = errors.New("session create failed")
 
-// RunNew opens a fresh connection for operations verifying new credentials.
-func (m *Manager) RunNew(opt ConnectOption, cmd string) ([]byte, error) {
+// RunNew 用独立连接验证新配置，不能借用或关闭同名主机的现有连接。
+func (m *Manager) RunNew(opt ConnectOption, cmd string, runOpts ...RunOptions) ([]byte, error) {
 	client, err := m.DialNew(opt)
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
-	return runWithClient(client, cmd)
+	return runWithClient(client, opt, cmd, runOpts...)
 }
 
 // Run 在指定 host 上执行一条命令，返回 stdout+stderr 合并输出
@@ -93,7 +93,7 @@ func (m *Manager) Run(host string, opt ConnectOption, cmd string, runOpts ...Run
 	if err != nil {
 		return nil, err
 	}
-	out, err := runWithClient(client, cmd, runOpts...)
+	out, err := runWithClient(client, opt, cmd, runOpts...)
 	if err == nil {
 		return out, nil
 	}
@@ -109,13 +109,13 @@ func (m *Manager) Run(host string, opt ConnectOption, cmd string, runOpts ...Run
 	m.mu.Unlock()
 	client2, err2 := m.Get(host, opt)
 	if err2 != nil {
-		return nil, err // 返回原始错误
+		return nil, errors.Join(err, err2)
 	}
-	return runWithClient(client2, cmd, runOpts...)
+	return runWithClient(client2, opt, cmd, runOpts...)
 }
 
 // RunWithClient 用一个已建立的连接跑命令（避免重复获取连接）
-func runWithClient(client *ssh.Client, cmd string, runOpts ...RunOptions) ([]byte, error) {
+func runWithClient(client *ssh.Client, opt ConnectOption, cmd string, runOpts ...RunOptions) ([]byte, error) {
 	timeout := 30 * time.Second
 	if len(runOpts) > 0 && runOpts[0].Timeout > 0 {
 		timeout = runOpts[0].Timeout
@@ -126,6 +126,9 @@ func runWithClient(client *ssh.Client, cmd string, runOpts ...RunOptions) ([]byt
 		return nil, fmt.Errorf("%w: %w", errSessionCreate, err)
 	}
 	defer session.Close()
+	if err := opt.CheckCurrent(); err != nil {
+		return nil, err
+	}
 	if len(runOpts) > 0 && runOpts[0].Stdin != "" {
 		session.Stdin = strings.NewReader(runOpts[0].Stdin)
 	}

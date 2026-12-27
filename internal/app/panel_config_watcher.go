@@ -55,17 +55,17 @@ func (a *App) pollPanelConfig() {
 	}
 	if len(diff.Conflicts) > 0 {
 		if err := a.importUnambiguousHostChanges(state, diff); err != nil {
-			a.emitPanelConfigEvent("panel-config-import-error", map[string]any{"error": err.Error(), "diff": diff})
+			a.emitEvent("panel-config-import-error", map[string]any{"error": err.Error(), "diff": diff})
 		}
-		a.emitPanelConfigEvent("panel-config-needs-review", diff)
+		a.emitEvent("panel-config-needs-review", diff)
 		return
 	}
 	result, err := a.importPanelConfigLocked()
 	if err != nil {
-		a.emitPanelConfigEvent("panel-config-import-error", map[string]any{"error": err.Error(), "diff": diff})
+		a.emitEvent("panel-config-import-error", map[string]any{"error": err.Error(), "diff": diff})
 		return
 	}
-	a.emitPanelConfigEvent("panel-config-imported", result.Diff)
+	a.emitEvent("panel-config-imported", result.Diff)
 }
 
 // A missing host needs a decision, but it must not block unrelated connection
@@ -108,12 +108,6 @@ func (a *App) importUnambiguousHostChanges(state panelstore.State, diff panelsyn
 	if err := a.syncLegacyGroupsFromPanel(next); err != nil {
 		return err
 	}
-	a.emitPanelConfigEvent("panel-config-imported", diff)
+	a.emitEvent("panel-config-imported", diff)
 	return nil
-}
-
-func (a *App) emitPanelConfigEvent(name string, payload any) {
-	if a != nil && a.app != nil {
-		a.app.Event.Emit(name, payload)
-	}
 }

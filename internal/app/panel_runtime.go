@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -347,6 +348,21 @@ func containsString(items []string, want string) bool {
 	return false
 }
 
+// 迁移前的 SSH 配置没有面板版本。只取解析器已公开的连接字段，不含密码和备注。
+func legacyConnectionID(h sshconfig.HostConfig) string {
+	value := strings.Join([]string{h.Name, h.HostName, h.User, h.Port, h.IdentityFile,
+		h.ProxyJump, h.ProxyCommand, h.IdentityAgent, fmt.Sprint(h.ForwardAgent), h.HostKeyAlgos}, "\x00")
+	return fmt.Sprintf("ssh-%x", sha256.Sum256([]byte(value)))
+}
+
+func (a *App) checkedConnection(host, connectionID string) (sshd.ConnectOption, error) {
+	opt, err := a.connectOptionFor(host)
+	if err == nil {
+		err = opt.RequireConnection(connectionID)
+	}
+	return opt, err
+}
+
 // connectOptionFor is the runtime seam for Go-backed features. It reads the
 // Panel model first and only falls back to the legacy parser while migrating a
 // pre-panel installation.
@@ -356,7 +372,7 @@ func (a *App) connectOptionFor(host string) (sshd.ConnectOption, error) {
 		return sshd.ConnectOption{}, fmt.Errorf("主机名不能为空")
 	}
 	if a != nil && a.panelStore != nil {
-		if h, ok := a.panelStore.GetHost(host); ok {
+		if h, ok := a.panelStore.ResolveHost(host); ok {
 			identity := ""
 			identities := make([]string, 0, len(h.IdentityFiles))
 			if len(h.IdentityFiles) > 0 {
@@ -366,6 +382,8 @@ func (a *App) connectOptionFor(host string) (sshd.ConnectOption, error) {
 				}
 			}
 			return sshd.ConnectOption{
+				ConnectionID:  h.ConnectionID,
+				Expired:       h.Expired(),
 				Host:          h.Alias,
 				HostName:      h.HostName,
 				User:          h.User,
@@ -390,6 +408,7 @@ func (a *App) connectOptionFor(host string) (sshd.ConnectOption, error) {
 	for _, h := range hosts {
 		if h.Name == host {
 			return sshd.ConnectOption{
+				ConnectionID:  legacyConnectionID(h),
 				Host:          h.Name,
 				HostName:      h.HostName,
 				User:          h.User,
@@ -414,6 +433,7 @@ func (a *App) panelHostConfigs(includeGit bool) ([]sshconfig.HostConfig, error) 
 	out := make([]sshconfig.HostConfig, 0, len(hosts))
 	for _, h := range hosts {
 		cfg := sshconfig.HostConfig{
+			ConnectionID:  h.ConnectionID,
 			Name:          h.Alias,
 			HostName:      h.HostName,
 			User:          h.User,

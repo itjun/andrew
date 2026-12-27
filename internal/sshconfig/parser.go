@@ -10,6 +10,8 @@ import (
 
 // HostConfig 表示一个 SSH 主机配置条目
 type HostConfig struct {
+	ConnectionID string `json:"connectionId,omitempty"` // 仅面板运行时使用，不含连接凭据
+
 	Name          string `json:"name"`          // Host 名称（别名）
 	HostName      string `json:"hostName"`      // 实际主机/IP
 	User          string `json:"user"`          // 登录用户

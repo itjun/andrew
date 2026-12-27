@@ -65,21 +65,13 @@ func (s *PanelConfig) ResolveConfigDrift(revision uint64, configHash, source str
 			return err
 		}
 		a.invalidateChangedPanelConnections(state, next)
-		for _, alias := range diff.RemovedHosts {
-			if a.sshMgr != nil {
-				a.sshMgr.Close(alias)
-			}
-			if a.agentPool != nil {
-				a.agentPool.InvalidateStatus(alias)
-			}
-		}
-		a.emitPanelConfigEvent("panel-config-imported", nil)
+		a.emitEvent("panel-config-imported", nil)
 		return a.syncLegacyGroupsFromPanel(next)
 	case "app":
 		if err := a.restoreExpectedPanelConfig(root, backupRoot, state, files); err != nil {
 			return err
 		}
-		a.emitPanelConfigEvent("panel-config-imported", nil)
+		a.emitEvent("panel-config-imported", nil)
 		return nil
 	default:
 		return fmt.Errorf("未知的 SSH 配置处理方式")

@@ -5,7 +5,36 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
+
+func TestInvalidatedOperationCannotReuseAliasedConnection(t *testing.T) {
+	host, port, stop := startSlowKeepaliveServer(t, 0)
+	defer stop()
+	m := NewManager()
+	defer m.CloseAll()
+	current := ConnectOption{Host: "host", HostName: host, Port: port, User: "u", Password: "x"}
+	done := make(chan struct{})
+	old := current.WithInvalidation(done)
+	old.HostKeyCheck = func(string, net.Addr, ssh.PublicKey) error {
+		close(done)
+		return nil
+	}
+	if _, err := m.Get("host", old); err == nil || old.CheckCurrent() == nil || m.conns["host"] != nil {
+		t.Fatal("握手时失效的连接不能进入缓存")
+	}
+	client, err := m.Get("host", current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Get("host", old); err == nil {
+		t.Fatal("已失效的任务不能使用同名主机的现有连接")
+	}
+	if next, err := m.Get("host", current); err != nil || next != client {
+		t.Fatalf("其他请求不应受影响 %v", err)
+	}
+}
 
 // 模拟「握手挂死」：accept TCP 后永不发 SSH 握手数据
 func startHangSSHServer(t *testing.T) (addr string, closeFn func()) {

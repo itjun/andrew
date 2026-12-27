@@ -484,6 +484,9 @@ func (i *Installer) WaitHealthy(host string, opt sshd.ConnectOption, timeout tim
 	// active 后再稳定等 1s，给 HTTP 监听一点就绪余量
 	for time.Now().Before(deadline) {
 		out, err := i.mgr.Run(host, opt, statusCmd, sshd.RunOptions{Timeout: 5 * time.Second})
+		if err := opt.CheckCurrent(); err != nil {
+			return err
+		}
 		if err == nil && strings.TrimSpace(string(out)) == "active" {
 			time.Sleep(1 * time.Second)
 			return nil

@@ -6,6 +6,11 @@
  */
 export interface HostConfig {
     /**
+     * 仅面板运行时使用，不含连接凭据
+     */
+    "connectionId"?: string;
+
+    /**
      * Host 名称（别名）
      */
     "name": string;

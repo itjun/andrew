@@ -20,10 +20,10 @@ type LoadSnapshot = (host: string, isDetailsIncluded: boolean) => Promise<main.H
 
 type Hosts = ReadonlyMap<string, sshconfig.HostConfig>;
 
-function isSameConnection(a?: sshconfig.HostConfig, b?: sshconfig.HostConfig) {
+export function isSameConnection(a?: sshconfig.HostConfig, b?: sshconfig.HostConfig) {
   if (a === b) return true;
   if (!a || !b) return false;
-  return a.hostName === b.hostName && a.user === b.user && a.port === b.port &&
+  return a.connectionId === b.connectionId && a.hostName === b.hostName && a.user === b.user && a.port === b.port &&
     a.identityFile === b.identityFile && a.identityAgent === b.identityAgent &&
     a.proxyJump === b.proxyJump && a.proxyCommand === b.proxyCommand &&
     a.forwardAgent === b.forwardAgent && a.hostKeyAlgos === b.hostKeyAlgos;

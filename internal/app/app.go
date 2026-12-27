@@ -428,6 +428,12 @@ func NewApp(resources Resources) *application.App {
 	return app
 }
 
+func (a *App) emitEvent(name string, payload any) {
+	if a != nil && a.app != nil {
+		a.app.Event.Emit(name, payload)
+	}
+}
+
 func (a *App) shutdown() {
 	a.endAppSession()
 	a.showMu.Lock()

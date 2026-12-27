@@ -362,16 +362,17 @@ func (s *Backup) RestoreBackup(path string, overwrite bool, fingerprint string) 
 	if err := a.panelStore.Replace(next); err != nil {
 		return nil, err
 	}
+	a.invalidateChangedPanelConnections(current, next)
 	if _, err := a.generatePanelConfigLocked([]string{}, true); err != nil {
+		// 回滚到同一地址也会取得新的连接版本，让界面重新读取，旧确认继续失效。
+		defer a.emitEvent("panel-config-imported", nil)
 		current.ConfigStale = false
 		current.LastError = ""
 		if rollbackErr := a.panelStore.Replace(current); rollbackErr != nil {
 			return nil, fmt.Errorf("生成 SSH 配置失败: %v；回滚主机数据也失败: %w", err, rollbackErr)
 		}
+		a.invalidateChangedPanelConnections(next, current)
 		return nil, fmt.Errorf("生成 SSH 配置失败，已回滚主机数据: %w", err)
-	}
-	for _, alias := range res.Overwritten {
-		a.sshMgr.Close(alias)
 	}
 
 	restored := map[string]bool{}
