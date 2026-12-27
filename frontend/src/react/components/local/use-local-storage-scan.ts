@@ -1,6 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Events } from "@wailsio/runtime";
-import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useStore } from "zustand";
 import { api, type localsys } from "@/api";
 import { isMacPlatform } from "@/react/lib/platform";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
@@ -19,7 +20,6 @@ export function useLocalStorageScan(
   const client = useQueryClient();
   const flash = useFlashMessage();
   const trigger = useRef<HTMLElement | null>(null);
-  const [error, setError] = useState("");
   // 两个页面共用一轮本机扫描。快速切页时，新页面也能看到上一个页面尚未完成的操作。
   const isPending = useIsMutating({ mutationKey }) > 0;
   const { mutate } = useMutation({
@@ -45,8 +45,7 @@ export function useLocalStorageScan(
       onChange?.(result, action === "stop");
     },
     onError: (error) => {
-      flash.clearToast();
-      setError(formatErr(error));
+      flash.showError(formatErr(error));
       void client.invalidateQueries({ queryKey: statusKey });
     },
   });
@@ -54,7 +53,7 @@ export function useLocalStorageScan(
   function execute(action: ScanAction) {
     const status = client.getQueryData<localsys.StorageStatus>(statusKey);
     if (client.isMutating({ mutationKey }) || (action === "stop") !== (status?.state === "running")) return;
-    setError("");
+    flash.clearError();
     mutate(action);
   }
 
@@ -86,10 +85,11 @@ export function useLocalStorageScan(
       if (isStarting) execute(scope === "current" ? "start" : scope);
     },
   }));
-  const dialog = useSyncExternalStore(flow.subscribe, flow.getSnapshot, flow.getSnapshot);
+  const dialog = useStore(flow.store);
   const statusQuery = useQuery({
     queryKey: statusKey,
     queryFn: () => api.localSysStorageStatus(),
+    networkMode: "always",
     enabled: !isPending,
     refetchInterval: (q) => q.state.data?.state === "running" ? (page === "sunburst" ? 500 : 1000) : false,
     refetchOnWindowFocus: !isMacPlatform(),
@@ -119,7 +119,7 @@ export function useLocalStorageScan(
     if (!isMacPlatform()) return;
     const check = () => {
       // 引导外只刷新权限提示。扫描中已有状态轮询，不再重复采集。
-      if (flow.getSnapshot().phase === "closed") {
+      if (flow.store.getState().phase === "closed") {
         const current = client.getQueryData<localsys.StorageStatus>(statusKey);
         if (!current?.fullDiskAccessSupported || current.state === "running") return;
         if (client.isFetching({ queryKey: statusKey }) || client.isMutating({ mutationKey })) return;
@@ -145,7 +145,7 @@ export function useLocalStorageScan(
   }, [dialog.phase, flow]);
 
   function request(intent: "scan" | "settings", event?: MouseEvent<HTMLButtonElement>) {
-    if (client.isMutating({ mutationKey }) || flow.getSnapshot().phase !== "closed") return;
+    if (client.isMutating({ mutationKey }) || flow.store.getState().phase !== "closed") return;
     if (!status || statusQuery.isError) {
       void statusQuery.refetch({ cancelRefetch: false });
       return;
@@ -157,7 +157,15 @@ export function useLocalStorageScan(
   }
 
   return {
-    statusQuery, isPending, needsAccess, accessHint, warning, error, setError, flow, dialog, trigger,
+    statusQuery, isPending, needsAccess, accessHint, warning, flow, dialog, trigger,
+    reveal: async (path: string) => {
+      try {
+        await api.localSysStorageReveal(path);
+        flash.clearError();
+      } catch (error) {
+        flash.showError(formatErr(error));
+      }
+    },
     start: (event?: MouseEvent<HTMLButtonElement>) => request("scan", event),
     stop: () => execute("stop"),
     manage: (event?: MouseEvent<HTMLButtonElement>) => request("settings", event),

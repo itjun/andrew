@@ -1,6 +1,6 @@
 // 首次使用先运行 bun run playwright install --only-shell chromium webkit。
 import assert from "node:assert/strict";
-import { checkLargeFiles, checkDiskHits, checkDiskMotion, checkDiskOverlays, checkDiskTree } from "./test-disk.mjs";
+import { checkLargeFiles, checkDiskHits, checkDiskMotion, checkDiskOverlays, checkDiskTree, checkStorageAccess, checkStorageTables } from "./test-disk.mjs";
 import { capture } from "./interaction-requests.mjs";
 import { checkHostSetup, checkRunLog, checkAlertBatch, checkBackupPreview, checkCopyFeedback, checkHostMigration, checkNginxExport, checkSyncSSH } from "./test-data-actions.mjs";
 import { checkHistory, checkLocalSampling } from "./test-monitoring.mjs";
@@ -1360,6 +1360,8 @@ try {
       await checkLargeFiles(page, url);
       await checkHostSetup(page, url);
       await checkDiskTree(page, url);
+      await checkStorageAccess(page, url);
+      await checkStorageTables(page, url, theme, engine);
       await checkDiskMotion(page, url, theme);
       await checkDiskOverlays(page, url);
       await checkDiskHits(page, url);

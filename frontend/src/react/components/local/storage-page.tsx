@@ -1,9 +1,11 @@
 import { Input } from "@/react/components/ui/input";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell, VIRTUAL_TABLE_THRESHOLD } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
-import { api, type localsys } from "@/api";
+import { useCallback, useMemo, useState } from "react";
+import { useTable } from "@tanstack/react-table";
+import { expandedTableFeatures } from "@/utils/tableFeatures";
+import { api } from "@/api";
 import { OverviewTable } from "@/react/components/overview/overview-parts";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
@@ -11,6 +13,7 @@ import { RadioGroup } from "@/react/components/ui/radio-group";
 import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { formatBytes, formatBytesSI, formatErr } from "@/utils/format";
+import { storagePathCrumbs } from "@/utils/storagePath";
 import { diskMountPercent } from "./disk-utils";
 import { LocalPhysicalDiskRows } from "./physical-disk-rows";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
@@ -29,6 +32,22 @@ const TAB_OPTIONS: { value: TabId; label: string }[] = [
   { value: "large", label: "大文件" },
 ];
 
+// 原生表格按已挂载的内容定宽。每列额外保留一个最长样本，避免滚动时容量和路径列跳动。
+function sizingRows<T>(rows: T[], cells: (row: T) => string[]) {
+  if (rows.length <= VIRTUAL_TABLE_THRESHOLD) return;
+  const lengths: number[] = [];
+  const indices: number[] = [];
+  rows.forEach((row, index) => {
+    cells(row).forEach((text, column) => {
+      if (text.length >= (lengths[column] ?? 0)) {
+        lengths[column] = text.length;
+        indices[column] = index;
+      }
+    });
+  });
+  return indices;
+}
+
 function formatScanTime(sec: number) {
   if (!sec) return "";
   return new Date(sec * 1000).toLocaleString();
@@ -42,40 +61,36 @@ function formatModTime(sec: number) {
 export function LocalStoragePage() {
   const { overview: device, error: metricsError } = useLocalMetrics();
   const scan = useLocalStorageScan("storage");
-  const { statusQuery, isPending: isStarting, error: scanError, needsAccess } = scan;
+  const { statusQuery, isPending: isStarting, reveal, needsAccess } = scan;
   const [tab, setTab] = useState<TabId>("apps");
   const [keyword, setKeyword] = useState("");
   const [treePath, setTreePath] = useState("");
-  const [expandedApps, setExpandedApps] = useState<Set<string>>(() => new Set());
 
   const status = statusQuery.data;
   const done = status?.state === "done";
   const scanning = status?.state === "running";
   const hasRecord = (status?.finishedAt || 0) > 0 || done || scanning;
 
+  // 结果属于一次扫描。只读取当前标签，扫描完成时间变化后自动切到新结果。
   const appsQuery = useQuery({
-    queryKey: ["local-storage-apps"],
+    queryKey: ["local-storage-apps", status?.startedAt, status?.finishedAt],
     queryFn: () => api.localSysStorageApps(),
-    enabled: done,
+    enabled: done && tab === "apps",
+    networkMode: "always", retry: false, staleTime: Infinity,
   });
   const largeQuery = useQuery({
-    queryKey: ["local-storage-large"],
+    queryKey: ["local-storage-large", status?.startedAt, status?.finishedAt],
     queryFn: () => api.localSysStorageLargeFiles(),
-    enabled: done,
+    enabled: done && tab === "large",
+    networkMode: "always", retry: false, staleTime: Infinity,
   });
   const treeQuery = useQuery({
-    queryKey: ["local-storage-tree", treePath],
+    queryKey: ["local-storage-tree", treePath, status?.startedAt, status?.finishedAt],
     queryFn: () => api.localSysStorageTree(treePath),
     enabled: (done || scanning) && tab === "tree",
+    networkMode: "always", retry: false,
   });
-
-  useEffect(() => {
-    if (status?.state === "done") {
-      void appsQuery.refetch();
-      void largeQuery.refetch();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.state, status?.finishedAt]);
+  const activeList = { apps: appsQuery, large: largeQuery, tree: treeQuery }[tab];
 
   const coverage = useMemo(() => {
     const used = status?.containerUsed || 0;
@@ -94,14 +109,30 @@ export function LocalStoragePage() {
   const filteredApps = useMemo(() => {
     const list = appsQuery.data || [];
     const q = keyword.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
+    const matches = !q ? list : list.filter(
       (a) =>
         (a.name || "").toLowerCase().includes(q) ||
         (a.path || "").toLowerCase().includes(q) ||
         (a.bundleId || "").toLowerCase().includes(q),
     );
+    return matches.map(app => ({ app, isDetail: false }));
   }, [appsQuery.data, keyword]);
+
+  const apps = useTable({
+    features: expandedTableFeatures, columns: [], data: filteredApps,
+    getRowId: ({ app, isDetail }) => (isDetail ? "parts:" : "app:") + app.path,
+    getSubRows: ({ app, isDetail }) => isDetail ? undefined : [{ app, isDetail: true }],
+    autoResetExpanded: false,
+  });
+  const appRows = apps.getRowModel().rows;
+  const appRowKey = useCallback((index: number) => appRows[index].id, [appRows]);
+  const focusableApps = useMemo(() => appRows.flatMap(({ original }, index) =>
+    !original.isDetail || original.app.parts?.length ? [index] : []), [appRows]);
+
+  const appSamples = useMemo(() => sizingRows(appRows, ({ original: { app, isDetail } }) => isDetail ? [] : [
+    app.name || app.bundleId || "—", app.path,
+    formatBytesSI(app.bundleSize || 0), formatBytesSI(app.dataSize || 0), formatBytesSI(app.total || 0),
+  ]), [appRows]);
 
   const filteredLarge = useMemo(() => {
     const list = largeQuery.data || [];
@@ -110,41 +141,20 @@ export function LocalStoragePage() {
     return list.filter((f) => (f.path || "").toLowerCase().includes(q));
   }, [keyword, largeQuery.data]);
 
-  const crumbs = useMemo(() => {
-    if (!treePath) return [] as { name: string; path: string }[];
-    const parts = treePath.split("/").filter(Boolean);
-    const out: { name: string; path: string }[] = [];
-    let cur = "";
-    for (const part of parts) {
-      cur += "/" + part;
-      out.push({ name: part, path: cur });
-    }
-    return out;
-  }, [treePath]);
+  const crumbs = useMemo(() => storagePathCrumbs(treePath).segments, [treePath]);
 
   const treeChildren = treeQuery.data?.children || [];
   const parentSize = treeQuery.data?.size || 0;
+  const fileSamples = useMemo(() => sizingRows(filteredLarge, file => [
+    file.path, formatBytesSI(file.size || 0),
+  ]), [filteredLarge]);
+  const treeSamples = useMemo(() => sizingRows(treeChildren, row => [
+    row.name, formatBytesSI(row.size || 0),
+  ]), [treeChildren]);
 
   function treePercent(size: number) {
     if (!parentSize || !size) return 0;
     return Math.min(100, Math.round((size / parentSize) * 100));
-  }
-
-  async function reveal(path: string) {
-    try {
-      await api.localSysStorageReveal(path);
-    } catch {
-      /* ignore */
-    }
-  }
-
-  function toggleApp(path: string) {
-    setExpandedApps((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) next.delete(path);
-      else next.add(path);
-      return next;
-    });
   }
 
   const idleNoRecord = status?.state === "idle" && !hasRecord;
@@ -178,12 +188,18 @@ export function LocalStoragePage() {
           {isStarting ? "正在开始…" : statusQuery.isError ? "重试" : scanButtonLabel}
         </Button>
       }
-      onRefresh={async () => { const [result] = await Promise.all([statusQuery.refetch({ throwOnError: true }), refreshLocalMetrics()]); if (result.data?.error) throw new Error(result.data.error); return true; }}
+      onRefresh={async () => {
+        const [result] = await Promise.all([statusQuery.refetch({ throwOnError: true }), refreshLocalMetrics()]);
+        if (result.data?.error) throw new Error(result.data.error);
+        if (activeList.isEnabled && result.data?.startedAt === status?.startedAt && result.data?.finishedAt === status?.finishedAt) {
+          return (await activeList.refetch()).isSuccess;
+        }
+        return true;
+      }}
     >
       {metricsError ? <Notice tone={device ? "warning" : "error"} text={`${device ? "磁盘更新失败，显示上次读数：" : "磁盘采集失败："}${formatErr(metricsError)}`} /> : null}
       {statusQuery.error ? <Notice text={formatErr(statusQuery.error)} /> : null}
       {status?.error ? <Notice text={status.error} /> : null}
-      {scanError ? <Notice text={scanError} /> : null}
 
       <div className="gap-section flex flex-col">
         <section>
@@ -262,6 +278,7 @@ export function LocalStoragePage() {
               />
             ) : null}
           </div>
+          {activeList.error ? <Notice text={formatErr(activeList.error)} /> : null}
 
         {idleNoRecord ? (
           <p className="text-sm text-muted">尚未扫描</p>
@@ -283,98 +300,99 @@ export function LocalStoragePage() {
                       <TableHead className="w-16 px-2" />
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
-                    {filteredApps.length === 0 ? (
+                  <VirtualTableBody rows={appsQuery.isError ? [] : appRows} colSpan={8} getItemKey={appRowKey}
+                    focusableRows={focusableApps} keepMounted={appSamples}
+                    empty={appsQuery.isSuccess && (
                       <TableRow className="h-table-row border-b border-line">
                         <TableCell className="px-3 text-muted" colSpan={8}>
                           暂无应用占用数据
                         </TableCell>
                       </TableRow>
-                    ) : (
-                      filteredApps.map((app, idx) => {
-                        const open = expandedApps.has(app.path);
-                        const parts = app.parts || [];
+                    )}>
+                    {(item, _index, measure) => {
+                      const { app, isDetail } = item.original;
+                      if (isDetail) {
+                        const parts = app.parts ?? [];
                         return (
-                          <Fragment key={app.path}>
-                            <TableRow className="h-table-row border-b border-line">
-                              <TableCell className="px-2 text-center">
-                                <Button variant="icon"
-                                  aria-label={`${open ? "收起" : "展开"}${app.name}`}
-                                  aria-expanded={open}
-                                  className="size-5 text-inherit"
-                                  onClick={() => toggleApp(app.path)}
-                                >
-                                  {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-                                </Button>
-                              </TableCell>
-                              <TableCell className="px-2 text-center font-mono text-muted">
-                                {idx + 1}
-                              </TableCell>
-                              <TableCell className="px-3">
-                                <span className="flex items-center gap-2"><LocalAppIcon path={app.path} /><span>{app.name || app.bundleId || "—"}</span></span>
-                              </TableCell>
-                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
-                                {formatBytesSI(app.bundleSize || 0)}
-                              </TableCell>
-                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
-                                {formatBytesSI(app.dataSize || 0)}
-                              </TableCell>
-                              <TableCell className="whitespace-nowrap px-3 text-right font-mono">
-                                {formatBytesSI(app.total || 0)}
-                              </TableCell>
-                              <TableCell className="max-w-[240px] truncate px-3 font-mono text-muted">
-                                {app.path}
-                              </TableCell>
-                              <TableCell className="px-2 text-center">
-                                <Button variant="link"
-                                  className="text-link"
-                                  onClick={() => void reveal(app.path)}
-                                >
-                                  显示
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                            {open ? (
-                              <TableRow className="border-b border-line bg-raised">
-                                <TableCell colSpan={8} className="px-4 py-2">
-                                  {parts.length ? (
-                                    <div className="flex flex-col gap-1">
-                                      {parts.map((p) => (
-                                        <div
-                                          key={p.path}
-                                          className="flex flex-wrap items-center gap-3 text-sm"
-                                        >
-                                          <span className="w-24 shrink-0">
-                                            {p.label}
-                                          </span>
-                                          <span className="min-w-0 flex-1 truncate font-mono text-muted">
-                                            {p.path}
-                                          </span>
-                                          <span className="font-mono">
-                                            {formatBytesSI(p.size || 0)}
-                                          </span>
-                                          <Button variant="link"
-                                            className="text-link"
-                                            onClick={() => void reveal(p.path)}
-                                          >
-                                            显示
-                                          </Button>
-                                        </div>
-                                      ))}
+                          <TableRow key={item.id} {...measure} className="border-b border-line bg-raised">
+                            <TableCell colSpan={8} className="px-4 py-2">
+                              {parts.length ? (
+                                <div className="flex flex-col gap-1">
+                                  {parts.map((p) => (
+                                    <div
+                                      key={p.path}
+                                      className="flex flex-wrap items-center gap-3 text-sm"
+                                    >
+                                      <span className="w-24 shrink-0">
+                                        {p.label}
+                                      </span>
+                                      <span className="min-w-0 flex-1 truncate font-mono text-muted">
+                                        {p.path}
+                                      </span>
+                                      <span className="font-mono">
+                                        {formatBytesSI(p.size || 0)}
+                                      </span>
+                                      <Button variant="link"
+                                        className="text-link"
+                                        onClick={() => void reveal(p.path)}
+                                      >
+                                        显示
+                                      </Button>
                                     </div>
-                                  ) : (
-                                    <span className="text-sm text-muted">
-                                      无关联数据目录
-                                    </span>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                            ) : null}
-                          </Fragment>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-sm text-muted">
+                                  无关联数据目录
+                                </span>
+                              )}
+                            </TableCell>
+                          </TableRow>
                         );
-                      })
-                    )}
-                  </TableBody>
+                      }
+                      const isOpen = item.getIsExpanded();
+                      return (
+                        <TableRow key={item.id} {...measure} className="h-table-row border-b border-line">
+                          <TableCell className="px-2 text-center">
+                            <Button variant="icon"
+                              aria-label={`${isOpen ? "收起" : "展开"}${app.name}`}
+                              aria-expanded={isOpen}
+                              className="size-5 text-inherit"
+                              onClick={() => item.toggleExpanded()}
+                            >
+                              {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                            </Button>
+                          </TableCell>
+                          <TableCell className="px-2 text-center font-mono text-muted">
+                            {item.index + 1}
+                          </TableCell>
+                          <TableCell className="px-3">
+                            <span className="flex items-center gap-2"><LocalAppIcon path={app.path} /><span>{app.name || app.bundleId || "—"}</span></span>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap px-3 text-right font-mono">
+                            {formatBytesSI(app.bundleSize || 0)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap px-3 text-right font-mono">
+                            {formatBytesSI(app.dataSize || 0)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap px-3 text-right font-mono">
+                            {formatBytesSI(app.total || 0)}
+                          </TableCell>
+                          <TableCell className="max-w-[240px] truncate px-3 font-mono text-muted">
+                            {app.path}
+                          </TableCell>
+                          <TableCell className="px-2 text-center">
+                            <Button variant="link"
+                              className="text-link"
+                              onClick={() => void reveal(app.path)}
+                            >
+                              显示
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }}
+                  </VirtualTableBody>
                 </Table>
                 </div>
               </div>
@@ -402,11 +420,6 @@ export function LocalStoragePage() {
                     </span>
                   ))}
                 </div>
-                {treeQuery.error ? (
-                  <div className="mb-3">
-                    <Notice text={formatErr(treeQuery.error)} />
-                  </div>
-                ) : null}
                 <Table>
                   <TableHeader>
                     <TableRow className={THEAD_ROW_CLASS}>
@@ -417,59 +430,58 @@ export function LocalStoragePage() {
                       <TableHead className="w-16 px-2" />
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
-                    {treeChildren.length === 0 ? (
+                  <VirtualTableBody rows={treeQuery.isError ? [] : treeChildren} colSpan={5} focusableRows="all" keepMounted={treeSamples}
+                    empty={!treeQuery.isError && (
                       <TableRow className="h-table-row border-b border-line">
                         <TableCell className="px-3 text-muted" colSpan={5}>
                           {treeQuery.isLoading ? "加载中…" : "无目录数据"}
                         </TableCell>
                       </TableRow>
-                    ) : (
-                      treeChildren.map((row: localsys.StorageNode, idx) => {
-                        const pct = treePercent(row.size || 0);
-                        return (
-                          <TableRow
-                            key={row.path}
-                            className="h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
-                            onClick={() => {
-                              if (row.isDir) setTreePath(row.path);
-                            }}
-                          >
-                            <TableCell className="px-2 text-center font-mono text-muted">
-                              {idx + 1}
-                            </TableCell>
-                            <TableCell className="px-3">
-                              {row.name}
-                              {row.isDir ? (
-                                <Badge className="ml-1">文件夹</Badge>
-                              ) : null}
-                            </TableCell>
-                            <TableCell className="px-3 text-right font-mono">
-                              {formatBytesSI(row.size || 0)}
-                            </TableCell>
-                            <TableCell className="px-3">
-                              <Meter
-                                value={pct}
-                                valueText={`${pct}%`}
-                                className="w-full"
-                              />
-                            </TableCell>
-                            <TableCell className="px-2 text-center">
-                              <Button variant="link"
-                                className="text-link"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void reveal(row.path);
-                                }}
-                              >
-                                显示
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
+                    )}>
+                    {(row, idx, measure) => {
+                      const pct = treePercent(row.size || 0);
+                      return (
+                        <TableRow
+                          key={row.path} {...measure}
+                          className="h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
+                          onClick={() => {
+                            if (row.isDir) setTreePath(row.path);
+                          }}
+                        >
+                          <TableCell className="px-2 text-center font-mono text-muted">
+                            {idx + 1}
+                          </TableCell>
+                          <TableCell className="px-3">
+                            {row.name}
+                            {row.isDir ? (
+                              <Badge className="ml-1">文件夹</Badge>
+                            ) : null}
+                          </TableCell>
+                          <TableCell className="px-3 text-right font-mono">
+                            {formatBytesSI(row.size || 0)}
+                          </TableCell>
+                          <TableCell className="px-3">
+                            <Meter
+                              value={pct}
+                              valueText={`${pct}%`}
+                              className="w-full"
+                            />
+                          </TableCell>
+                          <TableCell className="px-2 text-center">
+                            <Button variant="link"
+                              className="text-link"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void reveal(row.path);
+                              }}
+                            >
+                              显示
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }}
+                  </VirtualTableBody>
                 </Table>
               </>
             ) : null}
@@ -487,40 +499,39 @@ export function LocalStoragePage() {
                       <TableHead className="w-16 px-2" />
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
-                    {filteredLarge.length === 0 ? (
+                  <VirtualTableBody rows={largeQuery.isError ? [] : filteredLarge} colSpan={5} focusableRows="all" keepMounted={fileSamples}
+                    empty={largeQuery.isSuccess && (
                       <TableRow className="h-table-row border-b border-line">
                         <TableCell className="px-3 text-muted" colSpan={5}>
                           暂无大文件
                         </TableCell>
                       </TableRow>
-                    ) : (
-                      filteredLarge.map((file, idx) => (
-                        <TableRow key={file.path} className="h-table-row border-b border-line">
-                          <TableCell className="px-2 text-center font-mono text-muted">
-                            {idx + 1}
-                          </TableCell>
-                          <TableCell className="max-w-[480px] truncate px-3 font-mono">
-                            {file.path}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap px-3 text-right font-mono">
-                            {formatBytesSI(file.size || 0)}
-                          </TableCell>
-                          <TableCell className="whitespace-nowrap px-3 text-sm text-muted">
-                            {formatModTime(file.modTime || 0)}
-                          </TableCell>
-                          <TableCell className="px-2 text-center">
-                            <Button variant="link"
-                              className="text-link"
-                              onClick={() => void reveal(file.path)}
-                            >
-                              显示
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))
+                    )}>
+                    {(file, idx, measure) => (
+                      <TableRow key={file.path} {...measure} className="h-table-row border-b border-line">
+                        <TableCell className="px-2 text-center font-mono text-muted">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell className="max-w-[480px] truncate px-3 font-mono">
+                          {file.path}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-3 text-right font-mono">
+                          {formatBytesSI(file.size || 0)}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap px-3 text-sm text-muted">
+                          {formatModTime(file.modTime || 0)}
+                        </TableCell>
+                        <TableCell className="px-2 text-center">
+                          <Button variant="link"
+                            className="text-link"
+                            onClick={() => void reveal(file.path)}
+                          >
+                            显示
+                          </Button>
+                        </TableCell>
+                      </TableRow>
                     )}
-                  </TableBody>
+                  </VirtualTableBody>
                 </Table>
                 </div>
               </div>

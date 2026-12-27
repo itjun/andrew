@@ -31,7 +31,7 @@ export function LocalSunburstPage() {
       setStart(Date.now());
     }
   });
-  const { statusQuery: status, isPending, error, setError } = scan;
+  const { statusQuery: status, isPending } = scan;
   const s = status.data;
   const isRunning = s?.state === "running";
   const isDone = s?.state === "done";
@@ -58,6 +58,7 @@ export function LocalSunburstPage() {
       };
     },
     enabled: isRunning || (isDone && !isStopped),
+    networkMode: "always",
     refetchInterval: isRunning ? 180 : false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -126,7 +127,6 @@ export function LocalSunburstPage() {
   }, [target, subtree.data, snapshot]);
 
   const issue =
-    error ||
     s?.error ||
     (status.error || root.error || subtree.error
       ? formatErr(status.error || root.error || subtree.error)
@@ -188,11 +188,7 @@ export function LocalSunburstPage() {
             : []
         }
         onPrivacy={scan.needsAccess ? scan.manage : undefined}
-        onReveal={(value) =>
-          void api
-            .localSysStorageReveal(value)
-            .catch((err) => setError(formatErr(err)))
-        }
+        onReveal={scan.reveal}
         revealLabel={
           os === "mac"
             ? "在访达中显示"

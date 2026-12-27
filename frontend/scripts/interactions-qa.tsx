@@ -17,6 +17,7 @@ import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { HostToolPage } from "@/react/pages/host-ops";
 import { refreshLocalMetrics, useLocalMetrics } from "@/react/components/local/use-local-metrics";
 import { LocalSunburstPage } from "@/react/components/local/sunburst-page";
+import { LocalStoragePage } from "@/react/components/local/storage-page";
 import { LocalAppsPage } from "@/react/components/local/apps-page";
 import { DialogHost, confirmDialog } from "@/react/components/ui/confirm-dialog";
 import { JavaList } from "@/react/pages/java-list";
@@ -179,7 +180,7 @@ if (params.has("backups")) {
     restoreApplicationData: (path: string, fingerprint: string) => window.restoreBackup(path, fingerprint),
   });
 }
-if (params.has("localTree")) {
+if (params.has("localTree") || params.has("storage")) {
   const status = {
     state: "done", startedAt: 1700000000, finishedAt: 1700000010,
     scannedFiles: 101, scannedDirs: 6, scannedBytes: 7000, containerTotal: 10000, containerUsed: 7000, containerAvail: 3000,
@@ -192,6 +193,42 @@ if (params.has("localTree")) {
       ? { ...status, state: "running", startedAt: status.finishedAt + 1, finishedAt: 0 } : status,
     localSysStorageScanStop: async () => result = status,
     localSysStorageSunburst: window.readDiskTree,
+  });
+}
+if (params.has("storage")) {
+  const counts = document.documentElement.dataset;
+  const isLarge = params.has("many");
+  const isFailing = params.has("fail");
+  Object.assign(api, {
+    localSysOverview: async () => ({ disks: [] }),
+    localSysStorageApps: async () => {
+      if (isFailing) throw new Error("应用占用读取失败");
+      return Array.from({ length: isLarge ? 600 : 2 }, (_, i) => ({
+        path: `/Applications/App${i}.app`, name: "App" + i, bundleId: "example." + i, total: 500 + i,
+        parts: Array.from({ length: 4 }, (_, n) => ({
+          label: "数据 " + n, path: `/data/${i}/${n}`, size: 100,
+        })),
+      }));
+    },
+    localSysStorageLargeFiles: async () => {
+      if (isFailing) throw new Error("大文件读取失败");
+      return Array.from({ length: isLarge ? 300 : 2 }, (_, i) => ({
+        path: "/home/Demo" + i, size: 1234000 + i, modTime: 1700000000,
+      }));
+    },
+    localSysPackageIcon: async () => {
+      counts.iconCalls = String(Number(counts.iconCalls ?? 0) + 1);
+      return "";
+    },
+    localSysStorageTree: async (path: string) => {
+      if (isFailing) throw new Error("目录读取失败");
+      counts.treePath = path;
+      const example = params.has("win") ? "C:\\Program Files\\Example" : "/Applications/Example";
+      return { path, size: 1000, children: path ? [] : Array.from({ length: isLarge ? 200 : 1 }, (_, i) => ({
+        name: i ? "Folder" + i : "Example", path: i ? "/Folder" + i : example, isDir: true, size: 5,
+      })) };
+    },
+    localSysStorageReveal: async () => { throw new Error("打开文件位置失败"); },
   });
 }
 if (params.has("largest")) {
@@ -448,6 +485,7 @@ function Fixture() {
     <DialogHost />
   </>;
   if (params.has("choices")) return <Choices />;
+  if (params.has("storage")) return <LocalStoragePage />;
   if (params.has("localTree")) return <LocalSunburstPage />;
   if (params.has("mounts")) return <SunburstView host="demo.invalid" path={focus || "/etc"} onNavigate={params.has("copy") ? setFocus : window.navDisk}
     mounts={[{ mount: "/", total: 10000, used: 7000, avail: 3000 }, { mount: "/srv", total: 10000, used: 1000, avail: 9000 }]}

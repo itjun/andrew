@@ -2,12 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   findSunburstNode,
   graftSunburstNode,
-  middleTruncatePath,
-  splitStoragePath,
-  storagePathBaseName,
   sunburstChildDepth,
   sunburstCrumbsFromTree,
 } from "../src/react/components/storage/sunburst-tree";
+import { middleTruncatePath, splitStoragePath, storagePathBaseName } from "../src/utils/storagePath";
 import type { SunburstNode } from "../src/react/components/storage/sunburst-types";
 
 const sample: SunburstNode = {
@@ -161,6 +159,14 @@ describe("sunburst-tree", () => {
     expect(splitStoragePath("D:\\")).toEqual({ rootPrefix: "D:\\", parts: [], sep: "\\" });
     expect(storagePathBaseName("D:\\")).toBe("D:\\");
     expect(storagePathBaseName("C:\\Users\\a")).toBe("a");
+  });
+
+  test("UNC 共享根不可拆成服务器层，POSIX 文件名中的反斜杠不是分隔符", () => {
+    expect(splitStoragePath("\\\\server\\share\\folder/sub")).toEqual({
+      rootPrefix: "\\\\server\\share\\", parts: ["folder", "sub"], sep: "\\",
+    });
+    expect(storagePathBaseName("\\\\server\\share\\")).toBe("\\\\server\\share\\");
+    expect(splitStoragePath("/home/a\\b/c")).toEqual({ rootPrefix: "/", parts: ["home", "a\\b", "c"], sep: "/" });
   });
 
   test("middleTruncatePath keeps ends on unix and windows", () => {

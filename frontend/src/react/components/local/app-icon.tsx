@@ -19,6 +19,7 @@ export function LocalAppIcon({ path = "", runtime = "", isService = false }: {
     queryKey: ["local-pkg-icon", bundle],
     queryFn: () => api.localSysPackageIcon(bundle),
     enabled: isEnabled,
+    networkMode: "always",
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,

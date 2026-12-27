@@ -1,4 +1,5 @@
 import { autoUpdate, flip, offset, shift, useFloating } from "@floating-ui/react-dom";
+import { middleTruncatePath } from "@/utils/storagePath";
 import { createPortal } from "react-dom";
 import { ActionMenu, MenuItem } from "../ui/action-menu";
 import { cn } from "@/react/lib/utils";
@@ -43,7 +44,6 @@ import { decorateTree } from "./sunburst-colors";
 import {
   findSunburstNode,
   sunburstCrumbsFromTree,
-  middleTruncatePath,
 } from "./sunburst-tree";
 import type { SunburstNode } from "./sunburst-types";
 import {
@@ -778,7 +778,7 @@ export function SunburstView(p: Props) {
             </span>
             <b className="ml-auto text-[14px] whitespace-nowrap">{root ? bytes(root.size) : "—"}</b>
           </div>
-          <div className={`ds-columns ${directoryColumns} h-[31px] flex-none bg-canvas text-[12px] text-muted`}>
+          <div className={`${directoryColumns} h-[31px] flex-none bg-canvas text-[12px] text-muted`}>
             <Button variant="plain" className="justify-start gap-1.5 hover:text-link" disabled={isLive} onClick={() => changeSort("name")}>
               {isLive ? "发现顺序" : "名称"}
               {!isLive &&

@@ -1,3 +1,4 @@
+import { createStore } from "zustand/vanilla";
 import type { localsys } from "@/api";
 import { formatErr } from "@/utils/format";
 import {
@@ -40,8 +41,7 @@ let isLimitedPreferred = false;
 
 /** 每次只跟进一个明确的用户操作。退出、关窗和改为受限扫描都会使旧回调失效。 */
 export class DiskAccessFlow {
-  private state = initial;
-  private listeners = new Set<() => void>();
+  readonly store = createStore<DiskAccessState>(() => initial);
   private revision = 0;
   private checkRequest?: { source: CheckSource; timeout: ReturnType<typeof setTimeout> };
   private restartTimeout?: ReturnType<typeof setTimeout>;
@@ -49,15 +49,12 @@ export class DiskAccessFlow {
 
   constructor(private page: FdaFollowUpPage, private deps: Dependencies) {}
 
-  getSnapshot = () => this.state;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
-  };
+  private get state() {
+    return this.store.getState();
+  }
 
   private set(next: DiskAccessState) {
-    this.state = next;
-    for (const listener of this.listeners) listener();
+    this.store.setState(next, true);
   }
 
   private cancelCheck() {

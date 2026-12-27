@@ -35,7 +35,7 @@ function fixture(page: FdaFollowUpPage = "sunburst") {
     finish: mock((_intent: string, _scope: string) => {}),
   };
   const flow = new DiskAccessFlow(page, deps);
-  return { ...deps, flow, state: flow.getSnapshot };
+  return { ...deps, flow, state: flow.store.getState };
 }
 
 beforeEach(() => {

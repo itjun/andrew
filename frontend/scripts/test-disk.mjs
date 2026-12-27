@@ -1,6 +1,120 @@
 import assert from "node:assert/strict";
 import { capture } from "./interaction-requests.mjs";
 
+export async function checkStorageAccess(page, url) {
+  const open = variant => page.goto(url + "?storage&" + variant);
+  const tab = name => page.getByRole("radio", { name, exact: true }).click();
+  const button = name => page.getByRole("button", { name, exact: true });
+  await open("fail");
+  for (const [name, empty] of [["应用占用", "暂无应用占用数据"], ["大文件", "暂无大文件"], ["目录", "无目录数据"]]) {
+    await tab(name);
+    await page.locator("[data-table-viewport]").getByText(name + "读取失败", { exact: true }).waitFor();
+    assert.equal(await page.getByText(empty, { exact: true }).count(), 0, "读取失败不能显示空目录");
+  }
+  for (const isWindows of [false, true]) {
+    await open(isWindows ? "win" : "unix");
+    await button("展开App0").waitFor();
+    await button("显示").first().click();
+    await page.locator("[data-sonner-toast]").getByText("打开文件位置失败").waitFor();
+    await page.context().setOffline(true);
+    try {
+      await tab("大文件");
+      await page.getByText("/home/Demo1", { exact: true }).waitFor();
+      await tab("目录");
+      await page.getByRole("row").filter({ hasText: "Example" }).getByRole("cell").nth(1).click();
+      await button("Example").and(page.locator(":disabled")).waitFor();
+      await button(isWindows ? "Program Files" : "Applications").click();
+      const path = isWindows ? "C:\\Program Files" : "/Applications";
+      await page.waitForFunction(path => document.documentElement.dataset.treePath === path, path);
+      if (isWindows) {
+        await button("C:\\").click();
+        await page.waitForFunction(() => document.documentElement.dataset.treePath === "C:\\");
+      }
+      await button("扫描范围").click();
+      await page.getByRole("row").filter({ hasText: "Example" }).waitFor();
+    } finally {
+      await page.context().setOffline(false);
+    }
+  }
+}
+
+export async function checkStorageTables(page, url, _theme, engine) {
+  await page.addInitScript(() => {
+    if (location.search.includes("storage&many")) Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+  });
+  await page.goto(url + "?storage&many");
+  const viewport = page.locator("[data-table-viewport]");
+  const table = viewport.getByRole("table").last();
+  const rowCount = () => table.locator("tbody tr:not([aria-hidden])").count();
+  const button = name => page.getByRole("button", { name, exact: true });
+  const tab = name => page.getByRole("radio", { name, exact: true }).click();
+  const search = page.getByPlaceholder("搜索名称 / 路径…");
+  const bottom = async last => {
+    await viewport.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await last.waitFor();
+    await page.waitForFunction(el => el.getBoundingClientRect().bottom <= innerHeight, await last.elementHandle());
+    assert(await rowCount() < 48, "滚到底部仍按可见范围挂载");
+  };
+  const top = () => viewport.evaluate(el => { el.scrollTop = 0; });
+  await button("展开App0").waitFor();
+  await page.waitForFunction(() => Number(document.documentElement.dataset.iconCalls) > 0);
+  assert(await rowCount() < 48, "600 个应用只渲染可见范围");
+  assert(await page.evaluate(() => Number(document.documentElement.dataset.iconCalls) < 48), "首屏只读取可见应用图标");
+  const widths = () => table.locator("thead th").evaluateAll(items => items.map(th => th.offsetWidth));
+  const initialWidths = await widths();
+  await button("展开App0").click();
+  await page.getByText("/data/0/3", { exact: true }).waitFor();
+  const details = page.getByText("/data/0/3", { exact: true });
+  assert(await details.evaluate(el => el.closest("tr").getBoundingClientRect().height > 80));
+  await bottom(button("展开App599"));
+  await button("展开App593").waitFor();
+  assert.deepEqual(await widths(), initialWidths, "滚动和展开不能改变应用列表列宽");
+  const contentOffset = name => button(name).evaluate(el => {
+    const cell = el.closest("td");
+    const content = document.createRange();
+    content.selectNodeContents(cell);
+    return content.getBoundingClientRect().top - cell.getBoundingClientRect().top;
+  });
+  assert.equal(await contentOffset("展开App599"), await contentOffset("展开App598"), "常驻末行与相邻行的内容对齐");
+  await button("展开App599").click();
+  await bottom(page.getByText("/data/599/3", { exact: true }));
+  await top();
+  await details.waitFor();
+  await button("收起App0").click();
+  await details.waitFor({ state: "detached" });
+  await search.fill("App599");
+  await page.getByText("/data/599/3", { exact: true }).waitFor();
+  assert.equal(await rowCount(), 2, "筛选后只保留命中项及其已展开的详情");
+  await search.fill("");
+  const tabKey = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
+  await button("展开App0").focus();
+  for (let i = 1; i <= 25; i++) {
+    await page.keyboard.press(tabKey);
+    await page.keyboard.press(tabKey);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "展开App" + i);
+  }
+  for (let i = 24; i >= 0; i--) {
+    await page.keyboard.press("Shift+" + tabKey);
+    await page.keyboard.press("Shift+" + tabKey);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "展开App" + i);
+  }
+  await top();
+  await tab("大文件");
+  await page.getByText("/home/Demo0", { exact: true }).waitFor();
+  await bottom(page.getByText("/home/Demo299", { exact: true }));
+  await top();
+  await search.fill("Demo299");
+  assert.equal(await rowCount(), 1);
+  await search.fill("");
+  await tab("目录");
+  await page.getByRole("row").filter({ hasText: "Example" }).waitFor();
+  await bottom(page.getByRole("row").filter({ hasText: "Folder199" }));
+  await top();
+  await tab("应用占用");
+  await button("展开App0").waitFor();
+  await bottom(page.getByText("/data/599/3", { exact: true }));
+}
+
 export async function checkDiskTree(page, url) {
   const trees = await capture(page, "readDiskTree");
   const dir = (name, size, children = []) => ({ name, path: "/" + name, size, isDir: true, children });
