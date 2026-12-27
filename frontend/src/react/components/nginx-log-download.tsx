@@ -1,10 +1,14 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { submitOnce } from "@/react/lib/submit-once";
 import { Progress } from "@/react/components/ui/progress";
 import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { Events, type CancellablePromise } from "@wailsio/runtime";
 import { Download, LoaderCircle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { flushSync } from "react-dom";
 import { api } from "@/api";
 import { Button } from "@/react/components/ui/button";
@@ -32,19 +36,27 @@ function bytes(value: number): string {
     : `${(value / 1024 ** 2).toFixed(1)} MiB`;
 }
 
+const localPath = z.string().trim().regex(/^(?:\/|[A-Za-z]:[\\/]|\\\\)/);
+const remotePath = z.string().trim().startsWith("/");
+const localDirectories = z.object({ logDir: localPath, temporaryDir: localPath });
+const remoteDirectories = z.object({ logDir: remotePath, temporaryDir: remotePath });
+
 export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host?: string; isLocal?: boolean; logPath?: string }) {
   const [open, setOpen] = useState(false);
-  const [logDir, setLogDir] = useState(isLocal ? (logPath?.replace(/[\\/][^\\/]*$/, "") || "") : "/var/log/nginx");
-  // 空字符串是用户主动清空，只有未编辑时才采用系统默认目录。
-  const [editedTemporaryDir, setTemporaryDir] = useState<string>();
-  const isUsingDefaults = isLocal && editedTemporaryDir === undefined;
+  const submitLock = useRef(false);
+  const initialLog = isLocal ? logPath?.replace(/[\\/][^\\/]*$/, "") ?? "" : "/var/log/nginx";
+  const { register, setValue, handleSubmit, formState: { isValid, touchedFields } } = useForm({
+    resolver: zodResolver(isLocal ? localDirectories : remoteDirectories),
+    defaultValues: { logDir: initialLog, temporaryDir: isLocal ? "" : "/var/tmp" },
+    mode: "onChange",
+  });
+  const isUsingDefaults = isLocal && !touchedFields.temporaryDir;
   const defaults = useQuery({
     queryKey: ["local-nginx-log-export-defaults"],
     queryFn: () => api.localSysNginxLogExportDefaults(),
     enabled: isUsingDefaults,
     staleTime: Infinity, retry: false, networkMode: "always",
   });
-  const temporaryDir = editedTemporaryDir ?? (isLocal ? defaults.data?.temporaryDir ?? "" : "/var/tmp");
   const [busy, setBusy] = useState(false);
   const [cancelRequested, setCancelRequested] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
@@ -56,13 +68,30 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
   const task = useRef<CancellablePromise<string> | null>(null);
   const requestID = useRef("");
   const cancelling = useRef(false);
-  const isLogDirEdited = useRef(false);
+  useEffect(() => {
+    if (isLocal && initialLog && !open && !touchedFields.logDir) {
+      setValue("logDir", initialLog, { shouldValidate: true });
+    }
+  }, [initialLog, isLocal, open, setValue, touchedFields.logDir]);
 
   useEffect(() => {
-    if (isLocal && logPath && !open && !isLogDirEdited.current) {
-      setLogDir(logPath.replace(/[\\/][^\\/]*$/, ""));
+    if (isUsingDefaults && defaults.data) {
+      setValue("temporaryDir", defaults.data.temporaryDir ?? "", { shouldValidate: true });
     }
-  }, [isLocal, logPath, open]);
+  }, [defaults.data, isUsingDefaults, setValue]);
+
+  // 只有手动输入才算编辑。单纯移开焦点仍可接收系统默认值，主动清空则保留空值。
+  function directory(name: "logDir" | "temporaryDir") {
+    const { ref } = register(name);
+    return {
+      name, ref,
+      onChange(event: ChangeEvent<HTMLInputElement>) {
+        setValue(name, event.currentTarget.value, { shouldTouch: true, shouldValidate: true });
+        setChecked(null);
+        setMessage(null);
+      },
+    };
+  }
 
   useEffect(() => {
     const off = Events.On("nginx-log-progress", (event: { data?: ExportEvent }) => {
@@ -90,7 +119,7 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
     });
   }
 
-  async function start() {
+  const start = submitOnce(submitLock, handleSubmit(async ({ logDir, temporaryDir }) => {
     // 先同步占住这次请求，再绘制界面或打开系统保存窗口。
     if (requestID.current) return;
     const id = crypto.randomUUID();
@@ -115,8 +144,8 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
         return;
       }
       const pending = isLocal
-        ? api.localSysExportNginxLogs(logDir.trim(), temporaryDir.trim(), id)
-        : api.pickAndDownloadNginxLogs(host, logDir.trim(), temporaryDir.trim(), id);
+        ? api.localSysExportNginxLogs(logDir, temporaryDir, id)
+        : api.pickAndDownloadNginxLogs(host, logDir, temporaryDir, id);
       task.current = pending;
       const path = await pending;
       if (requestID.current === id && path) {
@@ -134,7 +163,7 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
         setBusy(false);
       }
     }
-  }
+  }));
 
   function cancel() {
     if (!requestID.current || cancelling.current) return;
@@ -157,7 +186,6 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
     status = "正在检查日志与磁盘空间…";
   }
   if (phase === "saving") status = "正在保存压缩包…";
-  const isAbsolutePath = (path: string) => isLocal ? /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path.trim()) : path.trim().startsWith("/");
   const percent = progress?.total ? Math.min(100, progress.done / progress.total * 100) : 0;
 
   return (
@@ -174,11 +202,11 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
             <div className="mt-4 flex flex-col gap-4 text-sm">
               <Label className="flex flex-col gap-2">
                 <span>{isLocal ? "本机日志目录" : "远程日志目录"}</span>
-                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={logDir} disabled={busy} onChange={(event) => { isLogDirEdited.current = true; setLogDir(event.target.value); setChecked(null); setMessage(null); }} />
+                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" disabled={busy} {...directory("logDir")} />
               </Label>
               <Label className="flex flex-col gap-2">
                 <span>{isLocal ? "本机压缩临时目录" : "远程压缩临时目录"}</span>
-                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" value={temporaryDir} disabled={busy} onChange={(event) => { setTemporaryDir(event.target.value); setChecked(null); setMessage(null); }} />
+                <Input className="h-9 w-full rounded-control px-3 font-mono text-sm text-ink disabled:text-muted" disabled={busy} {...directory("temporaryDir")} />
               </Label>
               {checked ? (
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 tabular-nums">
@@ -194,7 +222,7 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
             </div>
             <DialogFooter>
               <Button disabled={busy} onClick={() => setOpen(false)}>关闭</Button>
-              <Button variant="primary" onClick={() => void start()} disabled={busy || !isAbsolutePath(logDir) || !isAbsolutePath(temporaryDir)}>导出</Button>
+              <Button variant="primary" onClick={start} disabled={busy || !isValid}>导出</Button>
             </DialogFooter>
           </div>
           {busy ? (

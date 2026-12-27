@@ -437,10 +437,29 @@ export async function checkNginxExport(page, url) {
   await button("导出日志").click();
   assert.equal(await page.getByLabel("远程压缩临时目录").inputValue(), "/var/tmp");
   assert.equal(defaults.calls.length, 3, "远程导出不读取本机目录");
+  const remoteTemp = page.getByLabel("远程压缩临时目录");
+  await remoteTemp.fill("C:\\Temp");
+  await button("导出").and(page.locator(":disabled")).waitFor();
+  await remoteTemp.fill("  /var/tmp  ");
   await button("导出").click();
   const remote = await saves.at(2);
   assert.deepEqual(remote.args.slice(0, 3), ["demo.invalid", "/var/log/nginx", "/var/tmp"]);
   remote.resolve("");
+  await button("导出").and(page.locator(":enabled")).waitFor();
+  await page.goto(url + "?nginx");
+  await button("导出日志").click();
+  const log = page.getByLabel("本机日志目录");
+  await temporary.focus();
+  await log.fill("relative");
+  (await defaults.at(3)).resolve({ temporaryDir: "C:\\Temp" });
+  await nextFrame(page);
+  assert.equal(await temporary.inputValue(), "C:\\Temp", "仅聚焦未编辑时仍用系统默认值");
+  assert(await button("导出").isDisabled());
+  await log.fill("  C:\\nginx\\logs  ");
+  await button("导出").click();
+  const localExport = await saves.at(3);
+  assert.deepEqual(localExport.args.slice(0, 2), ["C:\\nginx\\logs", "C:\\Temp"]);
+  localExport.resolve("");
   await button("导出").and(page.locator(":enabled")).waitFor();
 }
 
