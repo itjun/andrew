@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, type monitor } from "@/api";
+import { isWindowsPlatform } from "@/react/lib/platform";
 import { formatErr } from "@/utils/format";
 import { getSftpLocation, saveSftpLocation } from "@/utils/sftpLocationState";
 
@@ -84,8 +85,12 @@ export function normalizeRemote(raw: string) {
 function normalizeLocal(value: string, home: string) {
   if (!value) return home || "/";
   if (value === "~") return home || value;
-  if (value.startsWith("~/")) return (home || "") + value.slice(1);
-  return value;
+  if (isWindowsPlatform()) {
+    const path = value.replace(/\//g, "\\");
+    if (/^[A-Za-z]:$/.test(path)) return path + "\\";
+    return path.startsWith("~\\") ? home + path.slice(1) : path;
+  }
+  return value.startsWith("~/") ? home + value.slice(1) : value;
 }
 
 function remoteConnDead(err: unknown) {

@@ -34,6 +34,8 @@ import { SessionProvider } from "@/react/state/session";
 import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh";
 import "@/react/styles/globals.css";
 
+type SftpWrite = (action: string, host: string, paths: string[]) => Promise<void>;
+
 // 每个场景由 Playwright 在打开页面前注入对应接口。
 declare const window: Window & {
   writeClipboard: (text: string) => Promise<void>;
@@ -81,7 +83,8 @@ declare const window: Window & {
   previewLocalList?: typeof api.listLocalDir;
   readPreview: typeof api.readFilePreview;
   normalizePreview: typeof api.normalizeFileToLinux;
-  sftpWrite: (action: string, host: string, paths: string[]) => Promise<void>;
+  createEntry: SftpWrite;
+  sftpWrite: SftpWrite;
 };
 
 // 只测前端。禁止从验证页向原生端或真实主机发起操作。
@@ -313,7 +316,7 @@ if (params.has("java")) {
   });
 }
 if (params.has("files")) {
-  const { sftpWrite } = window;
+  const sftpWrite = params.has("folders") ? window.createEntry : window.sftpWrite;
   let homeReads = 0;
   Object.assign(api, {
     localHomeDir: async () => "/local",
@@ -336,6 +339,20 @@ if (params.has("files")) {
     downloadSftpPathsAs: params.has("conflicts") ? window.downloadFiles : (host: string, paths: string[]) => sftpWrite("下载", host, paths),
     sftpCreateFile: (host: string, path: string) => sftpWrite("文件", host, [path]),
     sftpMkdir: (host: string, path: string) => sftpWrite("目录", host, [path]),
+  });
+}
+if (params.has("windowsPaths")) {
+  Object.assign(api, {
+    localHomeDir: async () => "C:\\Users\\Tester",
+    listLocalDir: async (cwd: string) => {
+      document.documentElement.dataset.localPath = cwd;
+      return [{ name: "MyDocuments", path: cwd + "\\MyDocuments", isDir: true, size: 0, mode: "dir" }];
+    },
+    sftpHomeDir: async () => "/remote/demo\\literal/sub",
+    listSftp: async (_host: string, cwd: string) => {
+      document.documentElement.dataset.remotePath = cwd;
+      return [];
+    },
   });
 }
 document.documentElement.classList.toggle("dark", matchMedia("(prefers-color-scheme: dark)").matches);

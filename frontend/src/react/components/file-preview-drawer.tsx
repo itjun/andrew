@@ -14,20 +14,22 @@ import { VirtualCodePane } from "@/react/components/virtual-code-pane";
 import { formatBytes, formatErr, splitTextLines } from "@/utils/format";
 import { isImageFileName } from "@/utils/textFile";
 
-type OpenTarget = { path: string; name: string };
+export type FilePreviewTarget = {
+  path: string;
+  name: string;
+  source: "remote" | "local";
+  pane: HTMLElement | null;
+};
 
 type Props = {
   host: string;
-  target: OpenTarget | null;
-  /** local：本机文件；默认读远程主机 */
-  source?: "remote" | "local";
+  target: FilePreviewTarget | null;
   onClose: () => void;
 };
 
 export function FilePreviewDrawer({
   host,
   target,
-  source = "remote",
   onClose,
 }: Props) {
   const [confirmNormalize, setConfirmNormalize] = useState(false);
@@ -35,6 +37,7 @@ export function FilePreviewDrawer({
   const open = !!target;
   const path = target?.path || "";
   const isImage = isImageFileName(target?.name || "");
+  const source = target?.source;
   const local = source === "local";
   const client = useQueryClient();
   const queryKey = ["file-preview", source, local ? "" : host, path];
@@ -104,7 +107,7 @@ export function FilePreviewDrawer({
 
   // 挂到 body，避免页面动效的堆叠上下文让顶栏浮在蒙层上方。
   return (
-    <Sheet open={open} onClose={onClose} label={preview?.name || target?.name || "预览"} closeLabel="关闭预览">
+    <Sheet open={open} onClose={onClose} returnFocus={target?.pane} label={preview?.name || target?.name || "预览"} closeLabel="关闭预览">
       <SheetPanel
         className="h-full w-1/2 min-w-[320px] border-l border-line bg-surface"
       >

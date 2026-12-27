@@ -53,11 +53,12 @@ export function SheetTitle({ className, ...props }: ComponentProps<"h2">) {
 }
 
 // 全窗口抽屉由 Dialog 管理焦点和 Escape，分区内的停靠面板仍留在原容器。
-export function Sheet({ open, onClose, label, closeLabel, children }: {
+export function Sheet({ open, onClose, label, closeLabel, returnFocus, children }: {
   open: boolean;
   onClose: () => void;
   label: string;
   closeLabel: string;
+  returnFocus?: HTMLElement | null;
   children: ReactElement;
 }) {
   return (
@@ -69,7 +70,12 @@ export function Sheet({ open, onClose, label, closeLabel, children }: {
               <Dialog.Overlay forceMount asChild>
                 <SheetOverlay aria-label={closeLabel} onClick={onClose} />
               </Dialog.Overlay>
-              <Dialog.Content forceMount asChild aria-describedby={undefined}>
+              <Dialog.Content forceMount asChild aria-describedby={undefined}
+                onCloseAutoFocus={event => {
+                  if (!returnFocus?.isConnected) return;
+                  event.preventDefault();
+                  returnFocus.focus({ preventScroll: true });
+                }}>
                 <div className="contents">
                   <Dialog.Title className="sr-only">{label}</Dialog.Title>
                   {children}

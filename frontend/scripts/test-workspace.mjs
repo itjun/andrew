@@ -1028,6 +1028,7 @@ export async function checkFileRetry(page, origin, theme) {
   assert.deepEqual(first.args[1], files);
   first.reject(new Error("b.txt 无权删除"));
   const afterFailure = await reads.at(1);
+  await page.keyboard.press("Escape");
   assert(await button("正在删除").isDisabled());
   afterFailure.resolve([files[1]]);
   await dialog.getByText(/无权删除/).waitFor();
@@ -1088,6 +1089,28 @@ export async function checkFileRetry(page, origin, theme) {
   await emit(host, 99);
   assert.equal(await page.getByText(/正在上传/).count(), 0, "已完成传输不能再接收进度");
   assert.equal(uploads.calls.length, 1);
+
+  await startDelete();
+  (await removes.at(2)).reject(new Error("删除超时，结果未知"));
+  const afterTimeout = await reads.at(7);
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText("删除超时，结果未知", { exact: true }).waitFor();
+  await b.click();
+  afterTimeout.resolve(files);
+  const remote = page.locator('section[tabindex="0"][aria-busy="false"]').filter({ has: b });
+  await remote.waitFor();
+  await remote.press("Delete");
+  assert(!(await dialog.isVisible()), "超时后 Delete 不能重新打开旧确认");
+  await remote.getByRole("button", { name: "操作", exact: true }).click();
+  assert(await menu("删除").isDisabled(), "超时后回读相同文件也必须重新选择");
+  await page.keyboard.press("Escape");
+  await row("a.txt").click({ modifiers: ["Shift"] });
+  await remote.press("Delete");
+  await dialog.waitFor();
+  assert(!(await dialog.innerText()).includes("b.txt"), "超时后不能沿用选区锚点");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(removes.calls.length, 3);
   await page.setViewportSize(viewport);
 }
 

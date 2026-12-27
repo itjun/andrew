@@ -89,6 +89,18 @@ async function checkFilePreview(page, url) {
   await row("/local/local.png").dblclick();
   await dialog.getByText("2 × 3", { exact: true }).waitFor();
   await close();
+
+  const text = Array.from({ length: 530 }, (_, i) => "line " + i).join("\n");
+  await row("/demo/demo.txt").dblclick();
+  (await reads.at(7)).resolve(file("demo.txt", false, text));
+  await dialog.getByText("line 0", { exact: true }).waitFor();
+  const content = dialog.locator('pre[aria-label="文件内容"]:focus');
+  for (let i = 0; i < 10 && !await content.count(); i++) await page.keyboard.press("Tab");
+  assert.equal(await content.count(), 1, "键盘可进入虚拟文本预览");
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction(() => document.activeElement?.scrollTop > 100);
+  await close();
+  await page.waitForFunction(() => document.activeElement?.closest('section[tabindex="0"]')?.querySelector('[data-path="/demo/demo.txt"]'));
 }
 
 async function checkDirectories(page, url) {
@@ -168,6 +180,83 @@ async function checkDirectories(page, url) {
   deniedRefresh.reject(new Error("刷新目录失败"));
   await page.getByText("刷新目录失败").waitFor();
   assert.equal(await row.count(), 0, "刷新失败不能沿用缓存中的可操作行");
+
+  const creates = await capture(page, "createEntry");
+  const dialog = page.getByRole("dialog");
+  for (const kind of ["文件", "目录"]) {
+    const read = reads.calls.length;
+    const write = creates.calls.length;
+    await page.goto(url + "?files&folders");
+    (await reads.at(read)).resolve([file]);
+    await row.click({ button: "right" });
+    await menu("创建" + kind).click();
+    const input = dialog.getByRole("textbox");
+    await input.fill("sample");
+    await input.press("Enter");
+    const first = await creates.at(write);
+    assert.deepEqual(first.args, [kind, "demo.invalid", ["/demo/sample"]]);
+    first.reject(new Error("创建超时"));
+    let check = await reads.at(read + 1);
+    assert.deepEqual(check.args, root.args);
+    if (kind === "目录") {
+      check.reject(new Error("目录核对失败"));
+      await dialog.getByText(/目录核对失败/).waitFor();
+      await input.press("Enter");
+      check = await reads.at(read + 2);
+      assert.deepEqual(check.args, root.args);
+    }
+    assert.equal(creates.calls.length, write + 1);
+    const existing = { ...file, name: "sample", path: "/demo/sample", isDir: kind === "目录" };
+    check.resolve([file, existing]);
+    await dialog.getByText(/已存在.*核对/).waitFor();
+    await dialog.getByRole("button", { name: "创建", exact: true }).click();
+    await dialog.getByText(/已存在.*核对/).waitFor();
+    assert.equal(creates.calls.length, write + 1, "回执丢失后同名文件或目录已存在，不能重复创建");
+    await input.fill("other");
+    await input.press("Enter");
+    const second = await creates.at(write + 1);
+    assert.deepEqual(second.args, [kind, "demo.invalid", ["/demo/other"]]);
+    const refresh = reads.calls.length;
+    second.resolve();
+    (await reads.at(refresh)).resolve([file, existing]);
+    await dialog.waitFor({ state: "detached" });
+  }
+}
+
+async function checkWindowsPaths(page, url) {
+  await page.goto(url + "?files&windowsPaths&platform=Win32");
+  const segment = name => page.getByRole("button", { name, exact: true }).first();
+  const at = path => page.waitForFunction(path => document.documentElement.dataset.localPath === path, path);
+  await page.getByText("MyDocuments", { exact: true }).dblclick();
+  await at("C:\\Users\\Tester\\MyDocuments");
+  await segment("C:").waitFor();
+  await segment("Users").click();
+  await at("C:\\Users");
+  await segment("根目录").click();
+  await at("C:\\");
+  await segment("用户根目录").click();
+  await at("C:\\Users\\Tester");
+  await segment("Tester").click();
+  const input = page.getByRole("textbox", { name: "本地路径" });
+  await input.fill("D:/work/demo");
+  await input.press("Enter");
+  await at("D:\\work\\demo");
+  await segment("work").click();
+  await at("D:\\work");
+  await segment("根目录").click();
+  await at("D:\\");
+  await segment("D:").click();
+  await input.fill("\\\\server\\share\\team\\demo");
+  await input.press("Enter");
+  await segment("team").click();
+  await at("\\\\server\\share\\team");
+  await segment("根目录").click();
+  await at("\\\\server\\share\\");
+  await segment("后退").click();
+  await at("\\\\server\\share\\team");
+  await segment("demo\\literal").click();
+  await page.waitForFunction(() => document.documentElement.dataset.remotePath === "/remote/demo\\literal");
+  await at("\\\\server\\share\\team");
 }
 
 async function checkTransferTarget(page, url) {
@@ -1340,6 +1429,7 @@ try {
       const url = origin + "/scripts/interactions-qa.html";
       await checkSftp(page, url);
       await checkDirectories(page, url);
+      await checkWindowsPaths(page, url);
       await checkTransferTarget(page, url);
       await checkFileRetry(page, origin, theme);
       await checkRemoteWrites(page, origin, theme);

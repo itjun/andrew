@@ -1,4 +1,5 @@
 import { ChevronDown, ChevronLeft, ChevronRight, House, Monitor, Search } from "lucide-react";
+import { storagePathCrumbs } from "@/utils/storagePath";
 import { fileTableOptions, fileSorting, kindOf, selectFileRow } from "@/utils/sftpTable";
 import { useTable, type SortingState } from "@tanstack/react-table";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
@@ -8,7 +9,7 @@ import { Label } from "@/react/components/ui/label";
 import { Input } from "@/react/components/ui/input";
 import { tableRowHeight } from "@/react/components/ui/table";
 import { Button } from "@/react/components/ui/button";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import type { monitor } from "@/api";
 import { cn } from "@/react/lib/utils";
 import { formatBytes } from "@/utils/format";
@@ -30,9 +31,9 @@ type MenuAction = "open" | "send" | "remove" | "refresh" | "hidden" | "all" | "m
 
 type Props = {
   side: "local" | "remote";
+  selectionReset?: number;
   title: string;
   cwd: string;
-  rootPath: string;
   homePath: string;
   entries: monitor.FileEntry[];
   loading: boolean;
@@ -56,7 +57,7 @@ type Props = {
   onRemove?: (items: monitor.FileEntry[]) => void;
   onCreate?: (kind: "dir" | "file") => void;
   onHoverTarget?: (dir: string) => void;
-  onOpenFile?: (entry: monitor.FileEntry) => void;
+  onOpenFile?: (entry: monitor.FileEntry, pane: HTMLElement | null) => void;
 };
 
 export function SftpPane(props: Props) {
@@ -72,9 +73,11 @@ export function SftpPane(props: Props) {
   const [dragging, setDragging] = useState<{ index: number; paths: Set<string> } | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   const pathScroll = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLElement>(null);
   const rowsEl = useRef<HTMLDivElement>(null);
 
-  const segments = useMemo(() => pathSegments(props.side, props.cwd, props.rootPath), [props.side, props.cwd, props.rootPath]);
+  const { rootPath, segments, sep } = useMemo(() => storagePathCrumbs(props.cwd || props.homePath || "/"),
+    [props.cwd, props.homePath]);
 
   const files = useMemo(() => {
     const keyword = filter.trim().toLowerCase();
@@ -108,9 +111,12 @@ export function SftpPane(props: Props) {
   const canPreviewFile = !!oneSelected && !oneSelected.isDir && isPreviewableFileName(oneSelected.name);
   const canOpen = !!oneSelected?.isDir || canPreviewFile;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     table.resetRowSelection();
     anchor.current = "";
+  }, [props.cwd, props.selectionReset]);
+
+  useEffect(() => {
     virtual.scrollToOffset(0);
     setFilter("");
     setEditing(false);
@@ -152,7 +158,7 @@ export function SftpPane(props: Props) {
     if (action === "mkfile") props.onCreate?.("file");
     if (action === "open" && oneSelected?.isDir) props.onNavigate(oneSelected.path);
     if (action === "open" && oneSelected && !oneSelected.isDir && isPreviewableFileName(oneSelected.name)) {
-      props.onOpenFile?.(oneSelected);
+      props.onOpenFile?.(oneSelected, pane.current);
     }
     if (action === "send" && selected.length) props.onSend(selected.slice());
     if (action === "remove") {
@@ -161,7 +167,7 @@ export function SftpPane(props: Props) {
     }
     if (action === "refresh") props.onRefresh();
     if (action === "hidden") setShowHidden((value) => !value);
-    if (action === "all") {
+    if (action === "all" && !props.loading) {
       table.resetRowSelection();
       table.toggleAllPageRowsSelected(true);
       anchor.current = shown[0]?.id ?? "";
@@ -174,13 +180,9 @@ export function SftpPane(props: Props) {
     const values = items.map((entry) => {
       if (action === "copy-name") return entry.name;
       if (action === "copy-absolute") return entry.path;
-      const isWindowsPath = props.side === "local" && /^(?:[a-z]:\\|\\\\)/i.test(entry.path);
-      const separator = isWindowsPath ? "\\" : "/";
-      // 列表只展示当前目录的直接子项，相对路径保留 ./（Windows 为 .\）。
-      if (action === "copy-relative") return `.${separator}${entry.name}`;
+      if (action === "copy-relative") return `.${sep}${entry.name}`;
       const parent = entry.path.slice(0, -entry.name.length);
-      if (parent === separator || /^[a-z]:[\\/]$/i.test(parent)) return parent;
-      return parent.endsWith(separator) ? parent.slice(0, -1) : parent;
+      return parent !== rootPath && parent.endsWith(sep) ? parent.slice(0, -1) : parent;
     });
     const text = (action === "copy-parent" ? [...new Set(values)] : values).join("\n");
     return copyWithFeedback(text, copyFlash, `已复制${copyLabels[action]}`);
@@ -193,7 +195,7 @@ export function SftpPane(props: Props) {
 
   function startEdit() {
     if (editing) return;
-    setDraft(props.cwd || props.rootPath || "/");
+    setDraft(props.cwd || rootPath);
     setEditing(true);
   }
 
@@ -304,20 +306,23 @@ export function SftpPane(props: Props) {
             <ChevronDown size={12} aria-hidden />
           </Button>
         </Menu.Trigger>
-        <Menu.Portal>
-          <Menu.Content loop align="end" sideOffset={4} collisionPadding={4}
-            {...menuNavigation(actionsButton, setActionsOpen)} inert={!isActionsOpen}
-            className={cn(menuClass, "react-popup motion-popup z-50 max-h-(--radix-dropdown-menu-content-available-height) outline-none")}
-            onKeyDown={(event) => event.stopPropagation()}>
-            {menu}
-          </Menu.Content>
-        </Menu.Portal>
+        {/* 确认框接管操作时，退场菜单不能继续截获 Escape。 */}
+        {(isActionsOpen || !props.locked) && (
+          <Menu.Portal>
+            <Menu.Content loop align="end" sideOffset={4} collisionPadding={4}
+              {...menuNavigation(actionsButton, setActionsOpen)} inert={!isActionsOpen}
+              className={cn(menuClass, "react-popup motion-popup z-50 max-h-(--radix-dropdown-menu-content-available-height) outline-none")}
+              onKeyDown={(event) => event.stopPropagation()}>
+              {menu}
+            </Menu.Content>
+          </Menu.Portal>
+        )}
       </Menu.Root>
     </header>
   );
 
   return (
-    <section className="flex h-full min-h-0 min-w-0 flex-col outline-none" tabIndex={0} onKeyDown={onKey}>
+    <section ref={pane} aria-busy={props.loading} className="flex h-full min-h-0 min-w-0 flex-col outline-none" tabIndex={0} onKeyDown={onKey}>
       {titleBar}
 
       <div className="flex shrink-0 items-center gap-0.5 border-b border-line px-2 pb-2 pt-0.5">
@@ -361,8 +366,8 @@ export function SftpPane(props: Props) {
             />
           ) : (
             <div ref={pathScroll} className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overflow-y-hidden">
-              <Button variant="plain" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onClick={(event) => { event.stopPropagation(); go(props.rootPath); }}>
-                <FileTypeIcon isDir name={props.rootPath} />
+              <Button variant="plain" className="inline-flex shrink-0 items-center gap-1 rounded-control px-1.5 py-1 text-sm text-ink hover:bg-item-hover hover:text-accent" onClick={(event) => { event.stopPropagation(); go(rootPath); }}>
+                <FileTypeIcon isDir name={rootPath} />
                 根目录
               </Button>
               {segments.map((seg, index) => (
@@ -380,7 +385,7 @@ export function SftpPane(props: Props) {
                     }}
                   >
                     <FileTypeIcon isDir name={seg.name} />
-                    {seg.name}
+                    {seg.path === rootPath && sep === "\\" ? seg.name.slice(0, -1) : seg.name}
                   </Button>
                 </span>
               ))}
@@ -481,7 +486,8 @@ export function SftpPane(props: Props) {
                 )}
                 onClick={(event) => {
                   event.stopPropagation();
-                  selectFileRow(row, anchor, event);
+                  // 回读完成前展示的是旧目录，不能在这段时间重新选中同名项。
+                  if (!props.loading) selectFileRow(row, anchor, event);
                 }}
                 onDoubleClick={() => {
                   if (props.locked) return;
@@ -490,7 +496,7 @@ export function SftpPane(props: Props) {
                     return;
                   }
                   if (isPreviewableFileName(entry.name)) {
-                    props.onOpenFile?.(entry);
+                    props.onOpenFile?.(entry, pane.current);
                     return;
                   }
                   selectFileRow(row, anchor);
@@ -498,7 +504,7 @@ export function SftpPane(props: Props) {
                 onContextMenu={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
-                  if (!isSelected) selectFileRow(row, anchor);
+                  if (!props.loading && !isSelected) selectFileRow(row, anchor);
                   openCtx(event);
                 }}
                 onDragStart={(event) => {
@@ -620,25 +626,4 @@ function MenuActions({
       <MenuItem label="全选" disabled={!shownCount} onClick={() => onRun("all")} />
     </>
   );
-}
-
-function pathSegments(side: "local" | "remote", cwd: string, rootPath: string) {
-  const raw = cwd || rootPath || "/";
-  const parts = raw.split("/").filter(Boolean);
-  const out: { name: string; path: string }[] = [];
-  if (side === "local" && /^[A-Za-z]:/.test(parts[0] || "")) {
-    let acc = parts[0] || "";
-    out.push({ name: acc, path: `${acc}/` });
-    for (let i = 1; i < parts.length; i++) {
-      acc += `/${parts[i]}`;
-      out.push({ name: parts[i] || "", path: acc });
-    }
-    return out;
-  }
-  let acc = "";
-  for (const part of parts) {
-    acc += `/${part}`;
-    out.push({ name: part, path: acc });
-  }
-  return out;
 }

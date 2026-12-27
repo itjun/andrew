@@ -18,13 +18,9 @@ const OVERSCAN = 20;
 export function VirtualCodePane({
   text,
   path,
-  label,
-  showCopy = true,
 }: {
   text: string;
   path: string;
-  label?: string;
-  showCopy?: boolean;
 }) {
   const lines = useMemo(() => splitTextLines(text), [text]);
   // 同步 plain 保证首帧可读；高亮等下一帧再跑，避免 setTimeout(0) 抢在 paint 前把主线程卡住。
@@ -62,13 +58,13 @@ export function VirtualCodePane({
 
   return (
     <div className={codePane.frame}>
-      {text && showCopy ? <TextCopy text={text} label="复制" variant="code" /> : null}
+      {text ? <TextCopy text={text} label="复制" variant="code" /> : null}
       {text ? (
         <pre
           ref={scrollerRef}
           className={codePane.pre}
-          tabIndex={label ? 0 : -1}
-          aria-label={label}
+          tabIndex={0}
+          aria-label="文件内容"
         >
           <span style={{ display: "block", height: topPad }} aria-hidden="true" />
           {visible.map(({ index }) => {
@@ -86,7 +82,7 @@ export function VirtualCodePane({
           <span style={{ display: "block", height: bottomPad }} aria-hidden="true" />
         </pre>
       ) : (
-        <pre className={`${codePane.pre} text-(color:--code-comment)!`} tabIndex={label ? 0 : undefined} aria-label={label}>
+        <pre className={`${codePane.pre} text-(color:--code-comment)!`} aria-label="文件内容">
           暂无内容
         </pre>
       )}

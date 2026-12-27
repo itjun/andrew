@@ -7,7 +7,7 @@ import { Input } from "@/react/components/ui/input";
 import { Events } from "@wailsio/runtime";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, type main, type monitor } from "@/api";
-import { FilePreviewDrawer } from "@/react/components/file-preview-drawer";
+import { FilePreviewDrawer, type FilePreviewTarget } from "@/react/components/file-preview-drawer";
 import { SftpPane } from "@/react/components/sftp-pane";
 import { Button, confirmationGuard } from "@/react/components/ui/button";
 import {
@@ -60,14 +60,11 @@ export function SftpPage({ host }: { host: string }) {
   const [confirmArmed, setConfirmArmed] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [selectionReset, setSelectionReset] = useState(0);
   const [conflictNames, setConflictNames] = useState<string[] | null>(null);
   const conflictResolve = useRef<((choice: ConflictChoice) => void) | null>(null);
-  const [previewFile, setPreviewFile] = useState<{
-    path: string;
-    name: string;
-    source: "local" | "remote";
-  } | null>(null);
-  const [createKind, setCreateKind] = useState<"dir" | "file" | null>(null);
+  const [previewFile, setPreviewFile] = useState<FilePreviewTarget | null>(null);
+  const [create, setCreate] = useState<{ kind: "dir" | "file"; cwd: string } | null>(null);
   const createForm = useForm({ resolver: zodResolver(createSchema), defaultValues: { name: "" } });
   const { isSubmitting: isCreating, errors } = createForm.formState;
   const createError = errors.name?.message ?? errors.root?.message;
@@ -215,6 +212,11 @@ export function SftpPage({ host }: { host: string }) {
     setConfirmArmed(false);
   }
 
+  function discardDelete() {
+    setSelectionReset(value => value + 1);
+    resetDelete();
+  }
+
   function closeDelete() {
     if (!writeLock.current) resetDelete();
   }
@@ -229,18 +231,25 @@ export function SftpPage({ host }: { host: string }) {
     setDeleteError("");
     try {
       await api.deleteSftpPaths(host, pending);
-      resetDelete();
+      discardDelete();
       await refreshDirectory("remote");
       flash.showToast("已删除");
     } catch (error) {
       const message = formatErr(error);
+      if (isTimeout(message)) {
+        // 即使回读的属性相同，也不能沿用结果未知的选区。
+        discardDelete();
+        flash.showError(message);
+        await remote.refetch();
+        return;
+      }
       // 后端逐项删除。只允许继续核对仍在原目录且属性未变的文件。
       const result = await remote.refetch();
       const entries = new Map(result.isSuccess && result.data.cwd === remote.cwd
         ? result.data.entries.map(item => [item.path, item.revision]) : []);
       const remaining = pending.filter(item => item.revision && entries.get(item.path) === item.revision);
-      if (!remaining.length || isTimeout(message)) {
-        resetDelete();
+      if (!remaining.length) {
+        discardDelete();
         flash.showError(message);
       } else {
         if (remaining.length !== pending.length) setConfirmArmed(false);
@@ -252,27 +261,46 @@ export function SftpPage({ host }: { host: string }) {
     }
   }, writeKeys);
 
+  useLayoutEffect(() => () => { gate.current.isPending = false; }, []);
+
   function openCreate(kind: "dir" | "file") {
     if (!remote.isReady || blocked()) return;
     flash.clear();
     gate.current.isPending = true;
     createForm.reset({ name: kind === "dir" ? "新建文件夹" : "新建文件.txt" });
-    setCreateKind(kind);
+    setCreate({ kind, cwd: remote.cwd });
   }
 
   function closeCreate() {
     if (writeLock.current) return;
     gate.current.isPending = false;
-    setCreateKind(null);
+    setCreate(null);
   }
 
   const submitCreate = submitOnce(writeLock, createForm.handleSubmit(async ({ name }) => {
-    if (!remote.isReady || !createKind) return;
-    const target = normalizeRemote(`${remote.cwd}/${name}`);
+    if (!create || create.cwd !== remote.cwd) return;
+    const target = normalizeRemote(`${create.cwd}/${name}`);
+    const checkTarget = (entries: monitor.FileEntry[]) => {
+      if (entries.some(item => item.path === target)) throw new Error(`「${name}」已存在，请核对远程目录`);
+    };
+    const verify = async () => {
+      const result = await remote.refetch({ throwOnError: true });
+      if (!result.isSuccess || result.data.cwd !== create.cwd) throw new Error("请重新核对远程目录");
+      checkTarget(result.data.entries);
+    };
     try {
-      if (createKind === "dir") await api.sftpMkdir(host, target);
-      else await api.sftpCreateFile(host, target);
-      setCreateKind(null);
+      if (remote.isReady) checkTarget(remote.entries);
+      else await verify();
+      if (!gate.current.isPending) return;
+      try {
+        if (create.kind === "dir") await api.sftpMkdir(host, target);
+        else await api.sftpCreateFile(host, target);
+      } catch (error) {
+        // 回执丢失时同名项不一定由本次操作创建。回读失败则下次提交先核对。
+        await verify();
+        throw error;
+      }
+      setCreate(null);
       await refreshDirectory("remote");
       gate.current.isPending = false;
       flash.showToast("已创建");
@@ -301,7 +329,6 @@ export function SftpPage({ host }: { host: string }) {
           side="local"
           title="本机"
           {...local}
-          rootPath={local.homePath.startsWith("/") ? "/" : local.homePath}
           isTransferReady={remote.isReady}
           acceptDrop={dragSide === "remote"}
           locked={locked || !local.isReady}
@@ -312,15 +339,15 @@ export function SftpPage({ host }: { host: string }) {
           onReceive={(dir) => void transfer("download", takeDragPaths(), dir || local.cwd)}
           onDragBegin={(paths) => onDragBegin("local", paths)}
           onDragEnd={onDragEnd}
-          onOpenFile={(entry) => setPreviewFile({ path: entry.path, name: entry.name, source: "local" })}
+          onOpenFile={(entry, pane) => setPreviewFile({ pane, path: entry.path, name: entry.name, source: "local" })}
         />
       </div>
       <div className="surface-float h-full min-h-0 overflow-hidden">
         <SftpPane
           side="remote"
+          selectionReset={selectionReset}
           title={host}
           {...remote}
-          rootPath={"/"}
           isTransferReady={local.isReady}
           acceptDrop={dragSide === "local"}
           locked={locked || !remote.isReady}
@@ -334,13 +361,12 @@ export function SftpPage({ host }: { host: string }) {
           onRemove={askDelete}
           onCreate={openCreate}
           onHoverTarget={(dir) => { remoteHoverRef.current = dir; }}
-          onOpenFile={(entry) => setPreviewFile({ path: entry.path, name: entry.name, source: "remote" })}
+          onOpenFile={(entry, pane) => setPreviewFile({ pane, path: entry.path, name: entry.name, source: "remote" })}
         />
       </div>
 
       <FilePreviewDrawer
         host={host}
-        source={previewFile?.source || "remote"}
         target={previewFile}
         onClose={() => setPreviewFile(null)}
       />
@@ -394,11 +420,11 @@ export function SftpPage({ host }: { host: string }) {
         </Modal>
       ) : null}
 
-      {createKind ? (
-        <Modal title={createKind === "dir" ? "创建目录" : "创建文件"} isBusy={isCreating} onClose={closeCreate}>
+      {create ? (
+        <Modal title={create.kind === "dir" ? "创建目录" : "创建文件"} isBusy={isCreating} onClose={closeCreate}>
           <form onSubmit={submitCreate} noValidate>
             <label className="block text-sm text-muted">
-              {createKind === "dir" ? "目录名称" : "文件名称（创建为空文件）"}
+              {create.kind === "dir" ? "目录名称" : "文件名称（创建为空文件）"}
               <Input autoFocus {...createForm.register("name")} disabled={isCreating}
                 className="mt-2 block h-8 w-full rounded-control px-2 text-sm text-ink" />
             </label>
