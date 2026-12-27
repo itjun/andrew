@@ -314,6 +314,7 @@ if (params.has("history")) {
 }
 if (params.has("ops")) {
   const { writeOperation } = window;
+  const detailSize = Number(params.get("largeDetail"));
   Object.assign(api, {
     collectCerts: async () => ({ certs: [{ name: "site.crt", hasKey: true, keyName: "site.key", daysLeft: 300 }] }),
     collectProcesses: async () => [{ pid: 42, identity: "boot:42:1", user: "demo", cpu: 1, mem: 1, rss: 200, cmd: "demo-worker" }],
@@ -329,10 +330,15 @@ if (params.has("ops")) {
     collectPackageDepends: window.readDeps,
     localAppsKill: window.endProcess,
     localAppsScan: params.has("verify") ? window.readLocalApps : async () => ({ apps: [{ key: "demo", name: "demo app", kind: "app", runtime: "go", procs: [
-      { pid: 42, identity: "42:101", exe: "/bin/demo-worker", cmd: "demo-worker", ports: [1234], evidence: ["sample"] },
+      { pid: 42, identity: "42:101", exe: "/bin/demo-worker", cmd: "demo-worker", ports: [1234], evidence: ["sample"],
+        threads: params.has("largeDetail") ? Array.from({ length: detailSize || 100 }, (_, i) => ({ tid: i + 1, name: "thread-" + i })) : [] },
       { pid: 43, identity: "43:201", exe: "/bin/demo-helper", cmd: "demo-helper", ports: [], evidence: ["sample"] },
     ] }] }),
-    localAppsResources: async () => ({ resources: [] }),
+    localAppsResources: async () => ({
+      resources: params.has("largeDetail") ? Array.from({ length: detailSize || 500 }, (_, i) => ({
+        fd: i + 1, type: "file", name: "file-" + i, localAddress: i % 8 === 1 ? "/long".repeat(60) : "",
+      })) : [],
+    }),
   });
   if (params.has("many")) Object.assign(api, {
     localAppsScan: async () => ({ apps: Array.from({ length: 115 }, (_, i) => ({

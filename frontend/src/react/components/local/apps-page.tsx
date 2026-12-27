@@ -6,7 +6,7 @@ import { expandedTableFeatures, selectableTableFeatures } from "@/utils/tableFea
 import {
   sortFn_basic, tableFeatures, useTable, type ColumnDef, type SortingState,
 } from "@tanstack/react-table";
-import { TableRow, TableCell, Table, TableHeader, TableHead, TableBody, VirtualTableBody, type VirtualRowProps } from "@/react/components/ui/table";
+import { TableRow, TableCell, Table, TableHeader, TableHead, VirtualTableBody, type VirtualRowProps } from "@/react/components/ui/table";
 import { Input } from "@/react/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight } from "lucide-react";
@@ -769,7 +769,7 @@ export function LocalAppsPage() {
                           : `${resourcesQuery.data?.resources?.length || 0} 项`}
                       </span>
                     </div>
-                    <div className="max-h-[min(46vh,560px)] overflow-auto">
+                    <div data-table-viewport="" className="max-h-[min(46vh,560px)] overflow-auto">
                       {(resourcesQuery.data?.resources || []).length ? (
                         <Table className="min-w-[560px] text-xs">
                           {/* 详情弹窗内的资源 / 线程子表：数据量大且嵌在弹窗里，按 docs/design/specification.md §9 超高密特例用 32px 行 */}
@@ -783,9 +783,9 @@ export function LocalAppsPage() {
                               <TableHead className="min-w-64 px-2">名称 / 地址</TableHead>
                             </TableRow>
                           </TableHeader>
-                          <TableBody>
-                            {(resourcesQuery.data?.resources || []).map((resource, index) => (
-                              <TableRow
+                          <VirtualTableBody rows={resourcesQuery.data?.resources || []} colSpan={6} rowHeightToken="--spacing-detail-row">
+                            {(resource, index, measure) => (
+                              <TableRow {...measure}
                                 key={resource.fd + ":" + resource.type + ":" + resource.name}
                                 className="border-b border-line align-top"
                               >
@@ -809,8 +809,8 @@ export function LocalAppsPage() {
                                   ) : null}
                                 </TableCell>
                               </TableRow>
-                            ))}
-                          </TableBody>
+                            )}
+                          </VirtualTableBody>
                         </Table>
                       ) : resourcesQuery.isFetching ? null : (
                         <div className="px-3 py-4 text-sm text-muted">未读取到打开资源</div>
@@ -821,7 +821,7 @@ export function LocalAppsPage() {
                   {(shownDetail.threads || []).length ? (
                     <section>
                       <h3 className="mb-2 text-sm font-semibold text-ink">线程</h3>
-                      <div className="max-h-40 overflow-auto">
+                      <div data-table-viewport="" className="max-h-40 overflow-auto">
                         <Table className="text-xs">
                           <TableHeader className="sticky top-0 bg-surface font-semibold text-muted">
                             <TableRow className="h-8 border-b border-line">
@@ -832,9 +832,9 @@ export function LocalAppsPage() {
                               <TableHead className="px-2">状态</TableHead>
                             </TableRow>
                           </TableHeader>
-                          <TableBody>
-                            {(shownDetail.threads || []).map((thread, index) => (
-                              <TableRow key={thread.tid} className="h-8 border-b border-line">
+                          <VirtualTableBody rows={shownDetail.threads || []} colSpan={5} rowHeightToken="--spacing-detail-row">
+                            {(thread, index, measure) => (
+                              <TableRow {...measure} key={thread.tid} className="h-detail-row border-b border-line">
                                 <TableCell className="px-2 text-center font-mono text-muted">
                                   {index + 1}
                                 </TableCell>
@@ -845,8 +845,8 @@ export function LocalAppsPage() {
                                 </TableCell>
                                 <TableCell className="px-2">{thread.state || "—"}</TableCell>
                               </TableRow>
-                            ))}
-                          </TableBody>
+                            )}
+                          </VirtualTableBody>
                         </Table>
                       </div>
                     </section>

@@ -715,7 +715,7 @@ async function checkJava(page, url) {
 
 async function checkDetail(page, url, engine) {
   await page.setViewportSize({ width: 1480, height: 720 });
-  await page.goto(url + "?ops=local");
+  await page.goto(url + "?ops=local&largeDetail");
   await page.getByText("demo app", { exact: true }).dblclick();
   await page.getByText("demo-worker", { exact: true }).dblclick();
   const detail = page.getByRole("dialog", { name: "demo-worker" });
@@ -727,8 +727,33 @@ async function checkDetail(page, url, engine) {
     await detail.getByText("打开的文件与 socket").scrollIntoViewIfNeeded();
     assert(await detail.getByRole("button", { name: "关闭" }).isVisible());
   }
+  for (const [index, name] of ["file-499", "thread-99"].entries()) {
+    const table = detail.getByRole("table").nth(index);
+    await table.getByText(index ? "thread-0" : "file-0", { exact: true }).waitFor();
+    assert(await table.locator("tbody tr").count() < 48, "资源和线程只挂载可见行及其邻行");
+    await table.evaluate(el => { el.parentElement.scrollTop = el.parentElement.scrollHeight; });
+    await table.getByText(name, { exact: true }).waitFor();
+    assert(await table.locator("tbody tr").count() < 48);
+    await table.evaluate(el => { el.parentElement.scrollTop = 0; });
+    await table.getByText(index ? "thread-0" : "file-0", { exact: true }).waitFor();
+  }
   await page.keyboard.press("Escape");
   await detail.waitFor({ state: "detached" });
+
+  for (const size of [48, 49]) {
+    await page.goto(url + "?ops=local&largeDetail=" + size);
+    await page.getByText("demo app", { exact: true }).dblclick();
+    await page.getByText("demo-worker", { exact: true }).dblclick();
+    for (const [index, prefix] of ["file-", "thread-"].entries()) {
+      const table = detail.getByRole("table").nth(index);
+      await table.getByText(prefix + "0", { exact: true }).waitFor();
+      const mounted = await table.locator("tbody tr:not([aria-hidden])").count();
+      if (size === 48) assert.equal(mounted, size);
+      else assert(mounted < size, "超过 48 行时应按可见范围挂载");
+      await table.evaluate(el => { el.parentElement.scrollTop = el.parentElement.scrollHeight; });
+      await table.getByText(prefix + (size - 1), { exact: true }).waitFor();
+    }
+  }
 
   const tab = engine.name() === "webkit" ? "Alt+Tab" : "Tab";
   const viewport = page.locator("[data-table-viewport]").last();
