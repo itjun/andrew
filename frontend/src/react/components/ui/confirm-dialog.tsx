@@ -40,17 +40,28 @@ function enqueue(request: DialogRequest) {
   useQueue.setState((queue) => [...queue, request], true);
 }
 
-export function confirmDialog(options: DialogOptions): Promise<boolean> {
+export function confirmDialog(options: DialogOptions, signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
-    enqueue({
+    if (signal?.aborted) return resolve(false);
+    const request: DialogRequest = {
       kind: "confirm",
       theme: options.theme ?? "warning",
       title: options.title,
       body: options.body,
       confirmText: options.confirmText ?? "确定",
       cancelText: options.cancelText ?? "取消",
-      resolve,
-    });
+      resolve(ok) {
+        signal?.removeEventListener("abort", cancel);
+        resolve(ok);
+      },
+    };
+    function cancel() {
+      // 只撤回当前操作的确认。前面或后面可能还有其他页面的请求。
+      useQueue.setState(queue => queue.filter(item => item !== request), true);
+      resolve(false);
+    }
+    signal?.addEventListener("abort", cancel, { once: true });
+    enqueue(request);
   });
 }
 

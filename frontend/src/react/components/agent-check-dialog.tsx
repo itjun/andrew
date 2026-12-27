@@ -1,12 +1,16 @@
+import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { useStore } from "zustand";
 import { lazy, startTransition, Suspense, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api";
+import { agentLatestQuery, useHostConnections } from "@/react/lib/host-queries";
+import { useSession } from "@/react/state/session";
 import { AgentCheckReport } from "@/react/components/agent-check-report";
 import { Button, type ButtonProps } from "@/react/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/react/components/ui/dialog";
 import { formatErr } from "@/utils/format";
-import { agentRepairFor } from "@/utils/agentFleetCheck";
-import { confirmAgentUninstall, startAgentRepair, useAgentInstall } from "@/react/state/agent-install";
+import { agentRepairFor } from "@/utils/agentInstall";
+import { agentInstall, confirmAgentUninstall } from "@/react/state/agent-install";
 
 const loadFleetDialog = () => import("@/react/components/agent-fleet-check-dialog");
 const FleetDialog = lazy(() => loadFleetDialog().then(module => ({ default: module.AgentFleetCheckDialog })));
@@ -43,14 +47,21 @@ export function AgentCheckDialog({ host, onClose }: { host: string; onClose: () 
 }
 
 function AgentCheckContent({ host, onClose }: { host: string; onClose: () => void }) {
-  // 按主机隔离结果；关闭后切换主机，旧请求的迟到结果不会覆盖当前报告。
   const client = useQueryClient();
-  const queryKey = ["agent-check", host];
+  const connection = useSession().hostsByName.get(host);
+  const connectionId = connection?.connectionId ?? "";
+  const { scope, revision, signal } = useHostConnections(connection ? [connection] : []);
+  const queryKey = ["agent-check", host, scope, revision];
   const query = useQuery({
     queryKey,
-    queryFn: () => api.checkAgent(host),
+    queryFn: async ({ signal }) => {
+      if (!connection) throw new Error("主机不存在，请刷新主机列表");
+      const result = await api.checkAgent(host, connectionId);
+      signal.throwIfAborted();
+      return result;
+    },
+    gcTime: 0,
     retry: false,
-    refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -59,10 +70,11 @@ function AgentCheckContent({ host, onClose }: { host: string; onClose: () => voi
   // 复查已经开始但 React 尚未更新按钮时，也不能按旧报告操作。
   function isCurrent() {
     const current = client.getQueryState(queryKey);
-    return report && current?.status === "success" && current.fetchStatus === "idle" && current.data === report;
+    return !!report && current?.status === "success" && current.fetchStatus === "idle" && current.data === report;
   }
-  const installTask = useAgentInstall();
-  const latest = useQuery({ queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion() });
+  const flash = useFlashMessage();
+  const isInstalling = useStore(agentInstall.store, task => task.phase === "running");
+  const latest = useQuery(agentLatestQuery);
   const repair = report ? agentRepairFor(report, latest.isSuccess ? latest.data : "") : "none";
 
   return (
@@ -80,12 +92,12 @@ function AgentCheckContent({ host, onClose }: { host: string; onClose: () => voi
           {isChecking ? "检查中" : "重新检查"}
         </Button>
         <Button onClick={onClose}>关闭</Button>
-        {report?.binaryState === "installed" ? <Button disabled={installTask.phase === "running"} onClick={async () => {
-          if (isCurrent() && await confirmAgentUninstall([host])) onClose();
+        {report?.binaryState === "installed" ? <Button disabled={isInstalling} onClick={async () => {
+          if (await confirmAgentUninstall([{ host, connectionId, action: "uninstall" }], signal, isCurrent, flash)) onClose();
         }}>卸载</Button> : null}
-        {repair !== "none" ? <Button variant="primary" disabled={installTask.phase === "running"} onClick={() => {
+        {repair !== "none" ? <Button variant="primary" disabled={isInstalling} onClick={() => {
           if (!isCurrent()) return;
-          startAgentRepair([{ host, action: repair }]);
+          void agentInstall.run([{ host, connectionId, action: repair }]);
           onClose();
         }}>立即处理</Button> : null}
       </DialogFooter>

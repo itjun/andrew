@@ -55,11 +55,15 @@ export interface AgentBatchResult {
     "error"?: string;
 }
 
-export interface AgentRepairTarget {
+/**
+ * AgentTarget 绑定到用户检查过的连接。重试只能沿用原版本。
+ */
+export interface AgentTarget {
     "host": string;
+    "connectionId": string;
 
     /**
-     * install / upgrade
+     * install / upgrade / uninstall
      */
     "action": string;
 }

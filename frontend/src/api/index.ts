@@ -172,21 +172,11 @@ const apiImpl = {
   },
 
   agentLatestVersion: (): Promise<string> => str(Agent.AgentLatestVersion()),
-  checkAgent: (host: string): Promise<agentcli.CheckReport> =>
-    must(Agent.CheckAgent(host)),
-  batchInstallAgent: async (
-    hosts: string[] | null
-  ): Promise<main.AgentBatchResult[]> => arr(Agent.AgentBatchInstall(hosts ?? [])),
-  batchRepairAgent: async (
-    targets: main.AgentRepairTarget[]
-  ): Promise<main.AgentBatchResult[]> => arr(Agent.AgentBatchRepair(targets)),
-  uninstallAgent: async (host: string, keepData: boolean): Promise<void> => {
-    await Agent.UninstallAgent(host, keepData);
-  },
-  batchUninstallAgent: async (
-    hosts: string[],
-    keepData: boolean
-  ): Promise<main.AgentBatchResult[]> => arr(Agent.AgentBatchUninstall(hosts, keepData)),
+  checkAgent: (host: string, connectionId: string): Promise<agentcli.CheckReport> =>
+    must(Agent.CheckAgent(host, connectionId)),
+  batchRepairAgent: (targets: main.AgentTarget[]) => arr(Agent.AgentBatchRepair(targets)),
+  batchUninstallAgent: (targets: main.AgentTarget[], keepData: boolean) =>
+    arr(Agent.AgentBatchUninstall(targets, keepData)),
 
   collectOverview: (host: string): Promise<monitor.Overview> =>
     must(Monitor.CollectOverview(host)),

@@ -17,7 +17,7 @@ import { formatErr } from "../src/utils/format";
 import { sunburstCrumbsFromTree } from "../src/react/components/storage/sunburst-tree";
 import { paletteTokens, type ColorTheme, type PaletteMode } from "../src/react/lib/color-palettes";
 import { panelConfigNeedsAttention } from "../src/react/lib/panel-config-overview";
-import { agentRepairFor } from "../src/utils/agentFleetCheck";
+import { agentRepairFor } from "../src/utils/agentInstall";
 import { appAlertKind, parseAppAlertKind } from "../src/utils/watchServices";
 import { buildIncidents } from "../src/react/lib/alert-incidents";
 import { reconcileHostRows } from "./fixtures/hostRows";

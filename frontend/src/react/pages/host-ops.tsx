@@ -1,3 +1,4 @@
+import { useStore } from "zustand";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import { HostWorkbenchSummary, hostOverviewMetrics } from "@/react/components/wo
 import { OverviewStatus, overviewStatusSentence } from "@/react/components/overview/device-overview";
 import { HostOverviewProcesses } from "@/react/components/overview/host-overview-processes";
 import { useSession } from "@/react/state/session";
+import { agentLatestQuery } from "@/react/lib/host-queries";
 import { readSettings } from "@/react/state/settings";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { HostConnectionFailure } from "@/react/components/host-connection-failure";
@@ -25,7 +27,7 @@ import { hostConnectionError, isTimeout } from "@/react/lib/host-connection-erro
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/react/components/ui/confirm-dialog";
 import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
-import { useAgentInstall } from "@/react/state/agent-install";
+import { agentInstall } from "@/react/state/agent-install";
 import type * as echarts from "echarts";
 import {
   useCallback,
@@ -36,7 +38,7 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "@/api";
-import type { agentapi, monitor, sshconfig } from "@/api";
+import type { agentapi, monitor } from "@/api";
 import type { CertPairCheck } from "@/api";
 import {
   binaryAxis,
@@ -198,14 +200,7 @@ function OverviewPage({ host }: { host: string }) {
     queryFn: () => api.agentStatus(host, true),
     refetchInterval: 15000,
   });
-  const latestVer = useQuery({
-    queryKey: ["agent-latest"],
-    queryFn: () => api.agentLatestVersion(),
-  });
-  const hosts = useQuery({
-    queryKey: ["hosts-list"],
-    queryFn: () => api.listHosts(),
-  });
+  const latestVer = useQuery(agentLatestQuery);
   const [checkHost, setCheckHost] = useState("");
   const [menu, setMenu] = useState<CtxMenu | null>(null);
   const flash = useFlashMessage();
@@ -229,11 +224,9 @@ function OverviewPage({ host }: { host: string }) {
     });
   }
 
-  const installTask = useAgentInstall();
-  const isInstalling = installTask.phase === "running";
+  const isInstalling = useStore(agentInstall.store, task => task.phase === "running");
 
-  const hostConfig: sshconfig.HostConfig | null =
-    (hosts.data || []).find((item) => item.name === host) || null;
+  const hostConfig = session.hostsByName.get(host) ?? null;
   const data = overview.data;
   const agent = agentStatus.data;
   const collection = collectionState(overview, !!agent && !agent.ok);

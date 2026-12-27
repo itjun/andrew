@@ -11,7 +11,7 @@ const fleetSize = Number(params.get("fleet")) || 96;
 const extraHosts = params.has("fleet") ? fleetSize - 6 : params.has("many") ? 24 : 0;
 const names = ["dev-build", "app-main", "app-raven", "gateway", "docs", "staging", ...Array.from({ length: extraHosts }, (_, i) => `demo-host-${i + 1}`)];
 const systems = ["Ubuntu 22.04 LTS", "Debian 12", "Rocky Linux 9", "Alpine Linux", "CentOS Stream", "Fedora Linux"];
-const hosts = names.map((name) => ({ name, hostName: "example.invalid", user: "demo", port: "22", identityFile: "", proxyJump: "", proxyCommand: "", identityAgent: "", forwardAgent: false, hostKeyAlgos: "" }));
+const hosts = names.map((name) => ({ name, connectionId: "qa-" + name, hostName: "example.invalid", user: "demo", port: "22", identityFile: "", proxyJump: "", proxyCommand: "", identityAgent: "", forwardAgent: false, hostKeyAlgos: "" }));
 const groups = [
   { id: "dev", name: "开发环境", order: 0, hosts: [names[0], names[3]] },
   { id: "apps", name: "业务服务", order: 1, hosts: [names[1], names[2]] },
@@ -256,6 +256,12 @@ if (params.has("writes")) {
   });
 }
 const { updateSettings } = await import("@/react/state/settings");
+if (params.has("repair")) {
+  Object.assign(api, {
+    checkAgent: async () => ({ binaryState: "installed", agentVersion: "0.9.0", items: [] }),
+    batchRepairAgent: (window as typeof window & { repairHosts: typeof api.batchRepairAgent }).repairHosts,
+  });
+}
 if (params.has("bands")) {
   const lastRead = new Map<string, number>();
   updateSettings({ alertLoadWindow: "load5", hostResourceAlertBands: {

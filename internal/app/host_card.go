@@ -32,11 +32,7 @@ type hostCardReader interface {
 // GetHostCardSnapshot 只读健康和指标，不调用 Status / tryHeal，不启动或安装远端服务。
 // isDetailsIncluded 由首页按 30 秒节奏传入，普通轮询只读最新指标。
 func (s *Overview) GetHostCardSnapshot(host string, isDetailsIncluded bool) (HostCardSnapshot, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
-	if err != nil {
-		return HostCardSnapshot{}, err
-	}
-	cli, err := s.agentPool.GetWithOpt(host, opt)
+	cli, _, err := s.agentPool.Resolve(host)
 	if err != nil {
 		return HostCardSnapshot{}, err
 	}

@@ -198,11 +198,11 @@ func (a *App) mutatePanelConfig(testAliases []string, deletedAlias string, trans
 
 func (a *App) invalidateChangedPanelConnections(before, after panelstore.State) {
 	for _, alias := range changedConnectionAliases(before.Hosts, after.Hosts) {
+		if a.agentPool != nil {
+			a.agentPool.InvalidateConnection(alias)
+		}
 		if a.sshMgr != nil {
 			a.sshMgr.Close(alias)
-		}
-		if a.agentPool != nil {
-			a.agentPool.InvalidateStatus(alias)
 		}
 	}
 }

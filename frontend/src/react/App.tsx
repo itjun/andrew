@@ -203,7 +203,9 @@ function Shell() {
       <FlashToaster />
       <DialogHost />
       <HostSetupDialogHost />
-      <AgentInstallDialogHost />
+      <Suspense fallback={null}>
+        <AgentInstallDialogHost />
+      </Suspense>
       <UpdateDialog />
       <UpdateCheckFailDialog />
       <UpdateResultDialog />

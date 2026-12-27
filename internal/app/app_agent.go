@@ -12,7 +12,7 @@ import (
 	"andrew/internal/agentcli"
 	"andrew/internal/agentinstall"
 	"andrew/internal/agentres"
-	"andrew/internal/sshconfig"
+	"andrew/internal/sshd"
 )
 
 // Agent agent 状态与历史数据服务（数据全部来自目标主机上的 spanel-agent）
@@ -92,6 +92,15 @@ func (s *Agent) AgentWatchEvents(host, service string, from, to int64) ([]agentc
 	return agentPoolGet[[]agentcli.WatchEventRow](s, host, path, true)
 }
 
+// 连接可能在检查后或在队列等待期间被替换。只使用核对过的同一份连接。
+func (s *Agent) resolveTarget(host, connectionID string) (*agentcli.Client, sshd.ConnectOption, error) {
+	cli, opt, err := s.agentPool.Resolve(host)
+	if err == nil {
+		err = opt.RequireConnection(connectionID)
+	}
+	return cli, opt, err
+}
+
 // AgentGetWatch 拉取 watch.yml
 func (s *Agent) AgentGetWatch(host string) (agentcli.WatchYAML, error) {
 	return agentPoolGet[agentcli.WatchYAML](s, host, "/admin/watch")
@@ -116,14 +125,14 @@ func (s *Agent) AgentLatestVersion() string {
 
 // CheckAgent 安装后或概览无数据时的自检：服务 / 通信 / 版本 / 采集 / 磁盘 / 内存。
 // 若刚启动尚无采样，会再等 3 秒重试一次。
-func (s *Agent) CheckAgent(host string) (agentcli.CheckReport, error) {
+func (s *Agent) CheckAgent(host, connectionID string) (agentcli.CheckReport, error) {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return agentcli.CheckReport{}, fmt.Errorf("主机名不能为空")
 	}
 	in := agentcli.CheckInput{PanelVersion: agentres.AgentVersion}
 
-	opt, err := (*App)(s).connectOptionFor(host)
+	cli, opt, err := s.resolveTarget(host, connectionID)
 	if err != nil {
 		in.ProbeErr = err
 		in.HealthErr = err
@@ -142,11 +151,6 @@ func (s *Agent) CheckAgent(host string) (agentcli.CheckReport, error) {
 		in.ProbeErr = fmt.Errorf("Agent 探测不可用")
 	}
 
-	cli, err := s.agentPool.GetWithOpt(host, opt)
-	if err != nil {
-		in.HealthErr = err
-		return agentcli.BuildCheckReport(in), nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	in.HealthErr = cli.GetJSON(ctx, "/health", &in.Health)
 	cancel()
@@ -167,6 +171,9 @@ func (s *Agent) CheckAgent(host string) (agentcli.CheckReport, error) {
 			fetchCurrent()
 		}
 	}
+	if err := opt.CheckCurrent(); err != nil {
+		return agentcli.CheckReport{}, err
+	}
 	return agentcli.BuildCheckReport(in), nil
 }
 
@@ -178,35 +185,47 @@ type AgentBatchResult struct {
 	Error   string `json:"error,omitempty"`
 }
 
-type AgentRepairTarget struct {
-	Host   string `json:"host"`
-	Action string `json:"action"` // install / upgrade
+// AgentTarget 绑定到用户检查过的连接。重试只能沿用原版本。
+type AgentTarget struct {
+	Host         string `json:"host"`
+	ConnectionID string `json:"connectionId"`
+	Action       string `json:"action"` // install / upgrade / uninstall
 }
 
 const agentBatchConcurrency = 16
 
-// AgentBatchRepair 兼容已有调用，执行时根据主机当前状态处理。
-func (s *Agent) AgentBatchRepair(targets []AgentRepairTarget) ([]AgentBatchResult, error) {
-	return runAgentRepairBatch(targets, s.installAgentOn)
-}
-
-func runAgentRepairBatch(targets []AgentRepairTarget, process func(string) (string, error)) ([]AgentBatchResult, error) {
+func (s *Agent) checkTargets(targets []AgentTarget, isUninstall bool) error {
 	if len(targets) == 0 {
-		return nil, fmt.Errorf("请选择要修复的主机")
+		return fmt.Errorf("请选择要处理的主机")
 	}
 	seen := make(map[string]bool, len(targets))
 	for i := range targets {
-		targets[i].Host = strings.TrimSpace(targets[i].Host)
-		target := targets[i]
-		if target.Host == "" || seen[target.Host] || (target.Action != "install" && target.Action != "upgrade") {
-			return nil, fmt.Errorf("修复目标无效或重复")
+		target := &targets[i]
+		target.Host = strings.TrimSpace(target.Host)
+		isAllowed := target.Action == "install" || target.Action == "upgrade"
+		if isUninstall {
+			isAllowed = target.Action == "uninstall"
+		}
+		if !isAllowed || target.Host == "" || seen[target.Host] || target.ConnectionID == "" {
+			return fmt.Errorf("操作目标无效或重复，请重新检查")
 		}
 		seen[target.Host] = true
+		if _, err := (*App)(s).checkedConnection(target.Host, target.ConnectionID); err != nil {
+			return err
+		}
 	}
-	return runAgentBatch(targets, func(host, _ string) (string, error) { return process(host) }), nil
+	return nil
 }
 
-func runAgentBatch(targets []AgentRepairTarget, install func(string, string) (string, error)) []AgentBatchResult {
+// AgentBatchRepair 安装与更新均以执行时探测到的状态为准。
+func (s *Agent) AgentBatchRepair(targets []AgentTarget) ([]AgentBatchResult, error) {
+	if err := s.checkTargets(targets, false); err != nil {
+		return nil, err
+	}
+	return runAgentBatch(targets, s.installAgentOn), nil
+}
+
+func runAgentBatch(targets []AgentTarget, process func(string, string) (string, error)) []AgentBatchResult {
 	results := make([]AgentBatchResult, len(targets))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -217,7 +236,7 @@ func runAgentBatch(targets []AgentRepairTarget, install func(string, string) (st
 			for idx := range jobs {
 				target := targets[idx]
 				result := AgentBatchResult{Host: target.Host}
-				version, err := install(target.Host, target.Action)
+				version, err := process(target.Host, target.ConnectionID)
 				if err != nil {
 					result.Error = err.Error()
 				} else {
@@ -235,51 +254,14 @@ func runAgentBatch(targets []AgentRepairTarget, install func(string, string) (st
 	return results
 }
 
-// AgentBatchInstall 批量安装/更新（幂等，最多同时处理 16 台；单台失败不影响其余）。
-// hosts 为空时自动覆盖 ssh config 里的全部主机。
-func (s *Agent) AgentBatchInstall(hosts []string) ([]AgentBatchResult, error) {
-	if len(hosts) == 0 {
-		if a := (*App)(s); a.panelStore != nil {
-			parsed, err := a.panelHostConfigs(false)
-			if err != nil {
-				return nil, err
-			}
-			for _, h := range parsed {
-				hosts = append(hosts, h.Name)
-			}
-		} else {
-			parsed, err := sshconfig.Parse()
-			if err != nil {
-				return nil, err
-			}
-			for _, h := range parsed {
-				if !sshconfig.IsGitHost(h) {
-					hosts = append(hosts, h.Name)
-				}
-			}
-		}
-	}
-	targets := make([]AgentRepairTarget, len(hosts))
-	for i, host := range hosts {
-		targets[i] = AgentRepairTarget{Host: host}
-	}
-	return runAgentBatch(targets, s.installAgentOnForRepair), nil
-}
-
 // AgentInstallEvent 单台安装进度事件（事件名 agent-install-progress），
 // 前端安装对话框据此刷新步骤条。step 取 probe/upload/replace/start/verify/done/error。
 type AgentInstallEvent struct {
-	Host    string  `json:"host"`
-	Step    string  `json:"step"`
-	Percent int     `json:"percent"` // 0~100；不确定时 -1
-	Text    string  `json:"text,omitempty"`
-	SizeMB  float64 `json:"sizeMB,omitempty"` // agent 二进制实际大小，探测确定架构后随首个 upload 事件下发
-}
-
-// installAgentOn 在单台主机上执行完整安装流程，成功返回安装到的版本号。
-// 各阶段经 agent-install-progress 事件推送进度，供前端安装对话框展示。
-func (s *Agent) installAgentOn(host string) (string, error) {
-	return s.installAgentOnForRepair(host, "")
+	ConnectionID string `json:"connectionId"`
+	Host         string `json:"host"`
+	Step         string `json:"step"`
+	Percent      int    `json:"percent"` // 0~100；不确定时 -1
+	Text         string `json:"text,omitempty"`
 }
 
 // 同一主机的安装和卸载不能同时执行，远端上传和回滚路径是共享的。
@@ -302,7 +284,7 @@ func (s *Agent) endAgentOperation(host string) {
 	s.agentOperationMu.Unlock()
 }
 
-func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
+func (s *Agent) installAgentOn(host, connectionID string) (string, error) {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return "", fmt.Errorf("主机名不能为空")
@@ -312,8 +294,8 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 	}
 	defer s.endAgentOperation(host)
 	emit := func(step, text string, percent int) {
-		s.app.Event.Emit("agent-install-progress", AgentInstallEvent{
-			Host: host, Step: step, Percent: percent, Text: text,
+		(*App)(s).emitEvent("agent-install-progress", AgentInstallEvent{
+			Host: host, ConnectionID: connectionID, Step: step, Percent: percent, Text: text,
 		})
 	}
 	fail := func(err error) (string, error) {
@@ -322,12 +304,15 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 	}
 
 	emit("probe", "探测主机状态", -1)
-	opt, err := (*App)(s).connectOptionFor(host)
+	cli, opt, err := s.resolveTarget(host, connectionID)
 	if err != nil {
 		return fail(err)
 	}
 	info, err := s.installer.Probe(host, opt)
 	if err != nil {
+		return fail(err)
+	}
+	if err := opt.CheckCurrent(); err != nil {
 		return fail(err)
 	}
 	if !info.BinaryKnown {
@@ -339,13 +324,19 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 
 	// 已在跑且版本与面板内置一致：跳过二进制上传，但仍同步 systemd unit（旧 MemoryMax 等）。
 	if info.BinaryKnown && info.HasBinary && info.ServiceState == "active" {
-		st := s.agentPool.Status(host, true)
+		st := s.agentPool.ProbeClient(cli)
+		if err := opt.CheckCurrent(); err != nil {
+			return fail(err)
+		}
 		if st.OK && st.Version == agentres.AgentVersion {
 			if info.InitMode == agentinstall.InitSystemd {
 				emit("unit", "同步 systemd 配置", -1)
 				if err := s.installer.SyncSystemdUnit(host, opt); err != nil {
 					return fail(err)
 				}
+			}
+			if err := opt.CheckCurrent(); err != nil {
+				return fail(err)
 			}
 			s.agentPool.InvalidateStatus(host)
 			emit("done", "已是最新 v"+st.Version+"，跳过安装", -1)
@@ -358,37 +349,38 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 		return fail(err)
 	}
 
-	// 上传开始前先把实际大小推给前端（upload 0%），底部等待提示即可显示确切体积；
-	// 不走 emit 闭包：该事件需要携带 SizeMB，闭包签名只接收 (step, text, percent)
-	sizeMB := float64(len(bin)) / 1024 / 1024
-	s.app.Event.Emit("agent-install-progress", AgentInstallEvent{
-		Host: host, Step: "upload", Percent: 0,
-		Text:   fmt.Sprintf("待上传 Agent 二进制（%.1f MB）", sizeMB),
-		SizeMB: sizeMB,
-	})
+	emit("upload", fmt.Sprintf("待上传 Agent 二进制（%.1f MB）", float64(len(bin))/1024/1024), 0)
 
 	if err := s.installer.Install(host, opt, bin, sum, func(step string, percent int, text string) {
 		emit(step, text, percent)
 	}); err != nil {
 		return fail(err)
 	}
-	// 全新安装后 token 由 agent 生成，面板缓存的旧 token 必须失效
-	if cli, err := s.agentPool.GetWithOpt(host, opt); err == nil {
-		cli.ResetToken()
+	if err := opt.CheckCurrent(); err != nil {
+		return fail(err)
 	}
+	// 只清理操作开始时的客户端，不能用旧连接参数重新创建同名主机的缓存。
+	cli.ResetToken()
 
 	// 健康检查：远端端口就绪 + 隧道版本号一致
+	rollback := func(cause error) (string, error) {
+		if err := opt.CheckCurrent(); err != nil {
+			return fail(err)
+		}
+		if err := s.installer.Rollback(host, opt); err != nil {
+			return fail(fmt.Errorf("%w（%w）", cause, err))
+		}
+		return fail(fmt.Errorf("%w（已回滚旧版本）", cause))
+	}
 	if err := s.installer.WaitHealthy(host, opt, 30*time.Second, func(step string, percent int, text string) {
 		emit(step, text, percent)
 	}); err != nil {
-		_ = s.installer.Rollback(host, opt)
-		return fail(fmt.Errorf("%w（已回滚旧版本）", err))
+		return rollback(err)
 	}
-	emit("verify", "验证版本一致性", -1)
-	cli, err := s.agentPool.GetWithOpt(host, opt)
-	if err != nil {
+	if err := opt.CheckCurrent(); err != nil {
 		return fail(err)
 	}
+	emit("verify", "验证版本一致性", -1)
 	cli.ResetToken()
 	var h agentcli.Health
 	var lastErr error
@@ -397,6 +389,9 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		lastErr = cli.GetJSON(ctx, "/health", &h)
 		cancel()
+		if err := opt.CheckCurrent(); err != nil {
+			return fail(err)
+		}
 		if lastErr == nil && h.Version == want {
 			break
 		}
@@ -404,20 +399,17 @@ func (s *Agent) installAgentOnForRepair(host, action string) (string, error) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if lastErr != nil {
-		_ = s.installer.Rollback(host, opt)
-		return fail(fmt.Errorf("健康检查失败: %v（已回滚旧版本）", lastErr))
+		return rollback(fmt.Errorf("健康检查失败: %w", lastErr))
 	}
 	if h.Version != want {
-		_ = s.installer.Rollback(host, opt)
-		return fail(fmt.Errorf("远端版本 %s 与内置 %s 不一致（已回滚）", h.Version, want))
+		return rollback(fmt.Errorf("远端版本 %s 与内置 %s 不一致", h.Version, want))
 	}
 	s.agentPool.InvalidateStatus(host)
 	emit("done", "安装完成 v"+h.Version, -1)
 	return h.Version, nil
 }
 
-// UninstallAgent 卸载 agent；keepData=true 保留数据目录（重装可续看历史）
-func (s *Agent) UninstallAgent(host string, keepData bool) error {
+func (s *Agent) uninstallAgent(host, connectionID string, keepData bool) error {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return fmt.Errorf("主机名不能为空")
@@ -426,42 +418,33 @@ func (s *Agent) UninstallAgent(host string, keepData bool) error {
 		return fmt.Errorf("该主机的 Agent 操作正在进行，请稍后再试")
 	}
 	defer s.endAgentOperation(host)
-	opt, err := (*App)(s).connectOptionFor(host)
+	cli, opt, err := s.resolveTarget(host, connectionID)
 	if err != nil {
 		return err
 	}
 	if err := s.installer.Uninstall(host, opt, keepData); err != nil {
 		return err
 	}
-	if cli, err := s.agentPool.GetWithOpt(host, opt); err == nil {
-		cli.ResetToken()
+	if err := opt.CheckCurrent(); err != nil {
+		return err
 	}
+	cli.ResetToken()
 	s.agentPool.InvalidateStatus(host)
 	return nil
 }
 
 // AgentBatchUninstall 批量卸载（最多同时处理 16 台；单台失败不影响其余），进度走 agent-install-progress。
-func (s *Agent) AgentBatchUninstall(hosts []string, keepData bool) ([]AgentBatchResult, error) {
-	targets := make([]AgentRepairTarget, 0, len(hosts))
-	seen := make(map[string]bool, len(hosts))
-	for _, host := range hosts {
-		host = strings.TrimSpace(host)
-		if host == "" || seen[host] {
-			return nil, fmt.Errorf("卸载目标无效或重复")
-		}
-		seen[host] = true
-		targets = append(targets, AgentRepairTarget{Host: host})
+func (s *Agent) AgentBatchUninstall(targets []AgentTarget, keepData bool) ([]AgentBatchResult, error) {
+	if err := s.checkTargets(targets, true); err != nil {
+		return nil, err
 	}
-	if len(targets) == 0 {
-		return nil, fmt.Errorf("请选择要卸载的主机")
-	}
-	return runAgentBatch(targets, func(host, _ string) (string, error) {
-		s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "uninstall", Percent: -1, Text: "正在卸载"})
-		if err := s.UninstallAgent(host, keepData); err != nil {
-			s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "error", Percent: -1, Text: err.Error()})
+	return runAgentBatch(targets, func(host, connectionID string) (string, error) {
+		(*App)(s).emitEvent("agent-install-progress", AgentInstallEvent{Host: host, ConnectionID: connectionID, Step: "uninstall", Percent: -1, Text: "正在卸载"})
+		if err := s.uninstallAgent(host, connectionID, keepData); err != nil {
+			(*App)(s).emitEvent("agent-install-progress", AgentInstallEvent{Host: host, ConnectionID: connectionID, Step: "error", Percent: -1, Text: err.Error()})
 			return "", err
 		}
-		s.app.Event.Emit("agent-install-progress", AgentInstallEvent{Host: host, Step: "done", Percent: -1, Text: "已卸载"})
+		(*App)(s).emitEvent("agent-install-progress", AgentInstallEvent{Host: host, ConnectionID: connectionID, Step: "done", Percent: -1, Text: "已卸载"})
 		return "", nil
 	}), nil
 }

@@ -1,7 +1,7 @@
 import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
 import { currentGroupSample } from "@/utils/groupSnapshot";
-import { create } from "zustand";
-import { useAgentInstall } from "@/react/state/agent-install";
+import { create, useStore } from "zustand";
+import { agentInstall } from "@/react/state/agent-install";
 import { AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
 import { AgentInstallProgress } from "@/react/components/agent-install-progress";
 import { Copy } from "lucide-react";
@@ -116,6 +116,7 @@ function groupCellText(row: GroupRow, key: GroupColumnKey): string {
 }
 
 type GroupRow = {
+  connectionId: string;
   name: string;
   hostName: string;
   publicIP: string;
@@ -270,7 +271,7 @@ export function GroupPage({
   groupIdRef.current = groupId;
   hostNamesRef.current = hostNames;
 
-  const installTask = useAgentInstall();
+  const installTask = useStore(agentInstall.store);
   const isInstalling = installTask.phase === "running";
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -353,6 +354,7 @@ export function GroupPage({
       else if (snap?.error || overview.isError) agent = "采集异常";
       return {
         name: host.name,
+        connectionId: host.connectionId ?? "",
         hostName: host.hostName,
         publicIP: snap?.publicIP || host.hostName,
         privateIP: snap?.privateIP && snap.privateIP !== snap.publicIP ? snap.privateIP : "",
@@ -374,7 +376,7 @@ export function GroupPage({
     [agentStatuses, alertSettings, byName, hosts, latestAgentVersion, overview.isError],
   );
 
-  const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
+  const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.connectionId, row])), [installTask.rows]);
 
   const copyIp = useCallback((ip: string) => {
     void copyIpWithFeedback(ip, flash);
@@ -400,7 +402,7 @@ export function GroupPage({
           }
           if (key === "lan") return <IpCell ip={row.privateIP} onCopy={copyIp} />;
           if (key === "agent") {
-            const progress = installRows.get(row.name);
+            const progress = installRows.get(row.connectionId);
             if (isInstalling && progress) {
               return (
                 <div className="flex min-w-0 flex-col gap-1">

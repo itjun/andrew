@@ -1,5 +1,14 @@
+import type { agentcli } from "@/api";
 import { createStore } from "zustand/vanilla";
 import { formatErr } from "./format";
+
+/** 安装状态明确时，服务、通信或版本异常均可尝试处理。 */
+export function agentRepairFor(report: agentcli.CheckReport, latestVersion: string): AgentRepairTarget["action"] | "none" {
+  if (report.binaryState === "missing") return "install";
+  if (report.binaryState === "installed" && ((report.agentVersion && latestVersion && report.agentVersion !== latestVersion) ||
+    report.items?.some(item => ["service", "comm", "version"].includes(item.key) && !item.ok))) return "upgrade";
+  return "none";
+}
 
 export const AGENT_INSTALL_STEPS = [
   { key: "probe", label: "探测" },
@@ -11,9 +20,10 @@ export const AGENT_INSTALL_STEPS = [
 
 type InstallStep = (typeof AGENT_INSTALL_STEPS)[number]["key"];
 
-export type AgentInstallRow = {
-  host: string;
-  action?: "install" | "upgrade" | "uninstall";
+export type AgentRepairTarget = { host: string; connectionId: string; action: "install" | "upgrade" };
+export type AgentUninstallTarget = { host: string; connectionId: string; action: "uninstall" };
+type AgentTarget = AgentRepairTarget | AgentUninstallTarget;
+export type AgentInstallRow = AgentTarget & {
   state: "pending" | "running" | "done" | "error";
   step: InstallStep | "";
   percent?: number;
@@ -21,31 +31,28 @@ export type AgentInstallRow = {
 };
 
 type AgentInstallState = {
-  phase: "idle" | "confirm" | "running" | "done";
+  phase: "idle" | "running" | "done";
   rows: AgentInstallRow[];
 };
 
 export type AgentInstallProgress = {
   host?: string;
+  connectionId?: string;
   step?: string;
   percent?: number;
   text?: string;
 };
 
 type InstallResult = { host: string; ok: boolean; version: string; error?: string };
-export type AgentRepairTarget = { host: string; action: "install" | "upgrade" };
 type InstallDependencies = {
-  install: (hosts: string[]) => Promise<InstallResult[]>;
-  repair?: (targets: AgentRepairTarget[]) => Promise<InstallResult[]>;
-  uninstall?: (hosts: string[]) => Promise<InstallResult[]>;
+  repair: (targets: AgentRepairTarget[]) => Promise<InstallResult[]>;
+  uninstall: (targets: AgentUninstallTarget[]) => Promise<InstallResult[]>;
   onProgress: (listener: (event: AgentInstallProgress) => void) => () => void;
 };
 
 /** 单台安装、批量修复和批量卸载共用一个会话，提交时锁定目标并同步防重。 */
 export class AgentInstallController {
   readonly store = createStore<AgentInstallState>(() => ({ phase: "idle", rows: [] }));
-  private repairTargets: AgentRepairTarget[] | null = null;
-  private isUninstall = false;
 
   constructor(private dependencies: InstallDependencies) {}
 
@@ -59,56 +66,9 @@ export class AgentInstallController {
     this.store.setState(state, true);
   }
 
-  open(hosts: string[]) {
-    if (this.state.phase === "running") return;
-    const targets = [...new Set(hosts.filter(host => host.trim().length > 0))];
-    if (!targets.length) return;
-    this.repairTargets = null;
-    this.isUninstall = false;
-    this.publish({
-      phase: "confirm",
-      rows: targets.map(host => ({ host, state: "pending", step: "", text: "等待安装" })),
-    });
-  }
-
-  async startRepair(targets: AgentRepairTarget[]) {
-    if (this.state.phase === "running" || !targets.length) return;
-    const seen = new Set<string>();
-    const valid = targets.filter(target => {
-      if (!target.host.trim() || seen.has(target.host)) return false;
-      seen.add(target.host);
-      return true;
-    });
-    if (!valid.length) return;
-    this.repairTargets = valid;
-    this.isUninstall = false;
-    this.publish({ phase: "confirm", rows: valid.map(target => ({
-      host: target.host, action: target.action, state: "pending", step: "", text: "等待安装",
-    })) });
-    await this.start();
-  }
-
-  async startUninstall(hosts: string[]) {
-    if (this.state.phase === "running") return;
-    const targets = [...new Set(hosts.filter(host => host.trim().length > 0))];
-    if (!targets.length) return;
-    this.repairTargets = null;
-    this.isUninstall = true;
-    this.publish({ phase: "confirm", rows: targets.map(host => ({
-      host, action: "uninstall", state: "pending", step: "", text: "等待卸载",
-    })) });
-    await this.start();
-  }
-
   retryFailed() {
-    const failed = this.state.rows.filter(row => row.state === "error").map(row => row.host);
-    if (this.isUninstall) {
-      void this.startUninstall(failed);
-    } else if (this.repairTargets) {
-      void this.startRepair(this.repairTargets.filter(target => failed.includes(target.host)));
-    } else {
-      this.open(failed);
-    }
+    const failed = this.state.rows.filter(row => row.state === "error");
+    return this.run(failed.map(({ host, connectionId, action }) => ({ host, connectionId, action })));
   }
 
   close() {
@@ -116,43 +76,65 @@ export class AgentInstallController {
     this.publish({ phase: "idle", rows: [] });
   }
 
-  private applyProgress(event: AgentInstallProgress) {
-    if (this.state.phase !== "running") return;
-    this.publish({ ...this.state, rows: this.state.rows.map(row => {
-      if (row.host !== event.host || row.state === "done" || row.state === "error") return row;
+  private applyProgress(pos: number, event: AgentInstallProgress) {
+    const state = this.state;
+    const row = state.rows[pos];
+    if (state.phase !== "running" || !row || row.connectionId !== event.connectionId ||
+      row.state === "done" || row.state === "error") return;
+    let next: AgentInstallRow;
+    if (event.step === "error" || event.step === "done") {
       const verb = row.action === "uninstall" ? "卸载" : "安装";
-      if (event.step === "error") return { ...row, state: "error", text: event.text || `${verb}失败` };
-      if (event.step === "done") return { ...row, state: "done", text: event.text || `${verb}完成` };
-      if (row.action === "uninstall") return { ...row, state: "running", text: event.text || "正在卸载…" };
+      next = { ...row, state: event.step, text: event.text || verb + (event.step === "error" ? "失败" : "完成") };
+    } else if (row.action === "uninstall") {
+      next = { ...row, state: "running", text: event.text || "正在卸载…" };
+    } else {
       const index = AGENT_INSTALL_STEPS.findIndex(step => step.key === event.step);
-      if (index < 0 || index < AGENT_INSTALL_STEPS.findIndex(step => step.key === row.step)) return row;
+      if (index < 0 || index < AGENT_INSTALL_STEPS.findIndex(step => step.key === row.step)) return;
       const step = AGENT_INSTALL_STEPS[index];
       // start 的百分比是等待超时占比，只有 upload 表示实际传输进度。
       const percent = step.key === "upload" && typeof event.percent === "number" && Number.isFinite(event.percent) && event.percent >= 0
         ? Math.min(100, event.percent) : undefined;
-      return { ...row, state: "running", step: step.key, percent, text: event.text || `正在${step.label}…` };
-    }) });
+      next = { ...row, state: "running", step: step.key, percent, text: event.text || `正在${step.label}…` };
+    }
+    if (row.state === next.state && row.step === next.step && row.percent === next.percent && row.text === next.text) return;
+    const rows = state.rows.slice();
+    rows[pos] = next;
+    this.publish({ ...state, rows });
   }
 
-  async start() {
-    if (this.state.phase !== "confirm" || !this.state.rows.length) return;
-    const hosts = this.state.rows.map(row => row.host);
-    this.publish({ ...this.state, phase: "running" });
+  async run(input: AgentTarget[]) {
+    if (this.state.phase === "running") return;
+    const unique = new Map<string, AgentTarget>();
+    for (const target of input) {
+      const host = target.host.trim();
+      if (!host) continue;
+      const previous = unique.get(host);
+      if (!target.connectionId || (previous && (previous.connectionId !== target.connectionId || previous.action !== target.action))) return;
+      unique.set(host, { ...target, host });
+    }
+    if (!unique.size) return;
+    const targets = Array.from(unique.values());
+    const isUninstall = targets.every((target): target is AgentUninstallTarget => target.action === "uninstall");
+    const isRepair = targets.every((target): target is AgentRepairTarget => target.action !== "uninstall");
+    if (!isUninstall && !isRepair) return;
+    this.publish({
+      phase: "running",
+      rows: targets.map(target => ({
+        ...target, state: "pending", step: "", text: isUninstall ? "等待卸载" : "等待安装",
+      })),
+    });
     let off: (() => void) | undefined;
     try {
-      off = this.dependencies.onProgress(event => this.applyProgress(event));
-      let results: InstallResult[];
-      if (this.isUninstall) {
-        if (!this.dependencies.uninstall) throw new Error("批量卸载不可用");
-        results = await this.dependencies.uninstall(hosts);
-      } else if (this.repairTargets) {
-        if (!this.dependencies.repair) throw new Error("批量修复不可用");
-        results = await this.dependencies.repair(this.repairTargets);
-      } else {
-        results = await this.dependencies.install(hosts);
-      }
+      const positions = new Map(targets.map((target, pos) => [target.host, pos]));
+      off = this.dependencies.onProgress(event => {
+        const pos = event.host ? positions.get(event.host) : undefined;
+        if (pos !== undefined) this.applyProgress(pos, event);
+      });
+      const results = isUninstall
+        ? await this.dependencies.uninstall(targets)
+        : await this.dependencies.repair(targets);
       const byHost = new Map(results.map(result => [result.host, result]));
-      const verb = this.isUninstall ? "卸载" : "安装";
+      const verb = isUninstall ? "卸载" : "安装";
       this.publish({ phase: "done", rows: this.state.rows.map(row => {
         const result = byHost.get(row.host);
         if (!result) {

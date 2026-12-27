@@ -76,6 +76,8 @@ type Client struct {
 	mgr  *sshd.Manager
 	host string
 	opt  sshd.ConnectOption
+	// 和选项副本共用，移除缓存时令仍在途的操作失效。
+	invalidated chan struct{}
 
 	mu     sync.Mutex
 	token  string
@@ -98,6 +100,11 @@ const (
 	etagBodyLimit = 4 << 20
 )
 
+// 同名主机的并发配置读取共享一个标记。连接失效时移除标记，旧读取不能填回缓存。
+type connectionLookup struct {
+	readers int
+}
+
 // Pool 按主机缓存 Client
 type Pool struct {
 	mgr  *sshd.Manager
@@ -105,8 +112,12 @@ type Pool struct {
 
 	mu      sync.Mutex
 	clients map[string]*Client
+	lookups map[string]*connectionLookup
 	// 状态缓存（避免列表页反复探测）
 	statuses map[string]Status
+	// 手动刷新与首次探测可能同时在途，只允许最后启动且未失效的探测填回缓存。
+	probeSeq uint64
+	probing  map[string]uint64
 	// 最近一次补拉起时间（节流）
 	healedAt map[string]time.Time
 }
@@ -116,47 +127,77 @@ func NewPool(mgr *sshd.Manager, opts func(host string) (sshd.ConnectOption, erro
 		mgr:      mgr,
 		opts:     opts,
 		clients:  map[string]*Client{},
+		lookups:  map[string]*connectionLookup{},
 		statuses: map[string]Status{},
+		probing:  map[string]uint64{},
 		healedAt: map[string]time.Time{},
 	}
 }
 
 // Get 返回（必要时创建）主机的 Client。SSH 配置不可用时返回错误。
 func (p *Pool) Get(host string) (*Client, error) {
-	p.mu.Lock()
-	if c, ok := p.clients[host]; ok {
-		p.mu.Unlock()
-		return c, nil
+	return p.get(host, false)
+}
+
+// Resolve 读取一次最新配置。多步操作始终复用同一对客户端和连接参数。
+func (p *Pool) Resolve(host string) (*Client, sshd.ConnectOption, error) {
+	c, err := p.get(host, true)
+	if err != nil {
+		return nil, sshd.ConnectOption{}, err
 	}
+	return c, c.opt, nil
+}
+
+func (p *Pool) get(host string, isRefresh bool) (*Client, error) {
+	p.mu.Lock()
+	previous := p.clients[host]
+	if !isRefresh && previous != nil && previous.opt.CheckCurrent() == nil {
+		p.mu.Unlock()
+		return previous, nil
+	}
+	lookup := p.lookups[host]
+	if lookup == nil {
+		lookup = &connectionLookup{}
+		p.lookups[host] = lookup
+	}
+	lookup.readers++
 	p.mu.Unlock()
 
 	opt, err := p.opts(host)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	lookup.readers--
+	isCurrent := p.lookups[host] == lookup
+	if isCurrent && lookup.readers == 0 {
+		delete(p.lookups, host)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return p.GetWithOpt(host, opt)
-}
-
-// GetWithOpt 用调用方已备好的连接参数创建/复用 Client（避免重复解析 ssh config）。
-// Client 冻结创建时的连接参数；若调用方带来的参数与缓存里的不一致（典型：事后在
-// 主机设置里补填/修改了密码），整体替换为新 Client——否则 getToken/tryHeal 的
-// sudo 提权会一直拿旧参数，补填的密码永远不生效。旧 Client 由在途调用持有引用
-// 自然结束，不改动其字段，无共享可变状态。
-func (p *Pool) GetWithOpt(host string, opt sshd.ConnectOption) (*Client, error) {
-	fresh := &Client{mgr: p.mgr, host: host, opt: opt}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if existing, ok := p.clients[host]; ok && sameConnectOpt(existing.opt, opt) {
-		return existing, nil
+	if err := opt.CheckCurrent(); err != nil {
+		return nil, err
 	}
-	p.clients[host] = fresh
-	return fresh, nil
+	current := p.clients[host]
+	if isCurrent && current != nil && sameConnectOpt(current.opt, opt) {
+		return current, nil
+	}
+	if !isCurrent || current != previous {
+		return nil, fmt.Errorf("主机 %s 的连接配置已变化，请重新检查", host)
+	}
+	// 凭据变化时换新客户端，防止后续提权继续使用旧密码。
+	if current != nil {
+		p.clearConnectionLocked(host)
+	}
+	done := make(chan struct{})
+	client := &Client{mgr: p.mgr, host: host, opt: opt.WithInvalidation(done), invalidated: done}
+	p.clients[host] = client
+	return client, nil
 }
 
 // sameConnectOpt 判断两份连接参数是否等价：凭据（密码/密钥）、地址、端口或代理任一
 // 变化即视为不同，触发 Client 换新。
 func sameConnectOpt(a, b sshd.ConnectOption) bool {
-	return a.Host == b.Host &&
+	return a.ConnectionID == b.ConnectionID && a.Expired == b.Expired && a.Host == b.Host &&
 		a.HostName == b.HostName &&
 		a.User == b.User &&
 		a.Port == b.Port &&
@@ -186,11 +227,17 @@ func (p *Pool) Status(host string, force bool) Status {
 			}
 		}
 	}
+	p.probeSeq++
+	seq := p.probeSeq
+	p.probing[host] = seq
 	p.mu.Unlock()
 
 	st := p.probe(host)
 	p.mu.Lock()
-	p.statuses[host] = st
+	if p.probing[host] == seq {
+		p.statuses[host] = st
+		delete(p.probing, host)
+	}
 	p.mu.Unlock()
 	return st
 }
@@ -199,7 +246,26 @@ func (p *Pool) Status(host string, force bool) Status {
 func (p *Pool) InvalidateStatus(host string) {
 	p.mu.Lock()
 	delete(p.statuses, host)
+	delete(p.probing, host)
 	p.mu.Unlock()
+}
+
+// InvalidateConnection 主机删除或连接变化后，旧凭据、状态和补拉起间隔都不能沿用。
+func (p *Pool) InvalidateConnection(host string) {
+	p.mu.Lock()
+	p.clearConnectionLocked(host)
+	p.mu.Unlock()
+}
+
+func (p *Pool) clearConnectionLocked(host string) {
+	if c := p.clients[host]; c != nil {
+		close(c.invalidated)
+	}
+	delete(p.clients, host)
+	delete(p.lookups, host)
+	delete(p.statuses, host)
+	delete(p.probing, host)
+	delete(p.healedAt, host)
 }
 
 func (p *Pool) probe(host string) Status {
@@ -207,11 +273,16 @@ func (p *Pool) probe(host string) Status {
 	if err != nil {
 		return Status{Error: err.Error(), CheckedAt: time.Now()}
 	}
+	return p.ProbeClient(c)
+}
+
+// ProbeClient 只检查已核对的连接。安装过程中按主机名重新解析，可能在换机后误触发新主机的自动拉起。
+func (p *Pool) ProbeClient(c *Client) Status {
 	ctx, cancel := context.WithTimeout(context.Background(), fastTimeout)
 	defer cancel()
 	var h Health
-	err = c.GetJSON(ctx, "/health", &h)
-	if errors.Is(err, ErrAgentUnreachable) && p.tryHeal(host, c) {
+	err := c.GetJSON(ctx, "/health", &h)
+	if errors.Is(err, ErrAgentUnreachable) && p.tryHeal(c.host, c) {
 		rctx, rcancel := context.WithTimeout(context.Background(), fastTimeout)
 		err = c.GetJSON(rctx, "/health", &h)
 		rcancel()
@@ -237,6 +308,10 @@ const healCmd = `if [ -x /usr/local/bin/spanel-agent-ctl ]; then /usr/local/bin/
 // 覆盖无 systemd 主机容器重启、守护循环被杀等场景。
 func (p *Pool) tryHeal(host string, c *Client) bool {
 	p.mu.Lock()
+	if p.clients[host] != c {
+		p.mu.Unlock()
+		return false
+	}
 	if last, ok := p.healedAt[host]; ok && time.Since(last) < healInterval {
 		p.mu.Unlock()
 		return false
@@ -320,6 +395,9 @@ func dialViaSSH(ctx context.Context, mgr *sshd.Manager, host string, opt sshd.Co
 
 // token 懒取：经 SSH 读目标机 token 文件（一次性管理命令）；缓存
 func (c *Client) getToken(ctx context.Context) (string, error) {
+	if err := c.opt.CheckCurrent(); err != nil {
+		return "", err
+	}
 	c.mu.Lock()
 	if c.token != "" {
 		t := c.token
@@ -599,6 +677,9 @@ func (c *Client) rememberBody(key, etag string, body []byte) {
 }
 
 func (c *Client) readResponse(req *http.Request, read func(*http.Response) error) error {
+	if err := c.opt.CheckCurrent(); err != nil {
+		return err
+	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		// 端口拒绝已被 dialViaSSH 归类；其余网络错误统一归为不可达

@@ -45,7 +45,7 @@ export {
 export type {
     AddHostInput,
     AgentBatchResult,
-    AgentRepairTarget,
+    AgentTarget,
     AppInfo,
     AppLogRequest,
     AppLogResult,

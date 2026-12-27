@@ -995,6 +995,33 @@ export async function checkRackOrder(page, origin, theme) {
   }
 }
 
+export async function checkAgentProgress(page, origin, theme) {
+  const repairs = await capture(page, "repairHosts");
+  await openRack(page, origin, theme, "repair");
+  await page.locator('[data-host-sort="dev-build"]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "检查 Agent" }).click();
+  await page.getByRole("button", { name: "立即处理" }).click();
+  const first = await repairs.at(0);
+  assert.deepEqual(first.args, [[{ host: "dev-build", action: "upgrade", connectionId: "qa-dev-build" }]]);
+  const bar = page.getByRole("progressbar", { name: "dev-build Agent 安装进度" });
+  assert.equal(await bar.locator(".border").first().evaluate(el => getComputedStyle(el).borderRadius), "3px");
+  assert.equal(await bar.getAttribute("aria-valuemax"), "5");
+  assert.equal(await bar.getAttribute("aria-valuenow"), "0");
+  await page.keyboard.press("Escape");
+  assert(await bar.isVisible(), "处理中不能关掉进度窗口");
+  first.resolve([{ host: "dev-build", ok: false, error: "上传失败" }]);
+  await page.getByRole("alert").filter({ hasText: "上传失败" }).waitFor();
+  assert.equal(await bar.getAttribute("aria-valuenow"), "0");
+  await page.getByRole("button", { name: "重试失败主机" }).click();
+  const retry = await repairs.at(1);
+  assert.deepEqual(retry.args, first.args);
+  retry.resolve([{ host: "dev-build", ok: true, version: "1.0.0" }]);
+  await bar.and(page.locator('[aria-valuenow="5"]')).waitFor();
+  assert.equal(await bar.getAttribute("aria-valuetext"), "安装完成 v1.0.0");
+  await page.getByRole("button", { name: "完成", exact: true }).click();
+  await bar.waitFor({ state: "detached" });
+}
+
 export async function checkHostBands(page, origin, theme) {
   await openRack(page, origin, theme, "bands");
   const card = page.locator('[data-host-sort="dev-build"]');
@@ -1395,4 +1422,52 @@ export async function checkFleetTable(page, url, engine) {
   (await checks.at(8)).resolve({ ...installed, agentVersion: "1.0" });
   await page.getByRole("button", { name: "卸载" }).waitFor();
   assert.equal(await actions.count(), 1, "恢复后只能按最新版本提供操作");
+  await retry.click();
+  const previous = await checks.at(9);
+  await page.getByRole("button", { name: "关闭", exact: true }).first().click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "再次检查" }).click();
+  const reopened = await checks.at(10);
+  previous.resolve(installed);
+  await page.getByText("正在检查 Agent…").waitFor();
+  assert.equal(await actions.count(), 0, "关窗前的报告不能启用本次操作");
+  await page.locator("#replace-host").evaluate(el => el.click());
+  const replaced = await checks.at(11);
+  reopened.resolve(installed);
+  await page.getByText("正在检查 Agent…").waitFor();
+  assert.equal(await actions.count(), 0, "同名主机更换连接后不能使用原连接的报告");
+  replaced.resolve({ ...installed, agentVersion: "1.0" });
+  await page.getByRole("button", { name: "卸载" }).waitFor();
+  assert.equal(await actions.count(), 1);
+
+  const uninstalls = await capture(page, "uninstallTargets");
+  const confirm = page.getByRole("alertdialog");
+  for (const isFleet of [false, true]) {
+    const index = checks.calls.length;
+    const writes = uninstalls.calls.length;
+    await page.goto(url + "?fleetCheck&singleAgent&slow" + (isFleet ? "&fleetMode" : ""));
+    const first = await checks.at(index);
+    assert.deepEqual(first.args, ["qa-host", "first"]);
+    first.resolve(installed);
+    const remove = page.getByRole("button", { name: isFleet ? "卸载（1）" : "卸载", exact: true });
+    await remove.click();
+    await confirm.waitFor();
+    await page.locator("#replace-host").evaluate(el => el.click());
+    const fresh = await checks.at(index + 1);
+    assert.deepEqual(fresh.args, ["qa-host", "next"]);
+    await confirm.waitFor({ state: "detached" });
+    await page.getByText("主机连接已变化，请重新确认操作。").waitFor();
+    assert.equal(uninstalls.calls.length, writes, "切换连接必须撤销仍在等待的卸载确认");
+    fresh.resolve(installed);
+    await remove.click();
+    await confirm.getByRole("button", { name: "取消" }).click();
+    assert.equal(uninstalls.calls.length, writes);
+    await remove.click();
+    await confirm.getByRole("button", { name: "卸载" }).press("Enter");
+    const write = await uninstalls.at(writes);
+    assert.deepEqual(write.args, [[{ host: "qa-host", action: "uninstall", connectionId: "next" }], false]);
+    write.resolve([{ host: "qa-host", ok: true }]);
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    assert.equal(uninstalls.calls.length, writes + 1);
+  }
 }

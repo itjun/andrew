@@ -26,25 +26,17 @@ export function AgentAppShutdown(host: string, req: agentcli$0.AppShutdownReq): 
 }
 
 /**
- * AgentBatchInstall 批量安装/更新（幂等，最多同时处理 16 台；单台失败不影响其余）。
- * hosts 为空时自动覆盖 ssh config 里的全部主机。
+ * AgentBatchRepair 安装与更新均以执行时探测到的状态为准。
  */
-export function AgentBatchInstall(hosts: string[] | null): $CancellablePromise<$models.AgentBatchResult[] | null> {
-    return $Call.ByID(1922098267, hosts);
-}
-
-/**
- * AgentBatchRepair 兼容已有调用，执行时根据主机当前状态处理。
- */
-export function AgentBatchRepair(targets: $models.AgentRepairTarget[] | null): $CancellablePromise<$models.AgentBatchResult[] | null> {
+export function AgentBatchRepair(targets: $models.AgentTarget[] | null): $CancellablePromise<$models.AgentBatchResult[] | null> {
     return $Call.ByID(1940995693, targets);
 }
 
 /**
  * AgentBatchUninstall 批量卸载（最多同时处理 16 台；单台失败不影响其余），进度走 agent-install-progress。
  */
-export function AgentBatchUninstall(hosts: string[] | null, keepData: boolean): $CancellablePromise<$models.AgentBatchResult[] | null> {
-    return $Call.ByID(926531978, hosts, keepData);
+export function AgentBatchUninstall(targets: $models.AgentTarget[] | null, keepData: boolean): $CancellablePromise<$models.AgentBatchResult[] | null> {
+    return $Call.ByID(926531978, targets, keepData);
 }
 
 /**
@@ -114,13 +106,6 @@ export function AgentWatchStatus(host: string): $CancellablePromise<agentcli$0.W
  * CheckAgent 安装后或概览无数据时的自检：服务 / 通信 / 版本 / 采集 / 磁盘 / 内存。
  * 若刚启动尚无采样，会再等 3 秒重试一次。
  */
-export function CheckAgent(host: string): $CancellablePromise<agentcli$0.CheckReport> {
-    return $Call.ByID(875089478, host);
-}
-
-/**
- * UninstallAgent 卸载 agent；keepData=true 保留数据目录（重装可续看历史）
- */
-export function UninstallAgent(host: string, keepData: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2738523716, host, keepData);
+export function CheckAgent(host: string, connectionID: string): $CancellablePromise<agentcli$0.CheckReport> {
+    return $Call.ByID(875089478, host, connectionID);
 }

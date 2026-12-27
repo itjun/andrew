@@ -199,13 +199,7 @@ func (s *Overview) collectHostSnapshots(hosts []sshconfig.HostConfig, limit int,
 				HostName: host.HostName,
 				User:     host.User,
 			}
-			opt, optErr := (*App)(s).connectOptionFor(host.Name)
-			if optErr != nil {
-				snap.Error = optErr.Error()
-				results[idx] = snap
-				return
-			}
-			cli, err := s.agentPool.GetWithOpt(host.Name, opt)
+			cli, _, err := s.agentPool.Resolve(host.Name)
 			if err != nil {
 				// 配置/拿客户端失败：按 SSH/配置侧问题，不标未装 Agent
 				snap.Error = err.Error()

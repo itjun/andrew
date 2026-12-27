@@ -23,6 +23,7 @@ import {
 } from "react";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { agentLatestQuery } from "@/react/lib/host-queries";
 import { api, type sshconfig } from "@/api";
 import {
   moveGroupInRacks,
@@ -179,9 +180,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
   const editHost = useCallback((name: string) => session.openHostForm({ kind: "edit", name }), [session.openHostForm]);
   const [visibleHosts, setVisibleHosts] = useState<string[]>([]);
   const allNames = useMemo(() => [...session.hostsByName.keys()], [session.hostsByName]);
-  const latestAgentVersion = useQuery({
-    queryKey: ["agent-latest"], queryFn: () => api.agentLatestVersion(), staleTime: Infinity,
-  });
+  const latestAgentVersion = useQuery(agentLatestQuery);
   const hostCards = useHostCards(allNames, visibleHosts, session.hostsByName, latestAgentVersion.data);
   const latestVersion = latestAgentVersion.data?.trim().replace(/^v/, "");
   const searchRef = useRef<HTMLInputElement>(null);

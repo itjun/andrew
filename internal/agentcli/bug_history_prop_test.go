@@ -26,10 +26,7 @@ func genConnectOpt(r *mrand.Rand) sshd.ConnectOption {
 	}
 }
 
-// Property test for commit 54dae9b:
-// 1. sameConnectOpt is an equivalence relation (reflexive, symmetric, transitive).
-// 2. Mutating ANY single exported field of sshd.ConnectOption (verified via reflection!)
-//    causes sameConnectOpt(a, b) == false AND Pool.GetWithOpt returns a fresh *Client.
+// 54dae9b 回归测试。相同参数复用 Client，逐项修改连接字段时必须重新创建。
 func TestProp_SameConnectOptAndPoolInvalidation_54dae9b(t *testing.T) {
 	rng := mrand.New(mrand.NewPCG(54, 9))
 	typ := reflect.TypeOf(sshd.ConnectOption{})
@@ -42,12 +39,13 @@ func TestProp_SameConnectOptAndPoolInvalidation_54dae9b(t *testing.T) {
 		}
 
 		// Every single exported field of sshd.ConnectOption must invalidate sameConnectOpt and Pool cache.
-		pool := NewPool(sshd.NewManager(), nil)
-		c0, err := pool.GetWithOpt(base.Host, base)
+		opt := base
+		pool := NewPool(sshd.NewManager(), func(string) (sshd.ConnectOption, error) { return opt, nil })
+		c0, _, err := pool.Resolve(base.Host)
 		if err != nil {
-			t.Fatalf("trial %d: initial GetWithOpt failed: %v", trial, err)
+			t.Fatalf("trial %d: initial Resolve failed: %v", trial, err)
 		}
-		c0Again, err := pool.GetWithOpt(base.Host, base)
+		c0Again, _, err := pool.Resolve(base.Host)
 		if err != nil || c0Again != c0 {
 			t.Fatalf("trial %d: identical opt did not reuse cached client", trial)
 		}
@@ -65,6 +63,8 @@ func TestProp_SameConnectOptAndPoolInvalidation_54dae9b(t *testing.T) {
 				v.SetString(v.String() + "-mut")
 			case reflect.Bool:
 				v.SetBool(!v.Bool())
+			case reflect.Chan:
+				v.Set(reflect.ValueOf(make(chan struct{})))
 			case reflect.Slice:
 				v.Set(reflect.Append(v, reflect.ValueOf("/keys/extra")))
 			case reflect.Func:
@@ -77,15 +77,20 @@ func TestProp_SameConnectOptAndPoolInvalidation_54dae9b(t *testing.T) {
 			if sameConnectOpt(base, mut) || sameConnectOpt(mut, base) {
 				t.Fatalf("trial %d: mutating ConnectOption.%s was NOT detected by sameConnectOpt", trial, f.Name)
 			}
-			c1, err := pool.GetWithOpt(base.Host, mut)
+			opt = mut
+			c1, _, err := pool.Resolve(base.Host)
 			if err != nil {
-				t.Fatalf("trial %d (%s): GetWithOpt failed: %v", trial, f.Name, err)
+				t.Fatalf("trial %d (%s): Resolve failed: %v", trial, f.Name, err)
 			}
 			if c1 == c0 {
 				t.Fatalf("trial %d: mutating ConnectOption.%s returned stale cached *Client", trial, f.Name)
 			}
 			// Restore base for next field mutation check.
-			c0, _ = pool.GetWithOpt(base.Host, base)
+			opt = base
+			c0, _, err = pool.Resolve(base.Host)
+			if err != nil || c0 == c1 {
+				t.Fatalf("trial %d (%s): restoring original options failed: %v", trial, f.Name, err)
+			}
 		}
 	}
 }

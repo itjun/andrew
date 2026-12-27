@@ -1,16 +1,23 @@
+import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { useStore } from "zustand";
 import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { useTable } from "@tanstack/react-table";
 import { selectableTableFeatures } from "@/utils/tableFeatures";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type agentcli } from "@/api";
 import { Button } from "@/react/components/ui/button";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/react/components/ui/dialog";
-import { confirmAgentUninstall, startAgentRepair, useAgentInstall } from "@/react/state/agent-install";
-import { agentRepairFor, checkAgentFleet } from "@/utils/agentFleetCheck";
+import { agentInstall, confirmAgentUninstall } from "@/react/state/agent-install";
+import { agentRepairFor } from "@/utils/agentInstall";
+import { checkAgentFleet } from "@/utils/agentFleetCheck";
+import { useHostConnections } from "@/react/lib/host-queries";
+import { useSession } from "@/react/state/session";
 import { formatErr } from "@/utils/format";
 
-type CheckRow = { host: string; report?: agentcli.CheckReport; error?: string };
+type CheckRow = { host: string; connectionId: string; report?: agentcli.CheckReport; error?: string };
+
+const inFlight = new Set<Promise<void>>();
 
 /** 只有确认装没装的主机才能勾选，否则安装和卸载都无从下手。 */
 function isSelectable(row?: CheckRow) {
@@ -22,13 +29,17 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
   latestVersion: string;
   onClose: () => void;
 }) {
+  const { hostsByName } = useSession();
   const [targets] = useState(() => [...new Set(hosts)]);
   const [data] = useState(() => targets.map(host => ({ host })));
+  const connections = useMemo(() => targets.flatMap(host => hostsByName.get(host) ?? []), [targets, hostsByName]);
+  const { signal, revision } = useHostConnections(connections);
   const [checks, setChecks] = useState(() => new Map<string, CheckRow>());
   const [isChecking, setIsChecking] = useState(true);
   const generation = useRef(0);
   const frame = useRef(0);
-  const installTask = useAgentInstall();
+  const flash = useFlashMessage();
+  const isInstalling = useStore(agentInstall.store, task => task.phase === "running");
   const targetVersion = latestVersion.trim().replace(/^v/, "");
   const table = useTable({
     features: selectableTableFeatures, data, columns: [],
@@ -39,6 +50,8 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
 
   function runCheck() {
     const current = ++generation.current;
+    const request = signal.current;
+    const isCancelled = () => generation.current !== current || !!request?.aborted;
     const results = new Map<string, CheckRow>();
     let upgrades: string[] = [];
     table.resetRowSelection();
@@ -47,7 +60,7 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
     // 同一帧完成的结果一起发布。只新增本次需要升级的勾选，不能覆盖用户已做的选择。
     function publish() {
       frame.current = 0;
-      if (generation.current !== current) return;
+      if (isCancelled()) return;
       setChecks(new Map(results));
       if (upgrades.length) {
         const added = Object.fromEntries(upgrades.map(host => [host, true] as const));
@@ -55,22 +68,31 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
         upgrades = [];
       }
     }
-    void checkAgentFleet(targets, host => api.checkAgent(host), (host, result) => {
-      results.set(host, "report" in result ? { host, report: result.report } : { host, error: formatErr(result.error) });
+    void checkAgentFleet(targets, host => {
+      const connectionId = hostsByName.get(host)?.connectionId;
+      if (!connectionId) throw new Error("主机不存在，请刷新主机列表");
+      return api.checkAgent(host, connectionId);
+    }, (host, result) => {
+      const connectionId = hostsByName.get(host)?.connectionId ?? "";
+      results.set(host, "report" in result ? { host, connectionId, report: result.report } : { host, connectionId, error: formatErr(result.error) });
       if ("report" in result && agentRepairFor(result.report, latestVersion) === "upgrade") upgrades.push(host);
       if (!frame.current) frame.current = requestAnimationFrame(publish);
-    }, () => generation.current !== current).then(() => {
-      if (generation.current !== current) return;
+    }, isCancelled, inFlight).then(() => {
+      if (isCancelled()) return;
       cancelAnimationFrame(frame.current);
       publish();
       setIsChecking(false);
     });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     runCheck();
-    return () => { generation.current++; cancelAnimationFrame(frame.current); };
-  }, []);
+    return () => {
+      generation.current++;
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    };
+  }, [revision]);
 
   const checked = checks.size;
   const { upgradable, missing, needsReview, selectable } = useMemo(() => {
@@ -89,10 +111,14 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
 
   const selectedRows = table.getSelectedRowModel().rows.map(item => checks.get(item.id)!).filter(isSelectable);
   const installTargets = selectedRows.map(row => ({
-    host: row.host, action: row.report?.binaryState === "missing" ? "install" as const : "upgrade" as const,
+    host: row.host, connectionId: row.connectionId, action: row.report?.binaryState === "missing" ? "install" as const : "upgrade" as const,
   }));
-  const uninstallHosts = selectedRows.filter(row => row.report?.binaryState === "installed").map(row => row.host);
-  const isBusy = isChecking || installTask.phase === "running";
+  const uninstallTargets = selectedRows.filter(row => row.report?.binaryState === "installed").map(row => ({
+    host: row.host, connectionId: row.connectionId, action: "uninstall" as const,
+  }));
+  const isCurrent = (target: { host: string; connectionId: string }) =>
+    target.connectionId === hostsByName.get(target.host)?.connectionId;
+  const isBusy = isChecking || isInstalling;
 
   return (
     <Dialog open onOpenChange={isOpen => { if (!isOpen) onClose(); }}>
@@ -116,7 +142,7 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
               <TableHead scope="col" className="w-[24%]">主机</TableHead><TableHead scope="col" className="w-[14%]">状态</TableHead><TableHead scope="col" className="w-[22%]">版本检查</TableHead><TableHead scope="col">未通过的检查</TableHead>
             </TableRow></TableHeader>
             <VirtualTableBody rows={rows} colSpan={5} anchorTo="end" focusableRows={selectable}>{(item, _index, measure) => {
-              const row: CheckRow = checks.get(item.id) ?? item.original;
+              const row: Omit<CheckRow, "connectionId"> = checks.get(item.id) ?? item.original;
               const repair = row.report ? agentRepairFor(row.report, latestVersion) : "none";
               const label = row.error ? "检查失败" : !row.report ? "检查中…" : repair === "install" ? "未安装"
                 : repair === "upgrade" ? "需要处理"
@@ -151,11 +177,15 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
         <DialogFooter>
           <Button disabled={isChecking} onClick={runCheck}>重新检查</Button>
           <Button onClick={onClose}>关闭</Button>
-          <Button disabled={isBusy || uninstallHosts.length === 0} onClick={() => void confirmAgentUninstall(uninstallHosts).then(isStarted => { if (isStarted) onClose(); })}>
-            卸载{uninstallHosts.length ? `（${uninstallHosts.length}）` : ""}
+          <Button disabled={isBusy || uninstallTargets.length === 0} onClick={async () => {
+            const current = generation.current;
+            if (await confirmAgentUninstall(uninstallTargets, signal, () => current === generation.current && uninstallTargets.every(isCurrent), flash)) onClose();
+          }}>
+            卸载{uninstallTargets.length ? `（${uninstallTargets.length}）` : ""}
           </Button>
           <Button variant="primary" disabled={isBusy || installTargets.length === 0} onClick={() => {
-            startAgentRepair(installTargets);
+            if (!installTargets.every(isCurrent)) return;
+            void agentInstall.run(installTargets);
             onClose();
           }}>安装 / 更新{installTargets.length ? `（${installTargets.length}）` : ""}</Button>
         </DialogFooter>

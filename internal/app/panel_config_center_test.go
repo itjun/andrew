@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"andrew/internal/agentcli"
 	"andrew/internal/panelstore"
 	"andrew/internal/panelsync"
+	"andrew/internal/sshd"
 )
 
 func TestEditablePanelStateMasksAndPreservesPassword(t *testing.T) {
@@ -72,6 +74,49 @@ func TestChangedConnectionAliasesIgnorePanelMetadata(t *testing.T) {
 	got := changedConnectionAliases(before, after)
 	if len(got) != 2 || got[0] != "new" || got[1] != "prod" {
 		t.Fatalf("connection impact set incorrect: %v", got)
+	}
+}
+
+func TestPanelConnectionChangeDropsAgentClient(t *testing.T) {
+	before := panelstore.State{Hosts: []panelstore.PanelHost{
+		{Alias: "changed", HostName: "old.invalid"},
+		{Alias: "removed", HostName: "removed.invalid"},
+		{Alias: "same", HostName: "same.invalid"},
+	}}
+	after := panelstore.State{Hosts: []panelstore.PanelHost{
+		{Alias: "changed", HostName: "new.invalid"},
+		{Alias: "same", HostName: "same.invalid", Note: "new note"},
+	}}
+	state := before
+	pool := agentcli.NewPool(nil, func(alias string) (sshd.ConnectOption, error) {
+		host, ok := hostByAlias(state.Hosts, alias)
+		if !ok {
+			return sshd.ConnectOption{}, os.ErrNotExist
+		}
+		return sshd.ConnectOption{Host: alias, HostName: host.HostName}, nil
+	})
+	previous := make(map[string]*agentcli.Client)
+	for _, host := range before.Hosts {
+		client, err := pool.Get(host.Alias)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous[host.Alias] = client
+	}
+	app := &App{agentPool: pool}
+	state = after
+	app.invalidateChangedPanelConnections(before, after)
+	for alias, old := range previous {
+		current, err := pool.Get(alias)
+		if alias == "removed" {
+			if err != os.ErrNotExist || current != nil {
+				t.Fatal("删除主机后仍可取出旧连接")
+			}
+			continue
+		}
+		if err != nil || (current == old) != (alias == "same") {
+			t.Errorf("主机 %s 复用了错误的 Agent 连接，reused=%v, err=%v", alias, current == old, err)
+		}
 	}
 }
 

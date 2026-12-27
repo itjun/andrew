@@ -12,6 +12,105 @@ import (
 	"andrew/internal/sshd"
 )
 
+func TestLateProbeCannotRestoreStaleStatus(t *testing.T) {
+	for _, mode := range []string{"refresh", "invalidate"} {
+		t.Run(mode, func(t *testing.T) {
+			started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			calls := 0
+			pool := NewPool(nil, func(string) (sshd.ConnectOption, error) {
+				calls++
+				if calls == 1 {
+					close(started)
+					<-release
+					return sshd.ConnectOption{}, errors.New("old")
+				}
+				return sshd.ConnectOption{}, errors.New("new")
+			})
+			go func() {
+				defer close(done)
+				pool.Status("host", false)
+			}()
+			<-started
+			if mode == "refresh" {
+				pool.Status("host", true)
+			} else {
+				pool.InvalidateStatus("host")
+			}
+			close(release)
+			<-done
+			if got := pool.Status("host", false); got.Error != "new" || calls != 2 {
+				t.Fatalf("status = %q, probes = %d", got.Error, calls)
+			}
+		})
+	}
+}
+
+func TestConnectionChangeDuringLookup(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	pool := NewPool(nil, func(host string) (sshd.ConnectOption, error) {
+		select {
+		case <-started:
+			return sshd.ConnectOption{Host: host, HostName: "new.invalid"}, nil
+		default:
+		}
+		close(started)
+		<-release
+		return sshd.ConnectOption{Host: host, HostName: "old.invalid"}, nil
+	})
+	result := make(chan error, 1)
+	go func() {
+		_, err := pool.Get("host")
+		result <- err
+	}()
+	<-started
+	pool.InvalidateConnection("host")
+	current, err := pool.Get("host")
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-result; err == nil {
+		t.Error("连接已变化，旧请求不能继续使用旧地址或自动转到新地址")
+	}
+	if got, err := pool.Get("host"); err != nil || got != current {
+		t.Fatal("旧配置晚到后覆盖了同名主机的新连接")
+	}
+}
+
+func TestAgentOperationKeepsOriginalTarget(t *testing.T) {
+	target := "old.invalid"
+	pool := NewPool(nil, func(host string) (sshd.ConnectOption, error) {
+		return sshd.ConnectOption{Host: host, HostName: target}, nil
+	})
+	old, first, err := pool.Resolve("host")
+	if err != nil || first.CheckCurrent() != nil {
+		t.Fatalf("初次获取连接失败 %v", err)
+	}
+	pool.InvalidateStatus("host")
+	if first.CheckCurrent() != nil {
+		t.Fatal("刷新状态不能中断正在进行的操作")
+	}
+	target = "new.invalid"
+	next, second, err := pool.Resolve("host")
+	if err != nil || next == old || second.HostName != target || second.CheckCurrent() != nil {
+		t.Fatal("同名主机换地址后应使用新连接")
+	}
+	if first.CheckCurrent() == nil {
+		t.Fatal("旧任务不能继续访问同名主机")
+	}
+	old.token = "cached"
+	if _, err := old.getToken(context.Background()); err == nil {
+		t.Fatal("旧客户端不能继续使用缓存的凭据")
+	}
+	if current, err := pool.Get("host"); err != nil || current != next {
+		t.Fatal("旧任务影响了新连接")
+	}
+	pool.InvalidateConnection("host")
+	if second.CheckCurrent() == nil {
+		t.Fatal("删除主机后既有操作应失效")
+	}
+}
+
 func TestSSHTimeoutReportsTargetAndStage(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -128,25 +227,24 @@ func TestSameConnectOpt(t *testing.T) {
 	}
 }
 
-// GetWithOpt 在凭据更新后必须换新 Client：getToken/tryHeal 的 sudo 提权用的是
+// Resolve 在凭据更新后必须换新 Client：getToken/tryHeal 的 sudo 提权用的是
 // Client 冻结的连接参数，复用旧 Client 会让补填的密码永远不生效。
-func TestGetWithOptSwapsStaleClient(t *testing.T) {
-	p := NewPool(nil, nil)
-	opt1 := sshd.ConnectOption{Host: "h", HostName: "192.168.60.6", User: "debian"}
-	c1, err := p.GetWithOpt("h", opt1)
+func TestResolveSwapsStaleClient(t *testing.T) {
+	opt := sshd.ConnectOption{Host: "h", HostName: "192.168.60.6", User: "debian"}
+	p := NewPool(nil, func(string) (sshd.ConnectOption, error) { return opt, nil })
+	c1, _, err := p.Resolve("h")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := p.GetWithOpt("h", opt1); again != c1 {
+	if again, _, err := p.Resolve("h"); err != nil || again != c1 {
 		t.Fatal("参数未变时应复用缓存 Client")
 	}
-	opt2 := opt1
-	opt2.Password = "new-secret"
-	c2, _ := p.GetWithOpt("h", opt2)
-	if c2 == c1 {
+	opt.Password = "new-secret"
+	c2, _, err := p.Resolve("h")
+	if err != nil || c2 == c1 {
 		t.Fatal("密码变化后应替换为新 Client")
 	}
 	if c2.opt.Password != "new-secret" {
-		t.Fatalf("新 Client 应携带新密码，得到 %q", c2.opt.Password)
+		t.Fatal("新 Client 应携带新密码")
 	}
 }

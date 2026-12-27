@@ -37,7 +37,7 @@ import { DateRangePicker, type DateRangeValue } from "@/react/components/ui/date
 import { TextCopy, TextFileList, TextViewTabs } from "@/react/components/text-reader";
 import { TooltipLayer } from "@/react/components/ui/tooltip";
 import { Select } from "@/react/components/ui/select";
-import { SessionProvider } from "@/react/state/session";
+import { SessionProvider, useSession } from "@/react/state/session";
 import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh";
 import "@/react/styles/globals.css";
 
@@ -72,6 +72,7 @@ declare const window: Window & {
   setupTask: typeof api.getZshSetup;
   setupManual: typeof api.prepareHostSetupCommand;
   fleetCheck: typeof api.checkAgent;
+  uninstallTargets: typeof api.batchUninstallAgent;
   listAppSessions: typeof api.listAppSessions;
   clearAppSessions: typeof api.clearAppSessions;
   readMetrics: typeof api.localSysOverview;
@@ -281,7 +282,11 @@ if (params.has("instances")) {
 }
 if (params.has("fleetCheck")) {
   Object.assign(api, {
+    listHosts: async () => params.has("singleAgent")
+      ? [{ name: "qa-host", hostName: document.documentElement.dataset.target ?? "first.invalid", connectionId: document.documentElement.dataset.target ? "next" : "first" }]
+      : Array.from({ length: 500 }, (_, i) => ({ name: "qa-" + i, connectionId: "id-" + i })),
     agentLatestVersion: async () => "1.0",
+    batchUninstallAgent: window.uninstallTargets,
     checkAgent: params.has("slow") ? window.fleetCheck : async (host: string) => {
       if (host === "qa-7") throw new Error("检查失败");
       const isOld = host === "qa-2";
@@ -499,7 +504,24 @@ if (localRead) {
   } });
 }
 
+function SingleAgent() {
+  const session = useSession();
+  const [isOpen, setIsOpen] = useState(true);
+  if (!session.hosts.length) return null;
+  return <>
+    <button onClick={() => setIsOpen(true)}>再次检查</button>
+    <button id="replace-host" onClick={() => {
+      document.documentElement.dataset.target = "second.invalid";
+      void session.refresh();
+    }}>更换连接</button>
+    <DialogHost />
+    {params.has("fleetMode") ? isOpen && <AgentFleetCheckDialog hosts={["qa-host"]} latestVersion="1.0" onClose={() => setIsOpen(false)} />
+      : <AgentCheckDialog host={isOpen ? "qa-host" : ""} onClose={() => setIsOpen(false)} />}
+  </>;
+}
+
 function Fixture() {
+  const session = useSession();
   const [focus, setFocus] = useState(params.get("focus") ?? "");
   const [range, setRange] = useState<DateRangeValue>(["2026-12-10T11:13", "2026-12-20T22:18"]);
   const [isSubscribed, setSubscribed] = useState(false);
@@ -529,8 +551,8 @@ function Fixture() {
     <HostSetupDialogHost />
   </>;
   if (params.has("instances")) return <AppStorePage host="demo.invalid" />;
-  if (params.has("singleAgent")) return <AgentCheckDialog host="qa-host" onClose={() => setFocus("closed")} />;
-  if (params.has("fleetCheck")) return focus ? null : <AgentFleetCheckDialog
+  if (params.has("singleAgent")) return <SingleAgent />;
+  if (params.has("fleetCheck")) return focus || !session.hosts.length ? null : <AgentFleetCheckDialog
     latestVersion="1.0" hosts={Array.from({ length: 500 }, (_, i) => "qa-" + i)} onClose={() => setFocus("closed")} />;
   if (params.has("runLog")) return <>
     <button onClick={() => setFocus(focus ? "" : "again")}>重新进入运行日志</button>

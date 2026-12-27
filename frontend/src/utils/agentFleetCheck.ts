@@ -1,33 +1,38 @@
-import type { agentcli } from "@/api";
-
-type AgentRepair = "install" | "upgrade" | "none";
-
-/** 安装状态明确时，服务、通信或版本异常均可尝试处理。 */
-export function agentRepairFor(report: agentcli.CheckReport, latestVersion: string): AgentRepair {
-  if (report.binaryState === "missing") return "install";
-  if (report.binaryState === "installed" && ((report.agentVersion && latestVersion && report.agentVersion !== latestVersion) ||
-    report.items?.some(item => ["service", "comm", "version"].includes(item.key) && !item.ok))) return "upgrade";
-  return "none";
-}
-
 /** 限制并发；关闭窗口后不再启动队列中的检查。 */
-export async function checkAgentFleet(
+export async function checkAgentFleet<T>(
   hosts: string[],
-  check: (host: string) => Promise<agentcli.CheckReport>,
-  onResult: (host: string, result: { report: agentcli.CheckReport } | { error: unknown }) => void,
+  check: (host: string) => Promise<T>,
+  onResult: (host: string, result: { report: T } | { error: unknown }) => void,
   isCancelled: () => boolean,
+  inFlight = new Set<Promise<void>>(),
 ) {
+  const limit = 5;
   let next = 0;
+  async function run(host: string) {
+    let report: T;
+    try {
+      report = await check(host);
+    } catch (error) {
+      if (!isCancelled()) onResult(host, { error });
+      return;
+    }
+    if (!isCancelled()) onResult(host, { report });
+  }
   async function worker() {
     while (!isCancelled() && next < hosts.length) {
-      const host = hosts[next++];
+      // 已取消的原生调用仍可能占着连接。新一轮也要等它释放名额。
+      if (inFlight.size >= limit) {
+        await Promise.race(inFlight);
+        continue;
+      }
+      const request = run(hosts[next++]);
+      inFlight.add(request);
       try {
-        const report = await check(host);
-        if (!isCancelled()) onResult(host, { report });
-      } catch (error) {
-        if (!isCancelled()) onResult(host, { error });
+        await request;
+      } finally {
+        inFlight.delete(request);
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(5, hosts.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(limit, hosts.length) }, () => worker()));
 }
