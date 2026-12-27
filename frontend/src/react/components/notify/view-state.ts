@@ -7,7 +7,8 @@ export type MessageView = {
   kindFilter: string;
   statusFilter: StatusFilter;
   unreadOnly: boolean;
-  selectedId: string;
+  // 空串沿用首次进入时的预览，null 表示退回列表，等待主动选择。
+  selectedId: string | null;
   scrollTop: number;
   detailOpen: boolean;
 };

@@ -100,18 +100,31 @@ describe("通知来源与操作范围", () => {
     expect(unreadEventIds([], events)).toEqual([]);
   });
 
-  test("系统通知定位优先于之前的选中项，目标删除后回到可见记录", () => {
+  test("系统通知定位优先于之前的选中项，找不到目标时不预览其他消息", () => {
     const incidents = buildIncidents([
       event("old", "mem", { at: 10 }),
       event("target", "cert", { at: 20 }),
     ]);
     expect(selectedIncident(incidents, "old", "target")?.id).toBe("target");
-    expect(selectedIncident(incidents, "old", "missing")?.id).toBe("old");
-    expect(selectedIncident(incidents, "missing", "missing")?.id).toBe(
-      "target",
-    );
+    expect(selectedIncident(incidents, "old", "missing")).toBeUndefined();
+    expect(selectedIncident(incidents, "missing", "missing")).toBeUndefined();
     expect(selectedIncident([], "old", "target")).toBeUndefined();
+    expect(selectedIncident(incidents, "", "")?.id).toBe("target");
+    expect(selectedIncident(incidents, "missing", "")).toBeUndefined();
+    expect(selectedIncident(incidents, null, "")).toBeUndefined();
+    expect(selectedIncident(incidents, null, "old")?.id).toBe("old");
   });
+});
+
+test("仅订警告时，恢复记录也能补齐事件的最高等级", () => {
+  const [incident] = buildIncidents([
+    event("down", "cpu", { at: 10, level: "warn", value: "88%" }),
+    event("up", "cpu", { at: 20, level: "danger", state: "up", peak: "98%", incidentId: "down" }),
+  ]);
+  expect(incident.level).toBe("danger");
+  expect(incident.down?.level).toBe("warn");
+  expect(incident.escalation).toBeUndefined();
+  expect(buildIncidents([event("legacy", "cpu")])[0].level).toBeUndefined();
 });
 
 test("消息列表跨天分组，按事件定位时跳过日期标题", () => {

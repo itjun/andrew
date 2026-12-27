@@ -404,6 +404,84 @@ export async function checkAlertBatch(page, url) {
     (await reads.at(7 + 2 * index)).resolve([data[1]]);
     await list.getByRole("button").filter({ hasText: "host-in" }).waitFor({ state: "detached" });
   }
+  for (const filter of ["只看未读", "指标"]) {
+    await page.setViewportSize({ width: 1200, height: 740 });
+    await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
+    const readIndex = reads.calls.length;
+    const marked = marks.calls.length;
+    await page.goto(url + "?messages&batch");
+    (await reads.at(readIndex)).resolve([event("seen", "cpu", true), { ...event("unread", "mem"), at: Date.now() - 60000 }]);
+    await list.getByText("host-seen", { exact: true }).waitFor();
+    if (filter === "指标") {
+      await page.getByRole("combobox", { name: "按指标筛选" }).click();
+      await page.getByRole("option", { name: /内存/ }).click();
+    } else await page.getByText(filter, { exact: true }).click();
+    await list.getByText("host-seen", { exact: true }).waitFor({ state: "detached" });
+    await nextFrame(page);
+    assert.equal(marks.calls.length, marked, filter + " 不能替用户标记已读");
+    assert.equal(await list.locator("[aria-current]").count(), 0);
+    await list.getByText("host-unread", { exact: true }).click();
+    const chosen = await marks.at(marked);
+    assert.deepEqual(chosen.args, [["unread"]]);
+    chosen.resolve();
+    (await reads.at(readIndex + 1)).resolve([event("unread", "mem", true)]);
+  }
+  // 当前事件恢复后离开筛选，宽屏和窄屏都要等用户选中下一条。
+  for (const width of [1200, 780]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
+    const readIndex = reads.calls.length;
+    const markIndex = marks.calls.length;
+    await page.goto(url + "?messages&batch");
+    (await reads.at(readIndex)).resolve([]);
+    await page.getByLabel("按状态筛选").click();
+    await page.getByRole("option", { name: "进行中", exact: true }).click();
+    await page.getByText("只看未读", { exact: true }).click();
+    const now = Date.now();
+    const data = ["watched", "a", "b", "c", "d"].map((id, i) => ({ ...event(id), at: now - i }));
+    await page.evaluate(() => window.dispatchEvent(new Event("alerts-changed")));
+    (await reads.at(readIndex + 1)).resolve(data);
+    await list.getByText("host-watched", { exact: true }).click();
+    const watched = await marks.at(markIndex);
+    assert.deepEqual(watched.args, [["watched"]]);
+    watched.resolve();
+    data[0].read = true;
+    (await reads.at(readIndex + 2)).resolve(data);
+    await count(4).waitFor();
+    data.unshift({ ...event("up"), host: "host-watched", incidentId: "watched", state: "up", stage: "recover" });
+    await page.evaluate(() => window.dispatchEvent(new Event("alerts-changed")));
+    (await reads.at(readIndex + 3)).resolve(data);
+    await list.getByText("host-watched", { exact: true }).waitFor({ state: "detached" });
+    await list.getByText("host-a", { exact: true }).waitFor();
+    await nextFrame(page);
+    assert.equal(await list.locator("[aria-current]").count(), 0);
+    assert.equal(marks.calls.length, markIndex + 1, "告警恢复后不能自动标记其他消息");
+    await page.getByText("只看未读", { exact: true }).click();
+    await nextFrame(page);
+    assert.equal(await list.locator("[aria-current]").count(), 0, "切换筛选后仍要等用户选择下一条");
+    assert.equal(marks.calls.length, markIndex + 1);
+    await list.getByText("host-a", { exact: true }).click();
+    const next = await marks.at(markIndex + 1);
+    assert.deepEqual(next.args, [["a"]]);
+    next.resolve();
+    data[2].read = true;
+    (await reads.at(readIndex + 4)).resolve(data);
+    await count(3).waitFor();
+  }
+  await page.setViewportSize({ width: 1200, height: 740 });
+  await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
+  const current = reads.calls.length;
+  const marked = marks.calls.length;
+  await page.goto(url + "?messages&batch&focus=target");
+  (await reads.at(current)).resolve([event("target", "mem", true), event("other")]);
+  await page.getByRole("button", { name: "恢复原筛选" }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("alerts-changed")));
+  (await reads.at(current + 1)).resolve([event("other")]);
+  await list.getByText("host-target", { exact: true }).waitFor({ state: "detached" });
+  await nextFrame(page);
+  assert.equal(marks.calls.length, marked, "通知定位的事件已经不存在时，不能标记首条消息");
+  assert.equal(await list.locator("[aria-current]").count(), 0);
+  await page.setViewportSize(viewport);
   await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
 }
 

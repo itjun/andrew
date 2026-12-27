@@ -244,7 +244,13 @@ export function MessagesPage({
     return () => window.clearInterval(timer);
   }, [hasActive]);
   useEffect(() => {
+    if (!selected && (view.selectedId || focusOverride) && query.isSuccess && !isBusy) {
+      setFocusRequest(undefined);
+      setView({ selectedId: null, detailOpen: false });
+      return;
+    }
     if (!selected?.unread || (narrow && !view.detailOpen) || menu || isBusy || isOperating.current) return;
+    if (focusAlertId && pageIncidents.some(inc => inc.eventIds.includes(focusAlertId.trim()))) return;
     const ids = unreadEventIds([selected], query.data || []);
     const key = ids.join("|");
     if (!key || autoMarked.current.has(key)) return;
@@ -252,7 +258,7 @@ export function MessagesPage({
     if (!view.selectedId && !focusOverride)
       setView({ selectedId: selected.id });
     void runAction(() => mark.mutateAsync(ids));
-  }, [selected, narrow, view.detailOpen, query.data, isBusy, menu]);
+  }, [selected, narrow, view.detailOpen, view.selectedId, query.data, query.isSuccess, isBusy, menu, focusAlertId, focusOverride, pageIncidents, setView]);
   useLayoutEffect(() => {
     if (!query.isSuccess || isListHidden || !focusRequest) return;
     const index = indexById.get(focusRequest.id);
@@ -272,7 +278,7 @@ export function MessagesPage({
     setFocusRequest(undefined);
     setView({
       ...patch,
-      selectedId: "",
+      selectedId: null,
       scrollTop: 0,
       detailOpen: false,
     });
@@ -345,7 +351,7 @@ export function MessagesPage({
     if (!accepted) return;
     await remove.mutateAsync(clearable.flatMap((inc) => inc.eventIds));
     const removedIds = new Set(clearable.map((inc) => inc.id));
-    setView((previous) => removedIds.has(previous.selectedId)
+    setView((previous) => previous.selectedId && removedIds.has(previous.selectedId)
       ? { selectedId: "", detailOpen: false }
       : previous);
     setFocusRequest(current => current && removedIds.has(current.id) ? undefined : current);

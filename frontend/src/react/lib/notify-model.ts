@@ -66,14 +66,13 @@ export function unreadEventIds(
 
 export function selectedIncident(
   visible: Incident[],
-  selectedId: string,
+  selectedId: string | null,
   focusId: string,
 ): Incident | undefined {
-  return (
-    visible.find((incident) => incident.id === focusId) ||
-    visible.find((incident) => incident.id === selectedId) ||
-    visible[0]
-  );
+  if (focusId) return visible.find(incident => incident.id === focusId);
+  if (selectedId === null) return undefined;
+  if (!selectedId) return visible[0];
+  return visible.find(incident => incident.id === selectedId);
 }
 
 type DayRow = { headerIndex: number; key: string; day: number; count: number };

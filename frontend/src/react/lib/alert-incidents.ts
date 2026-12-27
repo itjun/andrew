@@ -70,7 +70,7 @@ export function buildIncidents(events: AlertEvent[]): Incident[] {
       downs.slice(1).find((e) => !e.stage && e.level === "danger");
     const repeats = downs.filter((e) => e.stage === "repeat");
     const up = list.find((e) => e.state === "up");
-    const level = maxLevel(downs);
+    const level = maxLevel(list);
     const first = down || up || list[0];
     const kind = first.kind || "";
     const startAt = down?.at || up?.at || 0;
