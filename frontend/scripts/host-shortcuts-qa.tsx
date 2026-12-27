@@ -127,6 +127,10 @@ if (params.has("apps")) {
   const points = [{ ts: 1700000000, heapUsed: 512, rss: 1024, cpuPercent: 2, gcPauseMs: 10 }];
   let chartReads = 0;
   Object.assign(api, {
+    agentWatchEvents: async () => Array.from({ length: Number(params.get("events")) || 0 }, (_, i) => ({
+      ts: 1700000000 - i, layer: "app", kind: "info",
+      msg: "事件 " + (i + 1) + (params.has("wrap") && i === 77 ? " 长行".repeat(70) : ""),
+    })),
     agentWatchRange: async () => {
       document.documentElement.dataset.chartReads = String(++chartReads);
       return { points };

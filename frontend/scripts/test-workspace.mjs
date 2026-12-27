@@ -446,12 +446,30 @@ export async function checkAppReads(page, origin, theme) {
   assert.equal(puts.calls.length, 7, "回执缺损时只能回读核对，不能重发");
 }
 
+async function checkChartEvents(page, preview) {
+  const table = preview.getByRole("table");
+  const widths = () => table.getByRole("columnheader").evaluateAll(cells => cells.map(cell => cell.offsetWidth));
+  await table.getByText("事件 1", { exact: true }).waitFor();
+  assert(await table.getByRole("row").count() < 48, "长事件表仅挂载可见行和定宽样本");
+  const initial = await widths();
+  await table.evaluate(el => { el.parentElement.scrollTop = el.parentElement.scrollHeight * 0.38; });
+  await table.getByText("事件 77", { exact: true }).waitFor();
+  assert.deepEqual(await widths(), initial, "滚动到换行消息时列宽保持稳定");
+  await table.evaluate(el => { el.parentElement.scrollTop = el.parentElement.scrollHeight; });
+  const last = table.getByRole("row").filter({ hasText: "事件 200" });
+  await page.waitForFunction(row => {
+    const list = row.closest("[data-table-viewport]");
+    return Math.abs(row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) <= 3;
+  }, await last.elementHandle());
+  assert.deepEqual(await widths(), initial);
+}
+
 export async function checkProcessDetails(page, origin, theme) {
   const writes = await capture(page, "endProcess");
   for (const isRemote of [true, false]) {
     const start = writes.calls.length;
     if (isRemote) {
-      await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&theme=" + theme);
+      await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&events=200&wrap&theme=" + theme);
       const app = page.getByText("test-ops", { exact: true }).first();
       const menu = page.getByRole("menu", { name: "test-ops 应用操作" });
       const row = page.getByRole("row").filter({ hasText: "test-ops" }).first();
@@ -468,6 +486,7 @@ export async function checkProcessDetails(page, origin, theme) {
       const preview = page.getByRole("dialog", { name: /test-ops 对照/ });
       await preview.locator("[_echarts_instance_] canvas").nth(2).waitFor();
       assert.equal(await page.locator("html").getAttribute("data-chart-reads"), "1", "多张图共用一次采样请求");
+      await checkChartEvents(page, preview);
       await page.keyboard.press("Escape");
       await preview.waitFor({ state: "detached" });
       await app.click({ button: "right" });

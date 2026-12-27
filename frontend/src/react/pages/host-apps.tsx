@@ -8,7 +8,9 @@ import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesse
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
-import { Table, TableHeader, TableRow, TableHead, TableBody, VirtualTableBody, TableCell } from "@/react/components/ui/table";
+import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
+import { textWidth } from "@/react/components/data-table";
+import { sizingRows, VIRTUAL_LIST_THRESHOLD } from "@/react/lib/virtual-range";
 import { Textarea } from "@/react/components/ui/textarea";
 import { usePrefetchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { chartEngineQuery } from "@/react/lib/chart-query";
@@ -1227,6 +1229,21 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, onClose
   const jarPts = query.data?.jar.points ?? [];
   const hostPts = query.data?.machine.points ?? [];
   const events = query.data?.events ?? [];
+  // 中英文混排时最长的字符串不一定最宽。仅在数据变化时测量，不在滚动时读布局。
+  const representatives = useMemo(() => {
+    if (events.length <= VIRTUAL_LIST_THRESHOLD) return;
+    const style = getComputedStyle(document.body);
+    const font = `${style.fontSize} ${style.fontFamily}`;
+    const widths = new Map<string, number>();
+    function measure(text: string) {
+      const cached = widths.get(text);
+      if (cached !== undefined) return cached;
+      const width = textWidth(text || "—", font);
+      widths.set(text, width);
+      return width;
+    }
+    return sizingRows(events, (event, index) => [index, measure(event.layer), measure(event.kind), measure(event.msg)]);
+  }, [events]);
   const marks = useMemo(() => {
     const xs = new Set(jarPts.map((p) => timeLabel(p.ts)));
     const out: AppChartMark[] = [];
@@ -1333,7 +1350,7 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, onClose
               <ChartHost option={hostOption} className="h-full flex-1" />
             </div>
             {events.length ? (
-              <div className="surface-float max-h-[22%] shrink-0 overflow-auto">
+              <div data-table-viewport="" className="surface-float max-h-[22%] shrink-0 overflow-auto">
                 <Table>
                   <TableHeader className="sticky top-0 z-[1] bg-surface text-xs font-semibold text-muted">
                     <TableRow className="h-table-head border-b border-line">
@@ -1343,16 +1360,16 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, onClose
                       <TableHead className="px-3 font-semibold">说明</TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody>
-                    {events.map((e, i) => (
-                      <TableRow key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
+                  <VirtualTableBody rows={events} colSpan={4} keepMounted={representatives}>
+                    {(e, i, measure) => (
+                      <TableRow {...measure} key={`${e.ts}-${i}`} className="h-table-row border-b border-line">
                         <TableCell className="px-3 text-center">{i + 1}</TableCell>
                         <TableCell className="px-3">{e.layer || "—"}</TableCell>
                         <TableCell className="px-3">{e.kind || "—"}</TableCell>
                         <TableCell className="px-3">{e.msg || "—"}</TableCell>
                       </TableRow>
-                    ))}
-                  </TableBody>
+                    )}
+                  </VirtualTableBody>
                 </Table>
               </div>
             ) : null}

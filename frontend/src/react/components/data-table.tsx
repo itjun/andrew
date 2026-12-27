@@ -187,7 +187,7 @@ const DRAG_THRESHOLD = 4;
 type TableFonts = { sans: string; mono: string; monoXs: string; head: string };
 
 let measureCtx: CanvasRenderingContext2D | null = null;
-function textWidth(text: string, font: string): number {
+export function textWidth(text: string, font: string): number {
   if (!text) return 0;
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (!measureCtx) return text.length * 8;
