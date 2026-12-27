@@ -24,7 +24,7 @@ type HostOverviewSnapshot struct {
 	Overview monitor.Overview   `json:"overview"`
 	Disks    []monitor.DiskInfo `json:"disks"` // 物理盘/池(kind=disk) + 挂载分区(kind=mount)
 	Error    string             `json:"error,omitempty"`
-	// NotInstalled：SSH 已通，但 Agent 未装/未跑（与 SSH 掉线区分）
+	// 只有明确缺少 Agent 时才标未装，端口不可达仍是采集失败。
 	NotInstalled bool `json:"notInstalled,omitempty"`
 }
 
@@ -210,10 +210,7 @@ func (s *Overview) collectHostSnapshots(hosts []sshconfig.HostConfig, limit int,
 			var cur agentcli.CurrentResponse
 			if err := cli.GetJSON(ctx, "/metrics/current", &cur); err != nil {
 				snap.Error = err.Error()
-				// SSH 通但 Agent 未装/不可达 → 与 SSH 掉线区分
-				if errors.Is(err, agentcli.ErrNotInstalled) || errors.Is(err, agentcli.ErrAgentUnreachable) {
-					snap.NotInstalled = true
-				}
+				snap.NotInstalled = errors.Is(err, agentcli.ErrNotInstalled)
 				results[idx] = snap
 				return
 			}

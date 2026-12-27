@@ -432,7 +432,7 @@ export interface HostOverviewSnapshot {
     "error"?: string;
 
     /**
-     * NotInstalled：SSH 已通，但 Agent 未装/未跑（与 SSH 掉线区分）
+     * 只有明确缺少 Agent 时才标未装，端口不可达仍是采集失败。
      */
     "notInstalled"?: boolean;
 }

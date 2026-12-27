@@ -256,6 +256,9 @@ if (params.has("writes")) {
   });
 }
 const { updateSettings } = await import("@/react/state/settings");
+if (params.has("groupStatus")) {
+  api.agentStatus = (window as typeof window & { readGroupStatus: typeof api.agentStatus }).readGroupStatus;
+}
 if (params.has("repair")) {
   Object.assign(api, {
     checkAgent: async () => ({ binaryState: "installed", agentVersion: "0.9.0", items: [] }),

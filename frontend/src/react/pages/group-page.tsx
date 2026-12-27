@@ -5,15 +5,13 @@ import { agentInstall } from "@/react/state/agent-install";
 import { AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
 import { AgentInstallProgress } from "@/react/components/agent-install-progress";
 import { Copy } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useGroupOverview } from "@/react/lib/use-group-overview";
 import {
   useCallback,
-  useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
-import { api, type agentcli, type main } from "@/api";
+import type { agentcli, main } from "@/api";
 import {
   InteractiveDataTable,
   type InteractiveColumn,
@@ -104,7 +102,7 @@ function groupCellText(row: GroupRow, key: GroupColumnKey): string {
   if (key === "host") return row.name;
   if (key === "addr") return row.publicIP || "—";
   if (key === "lan") return row.privateIP || "—";
-  if (key === "agent") return row.agent;
+  if (key === "agent") return row.agent.text;
   if (key === "user") return row.user || "—";
   if (key === "version") return row.version;
   if (key === "spec") return row.spec;
@@ -122,7 +120,7 @@ type GroupRow = {
   publicIP: string;
   privateIP: string;
   user: string;
-  agent: string;
+  agent: ReturnType<typeof agentTagOf>;
   version: string;
   osRelease: string;
   spec: string;
@@ -193,10 +191,12 @@ function osVersion(osRelease: string): string {
 }
 
 function agentTagOf(
-  status: agentcli.Status | undefined,
+  status: agentcli.Status | null | undefined,
   latest: string,
-): { tone: "ok" | "warn" | "off"; text: string } {
-  if (!status?.ok) return { tone: "off", text: "未装" };
+): { tone: "ok" | "warn" | "neutral" | "danger"; text: string } {
+  if (status?.notInstalled) return { tone: "neutral", text: "未装" };
+  if (status === undefined) return { tone: "neutral", text: "—" };
+  if (!status?.ok) return { tone: "danger", text: "采集异常" };
   if (latest && status.version !== latest) return { tone: "warn", text: "需处理" };
   return { tone: "ok", text: `v${status.version}` };
 }
@@ -205,7 +205,7 @@ function groupRowSortValue(row: GroupRow, key: GroupColumnKey): GroupSortValue {
   if (key === "host") return row.name;
   if (key === "addr") return row.publicIP || null;
   if (key === "lan") return row.privateIP || null;
-  if (key === "agent") return row.agent;
+  if (key === "agent") return row.agent.text;
   if (key === "user") return row.user;
   if (key === "version") return row.version === "—" ? null : row.version;
   if (key === "spec") return row.spec === "—" ? null : row.spec;
@@ -253,33 +253,14 @@ export function GroupPage({
   const groupLabel = session.groupName(groupId);
   const hosts = useMemo(() => session.hostsOf(groupId), [session.hostsOf, groupId]);
   const hostNames = useMemo(() => hosts.map(host => host.name), [hosts]);
-  /** 分组外的主机变化不需要重查本组状态。 */
-  const hostNamesKey = useMemo(() => hostNames.join("\0"), [hostNames]);
   const [columnOrder, setColumnOrder] = useState<GroupColumnKey[]>(readColumnOrder);
   const [sort, setSort] = useState(readTableSort);
-  const [refreshing, setRefreshing] = useState(false);
   const flash = useFlashMessage();
 
-  const [agentStatuses, setAgentStatuses] = useState<Record<string, agentcli.Status>>({});
-  const [latestAgentVersion, setLatestAgentVersion] = useState("");
-  const latestAgentVersionRef = useRef("");
-  latestAgentVersionRef.current = latestAgentVersion;
-
-  const aliveRef = useRef(true);
-  const groupIdRef = useRef(groupId);
-  const hostNamesRef = useRef(hostNames);
-  groupIdRef.current = groupId;
-  hostNamesRef.current = hostNames;
-
+  const { overview, agentStatuses, latestAgentVersion, isRefreshing, refreshAll } = useGroupOverview(groupId, hosts);
   const installTask = useStore(agentInstall.store);
   const isInstalling = installTask.phase === "running";
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-
-  const overview = useQuery({
-    queryKey: ["group-overview", groupId],
-    queryFn: () => api.listOneGroupOverview(groupId),
-    refetchInterval: 5000,
-  });
 
   const byName = useMemo(() => {
     const map = new Map<string, main.HostOverviewSnapshot>();
@@ -287,52 +268,10 @@ export function GroupPage({
     return map;
   }, [overview.data]);
 
-  const loadAgentStatuses = useCallback(async () => {
-    const names = hostNamesRef.current;
-    const gid = groupIdRef.current;
-    let isFailed = false;
-    await Promise.all(
-      names.map(async (name) => {
-        try {
-          const st = await api.agentStatus(name);
-          if (!aliveRef.current || groupIdRef.current !== gid) return;
-          setAgentStatuses((prev) => ({ ...prev, [name]: st }));
-        } catch {
-          isFailed = true;
-        }
-      }),
-    );
-    if (!latestAgentVersionRef.current) {
-      try {
-        const ver = await api.agentLatestVersion();
-        if (aliveRef.current) {
-          latestAgentVersionRef.current = ver;
-          setLatestAgentVersion(ver);
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return !isFailed;
-  }, []);
-
-  useEffect(() => {
-    aliveRef.current = true;
-    void loadAgentStatuses();
-  }, [groupId, hostNamesKey, loadAgentStatuses]);
-
-  useEffect(() => {
-    if (installTask.phase === "done") void loadAgentStatuses();
-  }, [installTask.phase, loadAgentStatuses]);
-
-  useEffect(() => {
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  const rows: GroupRow[] = useMemo(
-    () => hosts.map((host) => {
+  const { rows, installedCount, updatableCount } = useMemo(() => {
+    let installedCount = 0;
+    let updatableCount = 0;
+    const rows: GroupRow[] = hosts.map((host) => {
       const snap = byName.get(host.name);
       const sample = currentGroupSample(snap, overview.isError);
       const ov = sample.overview;
@@ -348,10 +287,11 @@ export function GroupPage({
         disk: isDiskFull(sample.disks, bands) ? "danger" : usageTone(diskSum?.percent ?? 0, thresholds),
         load: usageTone(loadPercent ?? 0, thresholds),
       };
-      const tag = agentTagOf(agentStatuses[host.name], latestAgentVersion);
-      let agent = tag.text;
-      if (snap?.notInstalled) agent = "未装";
-      else if (snap?.error || overview.isError) agent = "采集异常";
+      let agent = agentTagOf(agentStatuses.get(host.name), latestAgentVersion);
+      if (snap?.notInstalled) agent = { tone: "neutral", text: "未装" };
+      if (agent.tone === "ok" || agent.tone === "warn") installedCount++;
+      if (agent.tone === "warn") updatableCount++;
+      if (!snap?.notInstalled && (snap?.error || overview.isError)) agent = { tone: "danger", text: "采集异常" };
       return {
         name: host.name,
         connectionId: host.connectionId ?? "",
@@ -372,9 +312,9 @@ export function GroupPage({
         tones,
         isAlert: !snap?.notInstalled && (overview.isError || !!snap?.error || Object.values(tones).includes("danger")),
       };
-    }),
-    [agentStatuses, alertSettings, byName, hosts, latestAgentVersion, overview.isError],
-  );
+    });
+    return { rows, installedCount, updatableCount };
+  }, [agentStatuses, alertSettings, byName, hosts, latestAgentVersion, overview.isError]);
 
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.connectionId, row])), [installTask.rows]);
 
@@ -421,18 +361,7 @@ export function GroupPage({
                 </div>
               );
             }
-            // 异常：Agent 探测出错且未在线（row.agent 已按此算好）
-            if (row.agent === "采集异常") {
-              return <Badge variant="danger">采集异常</Badge>;
-            }
-            const tag = agentTagOf(agentStatuses[row.name], latestAgentVersion);
-            if (tag.tone === "ok") {
-              return <Badge variant="ok">{tag.text}</Badge>;
-            }
-            if (tag.tone === "warn") {
-              return <Badge variant="warn">{tag.text}</Badge>;
-            }
-            return <Badge variant="neutral">{tag.text}</Badge>;
+            return <Badge variant={row.agent.tone}>{row.agent.text}</Badge>;
           }
           if (key === "user") return row.user || "—";
           if (key === "version") {
@@ -456,7 +385,7 @@ export function GroupPage({
           return "—";
         },
       })),
-    [agentStatuses, installRows, copyIp, latestAgentVersion, isInstalling, rows.length],
+    [installRows, copyIp, isInstalling, rows.length],
   );
 
   function persistOrder(next: string[]) {
@@ -475,28 +404,10 @@ export function GroupPage({
     else localStorage.removeItem(TABLE_SORT_KEY);
   }
 
-  async function refreshAll() {
-    setRefreshing(true);
-    try {
-      const [, isAgentStatusLoaded] = await Promise.all([overview.refetch({ throwOnError: true }), loadAgentStatuses()]);
-      if (!isAgentStatusLoaded) throw new Error("部分主机状态刷新失败");
-      return true;
-    } finally {
-      setRefreshing(false);
-    }
-  }
-
   function openAddHost() {
     onCreateHost?.(canEditGroup ? groupId : undefined);
   }
 
-  // 概况条：直接从 hosts + Agent 状态算，不走新接口
-  const installedCount = hosts.filter(
-    (h) => agentTagOf(agentStatuses[h.name], latestAgentVersion).tone !== "off",
-  ).length;
-  const updatableCount = hosts.filter(
-    (h) => agentTagOf(agentStatuses[h.name], latestAgentVersion).tone === "warn",
-  ).length;
   let summaryText = `${hosts.length} 台主机，${installedCount} 台已装 Agent`;
   if (updatableCount > 0) {
     summaryText += `，${updatableCount} 台需处理`;
@@ -510,7 +421,7 @@ export function GroupPage({
       heading={false}
       flush
       onRefresh={refreshAll}
-      refreshing={refreshing}
+      refreshing={isRefreshing}
     >
       {/* 内容区四周 16px 安全边距：白色平面上直接放扁平表格 */}
       <div className="@container/workbench-group flex min-w-0 min-h-0 flex-1 flex-col gap-2 p-4">

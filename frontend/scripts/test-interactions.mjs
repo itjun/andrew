@@ -4,7 +4,7 @@ import { checkLargeFiles, checkDiskHits, checkDiskMotion, checkDiskOverlays, che
 import { capture } from "./interaction-requests.mjs";
 import { checkHostSetup, checkRunLog, checkAlertBatch, checkBackupPreview, checkBackupRows, checkCopyFeedback, checkHostMigration, checkNginxExport, checkSyncSSH } from "./test-data-actions.mjs";
 import { checkHistory, checkLocalSampling } from "./test-monitoring.mjs";
-import { checkAgentProgress, checkFleetTable, checkRemoteWrites, checkFileRetry, checkAlertFocus, checkAppReads, checkGroupDeletion, checkHostBands, checkLargeRack, checkLazyForms, checkMenuExit, checkProcessDetails, checkRackOrder, checkRailDrop, checkSubscriptions, checkWebhook, checkWriteDialogs } from "./test-workspace.mjs";
+import { checkAgentProgress, checkFleetTable, checkRemoteWrites, checkFileRetry, checkAlertFocus, checkAppReads, checkGroupDeletion, checkGroupStatus, checkHostBands, checkLargeRack, checkLazyForms, checkMenuExit, checkProcessDetails, checkRackOrder, checkRailDrop, checkSubscriptions, checkWebhook, checkWriteDialogs } from "./test-workspace.mjs";
 import { chromium, webkit } from "playwright";
 import { createServer } from "vite";
 
@@ -1556,6 +1556,7 @@ try {
       await checkWriteDialogs(page, origin, theme);
       await checkAlertFocus(page, origin, theme);
       await checkWebhook(page, origin, theme);
+      await checkGroupStatus(page, origin, theme);
       await checkAgentProgress(page, origin, theme);
       await checkHostBands(page, origin, theme);
       await checkMenuExit(page, origin, theme, engine);

@@ -1022,6 +1022,64 @@ export async function checkAgentProgress(page, origin, theme) {
   await bar.waitFor({ state: "detached" });
 }
 
+export async function checkGroupStatus(page, origin, theme) {
+  const checks = await capture(page, "readGroupStatus");
+  const enter = async flags => {
+    await openRack(page, origin, theme, "bands&groupStatus" + flags);
+    await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+    await page.getByRole("menuitem", { name: "打开列表" }).click();
+  };
+  const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const latest = { ok: true, version: "1.0.0" };
+  const heading = page.locator(".workbench-group-heading");
+  await enter("");
+  await checks.at(0);
+  await checks.at(1);
+  await page.keyboard.press("Meta+r");
+  for (const i of [2, 3]) (await checks.at(i)).resolve(latest);
+  await heading.getByText(/2 台已装 Agent/).waitFor();
+  assert.deepEqual(checks.calls.slice(2).map(args => args[1]), [true, true], "手动刷新必须绕过原生状态缓存");
+  for (const i of [0, 1]) (await checks.at(i)).resolve({ ok: true, version: "0.9.0" });
+  await frame();
+  assert.doesNotMatch(await heading.innerText(), /需处理/, "首轮晚到的旧版本不能覆盖用户刷新后的结果");
+
+  await enter("&fleet=16");
+  for (let i = 4; i < 9; i++) await checks.at(i);
+  await frame();
+  assert.equal(checks.calls.length, 9, "分组同时最多检查五台主机");
+  (await checks.at(4)).reject(new Error("模拟状态读取失败"));
+  for (let i = 5; i < 16; i++) (await checks.at(i)).resolve(latest);
+  await heading.getByText(/11 台已装 Agent/).waitFor();
+  await page.getByRole("row").filter({ hasText: checks.calls[4][0] }).getByText("采集异常").waitFor();
+  assert.equal(new Set(checks.calls.slice(4).map(([host]) => host)).size, 12);
+
+  await enter("");
+  for (const i of [16, 17]) (await checks.at(i)).resolve(latest);
+  await heading.getByText(/2 台已装 Agent/).waitFor();
+  for (const notInstalled of [false, true]) {
+    const index = checks.calls.length;
+    await page.keyboard.press("Meta+r");
+    (await checks.at(index)).resolve(latest);
+    (await checks.at(index + 1)).resolve({ ok: false, notInstalled, error: notInstalled ? "未安装" : "采集失败" });
+    await page.getByText(notInstalled ? "刷新成功" : "刷新失败，请重试", { exact: true }).waitFor();
+  }
+
+  const start = checks.calls.length;
+  await enter("&fleet=16");
+  for (let i = 0; i < 5; i++) await checks.at(start + i);
+  for (const group of ["apps", "dev", "apps"]) {
+    await page.getByText("全部主机", { exact: true }).first().click();
+    await page.locator('[data-drop-group="' + group + '"] [data-group-head]').click({ button: "right" });
+    await page.getByRole("menuitem", { name: "打开列表" }).click();
+    await heading.waitFor();
+    await frame();
+    assert.equal(checks.calls.length, start + 5, "换组时已发出的原生请求也要占用名额");
+  }
+  for (let i = 0; i < 7; i++) (await checks.at(start + i)).resolve(latest);
+  await heading.getByText(/2 台已装 Agent/).waitFor();
+  assert.deepEqual(checks.calls.slice(start + 5).map(args => args[0]).sort(), ["app-main", "app-raven"]);
+}
+
 export async function checkHostBands(page, origin, theme) {
   await openRack(page, origin, theme, "bands");
   const card = page.locator('[data-host-sort="dev-build"]');
