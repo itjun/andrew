@@ -1,14 +1,14 @@
 /** 终端分屏布局持久化（兼容旧数据读取；内置终端已移除，不再写入新布局）。 */
 
-export type PaneDir = "row" | "col";
+type PaneDir = "row" | "col";
 
-export interface PaneLeaf {
+interface PaneLeaf {
   kind: "leaf";
   id: string;
   host: string;
 }
 
-export interface PaneSplit {
+interface PaneSplit {
   kind: "split";
   id: string;
   dir: PaneDir;
@@ -17,7 +17,7 @@ export interface PaneSplit {
   b: PaneNode;
 }
 
-export type PaneNode = PaneLeaf | PaneSplit;
+type PaneNode = PaneLeaf | PaneSplit;
 
 export interface SavedWorkspace {
   id: string;

@@ -20,7 +20,7 @@ export type AgentInstallRow = {
   text: string;
 };
 
-export type AgentInstallState = {
+type AgentInstallState = {
   phase: "idle" | "confirm" | "running" | "done";
   rows: AgentInstallRow[];
 };

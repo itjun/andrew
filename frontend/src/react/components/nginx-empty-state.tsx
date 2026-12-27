@@ -6,7 +6,7 @@ import { usePageRefresh } from "@/react/state/page-refresh";
 export function NginxEmptyState({ isLocal = false }: { isLocal?: boolean }) {
   const { busy: isChecking, run } = usePageRefresh();
   return (
-    <div className="nginx-empty-state flex flex-1 min-h-0 overflow-auto pt-8 px-6 pb-[clamp(48px,12vh,144px)]">
+    <div className="flex flex-1 min-h-0 overflow-auto pt-8 px-6 pb-[clamp(48px,12vh,144px)]">
       <div className="flex flex-none flex-col items-center gap-6 w-full max-w-96 m-auto text-center">
         <div className="size-16 flex items-center justify-center rounded-control bg-warn-soft text-warn" aria-hidden>
           <PackageSearch size={32} strokeWidth={1.5} />

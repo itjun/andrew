@@ -3,7 +3,7 @@ import type { appsession } from "@/api";
 export type RunLogRange = "7d" | "30d" | "all";
 export type RunLogStatus = "running" | "normal" | "abnormal";
 
-export type RunLogEntry = {
+type RunLogEntry = {
   id: string;
   startAt: number;
   /** 运行中为 0 */
@@ -14,7 +14,7 @@ export type RunLogEntry = {
   version: string;
 };
 
-export type RunLogSummary = {
+type RunLogSummary = {
   launches: number;
   totalMs: number;
   avgMs: number;
@@ -22,7 +22,7 @@ export type RunLogSummary = {
   abnormal: number;
 };
 
-export type RunLogDay = {
+type RunLogDay = {
   day: number;
   launches: number;
   totalMs: number;

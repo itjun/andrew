@@ -5,7 +5,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import { Activity } from "lucide-react";
 import { formatBytes } from "@/utils/format";
 
-export type OverviewProcessRow = {
+type OverviewProcessRow = {
   pid: number;
   cpu: number;
   rss: number;

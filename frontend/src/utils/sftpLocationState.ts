@@ -1,4 +1,4 @@
-export interface SftpLocationState {
+interface SftpLocationState {
   localCwd: string;
   remoteCwd: string;
   localHome: string;
@@ -9,7 +9,7 @@ export interface SftpLocationState {
   remoteFwd: string[];
 }
 
-export type SftpLocationPatch = Partial<SftpLocationState>;
+type SftpLocationPatch = Partial<SftpLocationState>;
 
 const locations = new Map<string, SftpLocationState>();
 

@@ -87,7 +87,7 @@ function benchDisplayTitle(raw: string): string {
 }
 
 /** 终端列表里跨主机分屏的分组名。旧数据里的「工作台」迁过来后用这个名字。 */
-export const SPLIT_TITLE = "分屏";
+const SPLIT_TITLE = "分屏";
 
 export interface PersistedDesk {
   id: string;
@@ -98,7 +98,7 @@ export interface PersistedDesk {
 }
 
 /** 多台主机，或标题已是工作台：独立工作台，不并进某台主机。 */
-export function isBenchLayout(item: { title: string; tree: SavedWorkspace["tree"] }): boolean {
+function isBenchLayout(item: { title: string; tree: SavedWorkspace["tree"] }): boolean {
   if (isDefaultBenchTitle(item.title)) return true;
   return new Set(hostsInTree(item.tree)).size > 1;
 }

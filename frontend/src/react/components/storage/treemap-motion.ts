@@ -1,9 +1,9 @@
 import type { TreemapTile } from "./treemap-layout";
 
-export const TREEMAP_CHASE = 12;
-export const TREEMAP_HOVER = 18;
+const TREEMAP_CHASE = 12;
+const TREEMAP_HOVER = 18;
 
-export type DrawnTile = TreemapTile & {
+type DrawnTile = TreemapTile & {
   alpha: number;
   hover: number;
 };
@@ -21,7 +21,7 @@ type Slot = {
   grow: number;
 };
 
-export type TreemapMotion = {
+type TreemapMotion = {
   setTarget: (tiles: TreemapTile[]) => void;
   step: (
     dt: number,

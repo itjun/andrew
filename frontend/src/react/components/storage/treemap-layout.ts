@@ -21,7 +21,7 @@ const HEADER = 31;
 const PAD = 4;
 const MAX_TILES = 9000;
 
-export type TreemapRect = { x: number; y: number; w: number; h: number };
+type TreemapRect = { x: number; y: number; w: number; h: number };
 
 export type TreemapTile = {
   key: string;

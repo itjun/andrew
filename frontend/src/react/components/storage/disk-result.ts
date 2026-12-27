@@ -5,7 +5,7 @@ export type DiskSnapshot = {
   time: number;
   elapsed: number;
 };
-export type Change = { path: string; amount: number; label?: string };
+type Change = { path: string; amount: number; label?: string };
 
 // 短扫描和旧版 Agent 可能只返回完整树。仅本轮第一次有树可画时逐层展开。
 export function remoteDiskMotion(

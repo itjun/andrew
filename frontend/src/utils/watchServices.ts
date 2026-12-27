@@ -11,9 +11,9 @@ export const WATCH_SERVICE_ORDER = [
 
 export type WatchServiceName = (typeof WATCH_SERVICE_ORDER)[number];
 
-export type WatchServiceGroupKey = "pro" | "private" | "other";
+type WatchServiceGroupKey = "pro" | "private" | "other";
 
-export interface WatchServiceMeta {
+interface WatchServiceMeta {
   name: WatchServiceName;
   /** 展示名；默认与 name 相同 */
   label: string;

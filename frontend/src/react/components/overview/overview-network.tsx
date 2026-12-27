@@ -24,7 +24,7 @@ export function OverviewNetwork({ details, notice, children, publicIP, location 
         </h2>
       </div>
       {notice}
-      <div className={`local-summary-interfaces ${overviewLayout.panel} grid grid-cols-[repeat(auto-fit,minmax(min(100%,202px),1fr))] gap-5.5 bg-sidebar @max-[931px]/local-summary:has-[>:nth-child(4)]:grid-cols-2 @max-[441px]/local-summary:grid-cols-[1fr]!`}>
+      <div className={`${overviewLayout.panel} grid grid-cols-[repeat(auto-fit,minmax(min(100%,202px),1fr))] gap-5.5 bg-sidebar @max-[931px]/local-summary:has-[>:nth-child(4)]:grid-cols-2 @max-[441px]/local-summary:grid-cols-[1fr]!`}>
         {children}
         <OverviewInterface icon={Globe} label="公网 IP" addresses={publicIP}
           extra={displayLocation ? <span data-tip={location}>{displayLocation}</span> : null}>

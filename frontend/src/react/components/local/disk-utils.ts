@@ -12,9 +12,9 @@ export function formatLocalDiskInfo(disk: localsys.DiskInfo): string {
 }
 
 /** 外置硬盘最多展示数量 */
-export const MAX_EXTERNAL_DISKS = 16;
+const MAX_EXTERNAL_DISKS = 16;
 
-export type DiskSummaryItem = {
+type DiskSummaryItem = {
   key: string;
   label: string;
   total: number;
@@ -24,7 +24,7 @@ export type DiskSummaryItem = {
   scope: "disk" | "mount";
 };
 
-export function isExternalMountPath(mount?: string | null): boolean {
+function isExternalMountPath(mount?: string | null): boolean {
   const m = (mount || "").trim();
   if (!m.startsWith("/Volumes/")) return false;
   if (m === "/Volumes/Recovery") return false;
@@ -36,7 +36,7 @@ export function isExternalMountPath(mount?: string | null): boolean {
  * Linux 桌面环境自动挂载的外置盘（U 盘 / 移动硬盘）：
  * /media/<用户>/<卷名>（GNOME 新版）或 /run/media/<用户>/<卷名>（KDE / 老版）。
  */
-export function isLinuxExternalMountPath(mount?: string | null): boolean {
+function isLinuxExternalMountPath(mount?: string | null): boolean {
   const m = (mount || "").trim();
   const prefix = m.startsWith("/run/media/") ? "/run/media/" : m.startsWith("/media/") ? "/media/" : "";
   if (!prefix) return false;
@@ -46,7 +46,7 @@ export function isLinuxExternalMountPath(mount?: string | null): boolean {
   return parts.length >= 1 && parts.length <= 2 && parts.every((part) => part.length > 0);
 }
 
-export function diskMountLabel(d: localsys.DiskInfo): string {
+function diskMountLabel(d: localsys.DiskInfo): string {
   const m = (d.mount || "").trim();
   if (isExternalMountPath(m)) {
     const name = m.slice("/Volumes/".length);

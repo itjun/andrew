@@ -10,15 +10,15 @@ const CHART_GRAIN_SEC = 5;
 const WINDOW = 100;
 
 /** 单值曲线点：CPU 为百分比，负载为 load1 */
-export type ValuePoint = { time: string; at: number; value: number };
+type ValuePoint = { time: string; at: number; value: number };
 /** 内存曲线点：已用与交换已用，单位字节 */
-export type MemPoint = { time: string; at: number; used: number; swap: number };
+type MemPoint = { time: string; at: number; used: number; swap: number };
 /** 读写速率，单位 KB/s（与远端监控一致，配 formatRateKBps / binaryAxis(-1)） */
-export type IOPoint = { time: string; read: number; write: number };
+type IOPoint = { time: string; read: number; write: number };
 /** 网络收发速率，单位 KB/s */
-export type NetPoint = { time: string; rx: number; tx: number };
+type NetPoint = { time: string; rx: number; tx: number };
 
-export type LocalMetricsState = {
+type LocalMetricsState = {
   overview: localsys.Overview | null;
   error: string | null;
   sampledAt: number;

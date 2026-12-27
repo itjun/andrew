@@ -2,13 +2,13 @@ import * as RadioPrimitive from "@radix-ui/react-radio-group";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/react/lib/utils";
 
-export type RadioOption<T extends string> = {
+type RadioOption<T extends string> = {
   value: T;
   label: ReactNode;
   disabled?: boolean;
 };
 
-export function RadioGroupItem({ className, ...props }: ComponentProps<typeof RadioPrimitive.Item>) {
+function RadioGroupItem({ className, ...props }: ComponentProps<typeof RadioPrimitive.Item>) {
   return (
     <RadioPrimitive.Item
       data-slot="radio-group-item"

@@ -39,7 +39,7 @@ import { globalAlertBands, type AlertBands } from "@/utils/alert-bands";
 const ruleFieldsClass = "mt-4 grid max-w-[820px] grid-cols-[110px_minmax(0,1fr)] items-center gap-4 text-[14px] @max-[641px]/notify-content:grid-cols-[90px_minmax(0,1fr)] @max-[641px]/notify-content:gap-3";
 
 const LEVELS: AlertStartLevel[] = ["warn", "danger"];
-export function toggleNotifyKind(
+function toggleNotifyKind(
   kind: AlertContentKind,
   enabled: boolean,
   current: AlertContentKind[],

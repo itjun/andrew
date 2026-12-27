@@ -19,7 +19,7 @@ const checkboxVariants = cva("group relative", {
 });
 
 type ChangeHandler = (checked: boolean) => void;
-export type CheckboxProps = Omit<ComponentProps<"button">, "type" | "defaultChecked" | "onChange" | "ref"> &
+type CheckboxProps = Omit<ComponentProps<"button">, "type" | "defaultChecked" | "onChange" | "ref"> &
   VariantProps<typeof checkboxVariants> & {
     checked: boolean;
     indeterminate?: boolean;

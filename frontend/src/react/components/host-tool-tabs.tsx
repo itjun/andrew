@@ -10,8 +10,8 @@ import { HOST_TOOLS, useSession, type Tool } from "@/react/state/session";
 import { measuredToolIndices } from "@/utils/toolOverflow";
 
 // 可见标签和离屏量尺共用同一套尺寸。字号变更后，溢出菜单立即按实测宽度重新分配。
-const toolTab = "workbench-tab relative flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center px-3 text-[length:var(--app-font-size,14px)] whitespace-nowrap text-muted transition-[color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
-const moreTab = "workbench-more flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[length:var(--app-font-size,14px)] text-muted transition-[color,background-color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
+const toolTab = "relative flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center px-3 text-[length:var(--app-font-size,14px)] whitespace-nowrap text-muted transition-[color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
+const moreTab = "flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[length:var(--app-font-size,14px)] text-muted transition-[color,background-color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
 const inactiveTab = "hover:bg-item-hover hover:text-ink active:bg-item-hover active:text-ink";
 
 export function HostToolTabs() {

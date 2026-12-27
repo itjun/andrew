@@ -23,7 +23,7 @@ const TEXT_NAMES = new Set([
 ]);
 
 /** 按文件名判断能否当文本预览。压缩包、图片等不打开预览。 */
-export function isTextFileName(name: string): boolean {
+function isTextFileName(name: string): boolean {
   const lower = name.trim().toLowerCase();
   if (!lower || lower === "." || lower === "..") return false;
   if (TEXT_NAMES.has(lower)) return true;

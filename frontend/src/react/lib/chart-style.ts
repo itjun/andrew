@@ -32,7 +32,7 @@ export function chartPalette(mode?: PaletteMode) {
 }
 
 /** 渐变相对曲线实际面积；阈值位置按真实数值换算，不改变数据和纵轴。 */
-export function trendArea(color: string, peak = 0, bands?: UsageBands, mode?: PaletteMode) {
+function trendArea(color: string, peak = 0, bands?: UsageBands, mode?: PaletteMode) {
   const palette = chartPalette(mode);
   const peakOpacity = 0.28;
   const alpha = (value: string, opacity: number) => chartColor.modifyAlpha(value, opacity);

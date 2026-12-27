@@ -15,7 +15,7 @@ export type SunburstNode = {
   children?: SunburstNode[] | null;
 };
 
-export type SunburstSegKind = "node" | "group" | "free";
+type SunburstSegKind = "node" | "group" | "free";
 
 export type SunburstSeg = {
   key: string;

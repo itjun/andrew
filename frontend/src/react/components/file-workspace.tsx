@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { TextFileList, TextPage, TextViewTabs } from "./text-reader";
 
-export const NGINX_VIEWS = [
+const NGINX_VIEWS = [
   { key: "config", label: "配置" },
   { key: "nginx_access", label: "访问日志" },
   { key: "nginx_error", label: "错误日志" },

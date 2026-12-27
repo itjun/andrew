@@ -154,18 +154,12 @@ function matchDistro(osRelease?: string): DistroMeta | undefined {
 
 export function DistroBadge({
   osRelease,
-  size = 20,
   boxSize,
-  title,
   fallback,
   isTooltipEnabled = true,
 }: {
   osRelease?: string;
-  /** 图标边长；无 boxSize 时外框与 SVG 同为 size */
-  size?: number;
-  /** 直接指定占位边长（紧凑列表用）；设置后忽略 size，SVG 铺满外框 */
   boxSize?: number;
-  title?: string;
   /** 未识别发行版时可指定占位图标，其他页面沿用原有默认值。 */
   fallback?: import("react").ReactElement;
   isTooltipEnabled?: boolean;
@@ -173,8 +167,8 @@ export function DistroBadge({
   const distro = matchDistro(osRelease);
   if (!distro && fallback) return fallback;
   const meta = distro ?? UBUNTU;
-  const side = boxSize ?? size;
-  const label = title || meta.name;
+  const side = boxSize ?? 20;
+  const label = meta.name;
 
   return (
     <span

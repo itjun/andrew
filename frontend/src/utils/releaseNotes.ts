@@ -103,7 +103,7 @@ export function parseReleaseNotes(source: string): ReleaseBlock[] {
   return blocks;
 }
 
-export function parseInline(input: string): InlineNode[] {
+function parseInline(input: string): InlineNode[] {
   const nodes: InlineNode[] = [];
   let buffer = "";
   let index = 0;

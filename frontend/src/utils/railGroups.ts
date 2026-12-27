@@ -1,7 +1,7 @@
 /** 手动打开的分组是不可拆开的排序块；只打开主机时不带出分组。主机归属以当前配置为准。 */
 export type RailGroup = { kind: "group"; id: string; key: string; hosts: string[] };
-export type RailHost = { kind: "host"; name: string };
-export type RailItem = RailGroup | RailHost;
+type RailHost = { kind: "host"; name: string };
+type RailItem = RailGroup | RailHost;
 export type RailDrop = { key: string; before: boolean };
 
 const GROUP_KEY_PREFIX = "group:";

@@ -17,7 +17,7 @@ export function ResourceRing({ value, label, valueText, children, tone, classNam
   const percent = reading / max * 100;
   const color = `var(--meter-${tone || usageTone(percent)})`;
   return (
-    <div data-slot="resource-ring" className={cn("resource-ring relative size-[144px] shrink-0", className)} role={isKnown ? "meter" : undefined}
+    <div data-slot="resource-ring" className={cn("relative size-[144px] shrink-0", className)} role={isKnown ? "meter" : undefined}
       aria-label={label} aria-valuemin={isKnown ? 0 : undefined}
       aria-valuemax={isKnown ? max : undefined} aria-valuenow={isKnown ? reading : undefined}
       aria-valuetext={isKnown ? valueText : undefined}>

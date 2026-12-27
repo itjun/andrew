@@ -9,7 +9,7 @@ export function formatErr(e: unknown): string {
 }
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
-export type ByteUnit = (typeof BYTE_UNITS)[number];
+type ByteUnit = (typeof BYTE_UNITS)[number];
 
 export function formatBytes(bytes: number, decimals = 1): string {
   if (!bytes || bytes <= 0) return "0 B";

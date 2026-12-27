@@ -11,7 +11,7 @@ export type AlertEvent = alerthistory.Event;
  * - unclosed：没收到回落（面板重启前触发，或之后同类又触发过），不再算进行中
  * - notice：证书等单次提醒
  */
-export type IncidentStatus = "active" | "resolved" | "unclosed" | "notice";
+type IncidentStatus = "active" | "resolved" | "unclosed" | "notice";
 
 export type Incident = {
   id: string;

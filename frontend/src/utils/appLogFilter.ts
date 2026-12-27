@@ -9,7 +9,7 @@ const HEADER = new RegExp(String.raw`^\s*(?:(?:\[[^\]\r\n]*\]|${TIMESTAMP}|\d{2}
 const RECORD_START = new RegExp(String.raw`^\s*\[?(?:${TIMESTAMP}|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)`);
 const ANSI = /\x1b\[[0-9;]*m/g;
 
-export interface AppLogRecord {
+interface AppLogRecord {
   level: AppLogLevel;
   text: string;
 }

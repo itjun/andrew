@@ -1,6 +1,6 @@
 import catalog from "../assets/file-icons/catalog.json";
 
-export type FileIconName = keyof typeof catalog.icons;
+type FileIconName = keyof typeof catalog.icons;
 export type FileIconKind = FileIconName | "folder";
 const names = new Map<string, string>(Object.entries(catalog.names));
 const extensions = new Map<string, string>(Object.entries(catalog.extensions));

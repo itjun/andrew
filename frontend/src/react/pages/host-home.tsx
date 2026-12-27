@@ -899,7 +899,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     );
   }
 
-  const summaryValues = "host-home-summary-values flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] leading-5 text-muted tabular-nums [&_span]:whitespace-nowrap [&_strong]:text-[14px] [&_strong]:font-semibold [&_span:not([data-tone])_strong]:text-ink";
+  const summaryValues = "flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] leading-5 text-muted tabular-nums [&_span]:whitespace-nowrap [&_strong]:text-[14px] [&_strong]:font-semibold [&_span:not([data-tone])_strong]:text-ink";
 
   function renderHighlightCount(id: HostCardHighlight, label: string, count: number, tone: "warn" | "danger" | "info") {
     const isActive = highlight === id;
@@ -929,7 +929,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
 
   return (
     <div
-      className={`host-home-page [--gap-card:12px] [--gap-section:12px] [--spacing-section:12px] flex h-full min-h-0 flex-col ${dragItem ? "select-none cursor-grabbing! **:cursor-grabbing!" : ""}`}
+      className={`[--gap-card:12px] [--gap-section:12px] [--spacing-section:12px] flex h-full min-h-0 flex-col ${dragItem ? "select-none cursor-grabbing! **:cursor-grabbing!" : ""}`}
       onContextMenu={(event) => {
         const el = (event.target as HTMLElement).closest(
           "[data-group-head], [data-host-row], .host-home-toolbar, button, input, textarea",

@@ -14,12 +14,11 @@ const detailLayout = cn(
 );
 
 /** 概览的点击详情：沿用浮层定位、外点和 Esc 关闭，不在悬停时遮挡读数。 */
-export function OverviewDetails({ label, trigger, children, className = "", popupClassName = "" }: {
+export function OverviewDetails({ label, trigger, children, className = "" }: {
   label: string;
   trigger: ReactNode;
   children: ReactNode;
   className?: string;
-  popupClassName?: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
@@ -32,7 +31,7 @@ export function OverviewDetails({ label, trigger, children, className = "", popu
       {trigger}
     </Button>
     <Popup id={id} aria-label={label} open={isOpen} anchorRef={anchor} onClose={() => setIsOpen(false)}
-      prefer="right" gap={10} className={`local-summary-popup w-[clamp(272px,25vw,320px)] max-w-[calc(100vw-16px)] ${popupClassName}`}
+      prefer="right" gap={10} className="w-[clamp(272px,25vw,320px)] max-w-[calc(100vw-16px)]"
       onOpenAutoFocus={event => {
         event.preventDefault();
         if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true });

@@ -11,7 +11,7 @@ import { filterHostChoices, hostShortcut, isDialogBusy, stepHostChoice } from "@
 import { captureHostPreview, type HostPreview } from "@/react/lib/host-preview";
 import { HOST_TOOLS, useSession } from "@/react/state/session";
 
-const previewFrame = "host-switch-preview relative aspect-[16/10] overflow-hidden rounded-control border border-line bg-surface";
+const previewFrame = "relative aspect-[16/10] overflow-hidden rounded-control border border-line bg-surface";
 
 type Picker = { mode: "open" | "switch"; selected: string } | null;
 
@@ -170,7 +170,7 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
   }, [picker?.mode, picker?.selected]);
 
   return <Dialog open={!!picker} onOpenChange={(isOpen) => { if (!isOpen) close(); }}>
-    <DialogContent className={cn("host-navigator flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "w-[min(780px,calc(100vw-32px))]" : "max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
+    <DialogContent className={cn("flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "w-[min(780px,calc(100vw-32px))]" : "max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
       aria-describedby={undefined}
       onOpenAutoFocus={(event) => { event.preventDefault(); if (pickerRef.current?.mode === "open") input.current?.focus(); else list.current?.focus(); }}
       onCloseAutoFocus={(event) => { event.preventDefault(); if (previousFocus.current?.isConnected) previousFocus.current.focus(); }}>

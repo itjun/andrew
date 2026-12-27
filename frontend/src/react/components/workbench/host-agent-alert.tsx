@@ -43,7 +43,7 @@ function AgentAlert({ issue, version, latest, isInstalling, onCheck }: AlertProp
       transition={isReduced ? { duration: 0 } : {
         height: cardSpring, opacity: { duration: MOTION_MS.base / 1000, ease: [0, 0, 0.15, 1] },
       }}>
-      <motion.section className={`remote-agent-info ${overviewLayout.panel} ${overviewLayout.facts} mt-3 flex items-center gap-4.5 @min-[1100px]/local-summary:gap-6 @max-[800px]/local-summary:grid @max-[800px]/local-summary:grid-cols-[minmax(0,1fr)_auto] @max-[800px]/local-summary:gap-x-3.5 @max-[800px]/local-summary:gap-y-(--gap-card) @max-[351px]/local-summary:grid-cols-[1fr]`} aria-label="Agent 版本"
+      <motion.section className={`${overviewLayout.panel} ${overviewLayout.facts} mt-3 flex items-center gap-4.5 @min-[1100px]/local-summary:gap-6 @max-[800px]/local-summary:grid @max-[800px]/local-summary:grid-cols-[minmax(0,1fr)_auto] @max-[800px]/local-summary:gap-x-3.5 @max-[800px]/local-summary:gap-y-(--gap-card) @max-[351px]/local-summary:grid-cols-[1fr]`} aria-label="Agent 版本"
         initial={isReduced ? false : { y: 12 }} animate={{ y: 0 }}
         transition={isReduced ? { duration: 0 } : cardSpring}>
         <h2 className="text-[15px] font-semibold">Agent</h2>

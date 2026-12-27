@@ -10,14 +10,14 @@ import { detectAppOs, type AppOs } from "@/react/lib/platform";
 
 export type FontKind = "sans" | "mono";
 
-export type FontOption = { label: string; value: string };
+type FontOption = { label: string; value: string };
 
 /** 与 globals.css 里 --font-sans 的栈保持一致（Mac 优先，后面接 Windows / Linux 的字体） */
-export const SYSTEM_SANS_STACK =
+const SYSTEM_SANS_STACK =
   '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Helvetica Neue", Arial, system-ui, sans-serif';
 
 /** 与 globals.css 里 --font-mono 回落值的栈保持一致 */
-export const SYSTEM_MONO_STACK =
+const SYSTEM_MONO_STACK =
   'ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace';
 
 function systemStack(kind: FontKind): string {

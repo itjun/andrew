@@ -4,7 +4,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 
 export type GroupSortValue = string | number | null;
 
-export interface FitColumn {
+interface FitColumn {
   key: string;
   /** 内容完整显示所需宽度 */
   natural: number;

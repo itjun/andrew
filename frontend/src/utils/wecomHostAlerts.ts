@@ -19,7 +19,7 @@ const firedWecom = new Set<string>();
 const firedLocal = new Map<string, string>();
 
 /** 告警类型：资源四类 + 连接（conn 仅本地通知，不发企微） */
-export type HostWecomKind = (typeof ALL_ALERT_KINDS)[number] | "conn";
+type HostWecomKind = (typeof ALL_ALERT_KINDS)[number] | "conn";
 
 function kindLabel(kind: HostWecomKind): string {
   if (kind === "conn") return "连接";

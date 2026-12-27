@@ -24,7 +24,6 @@ export type MeterProps = {
   /** auto 时用的占比分档；缺省走全局默认 */
   bands?: UsageBands;
   className?: string;
-  title?: string;
 };
 
 function resolveTone(value: number, tone: MeterTone, bands?: UsageBands): UsageTone {
@@ -49,7 +48,6 @@ export function Meter({
   tone = "auto",
   bands,
   className,
-  title,
 }: MeterProps) {
   const hasValue = typeof value === "number" && Number.isFinite(value);
   let percent = 0;
@@ -88,7 +86,6 @@ export function Meter({
       aria-valuemin={hasValue ? 0 : undefined}
       aria-valuemax={hasValue ? 100 : undefined}
       aria-valuetext={hasValue ? text ?? undefined : undefined}
-      data-tip={title}
     >
       <span className="inline-flex min-w-0 flex-[1_1_64px] items-center gap-0.5" aria-hidden="true">
         {cells}

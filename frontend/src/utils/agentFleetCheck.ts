@@ -1,6 +1,6 @@
 import type { agentcli } from "@/api";
 
-export type AgentRepair = "install" | "upgrade" | "none";
+type AgentRepair = "install" | "upgrade" | "none";
 
 /** 安装状态明确时，服务、通信或版本异常均可尝试处理。 */
 export function agentRepairFor(report: agentcli.CheckReport, latestVersion: string): AgentRepair {

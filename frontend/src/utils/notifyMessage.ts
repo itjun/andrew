@@ -7,7 +7,7 @@ import type { NotifyContentField } from "@/react/state/settings";
 import { LEVEL_LABEL, type AlertStartLevel } from "@/utils/alerts";
 
 /** 持续时长：45 秒 / 25 分钟 / 2 小时 10 分 */
-export function formatDuration(ms: number): string {
+function formatDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s} 秒`;
   const m = Math.floor(s / 60);
@@ -30,7 +30,7 @@ export type NotifyTextParts = {
   service?: string;
 };
 
-export type NotifyLine = { label: string; value: string };
+type NotifyLine = { label: string; value: string };
 
 export type NotifyMessage = {
   title: string;

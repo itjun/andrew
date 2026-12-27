@@ -13,7 +13,6 @@ export function Page({
   actions,
   toolbar,
   children,
-  dark = false,
   flush = false,
   onRefresh,
   refreshing = false,
@@ -26,7 +25,6 @@ export function Page({
   /** 内容区顶部工具行（路径提示等），本机 / 主机页都显示在页内，不进通栏 */
   toolbar?: ReactNode;
   children: ReactNode;
-  dark?: boolean;
   /** 左右分栏等需要贴边铺满时关掉内边距 */
   flush?: boolean;
   /** 当前页面的刷新动作，由 ⌘R / Ctrl+R 调用。 */
@@ -45,7 +43,6 @@ export function Page({
   const session = useSession();
   const isLocalWorkspace = !session.settingsOpen && session.workspace === "local";
   const isHostWorkspace = isLocalWorkspace || (!session.settingsOpen && session.workspace === "remote" && !!session.activeHost);
-  const padded = !flush && !dark;
   // 本机 B 区已标明当前项，C 区默认不重复标题；远程 / 设置仍显示。
   const inlineTitle =
     heading === false
@@ -65,7 +62,7 @@ export function Page({
         className={cn(
           "uiux-page-tools drag-region flex min-h-8 min-w-0 shrink-0 flex-wrap items-center gap-3 pb-3",
           toolsDivider && "border-b border-line",
-          !padded && "px-[var(--gap-card)] pt-[var(--gap-card)]",
+          flush && "px-[var(--gap-card)] pt-[var(--gap-card)]",
         )}
         data-divider={toolsDivider ? undefined : "false"}
       >
@@ -77,7 +74,7 @@ export function Page({
 
   return (
     <div className="flex h-full data-device:[&_th]:whitespace-nowrap min-h-0 min-w-0 flex-col text-ink" data-device={isHostWorkspace || undefined}>
-      {padded ? null : inlineToolbar}
+      {flush && inlineToolbar}
       <div
         data-table-viewport=""
         role={scrollLabel ? "region" : undefined}
@@ -85,13 +82,12 @@ export function Page({
         tabIndex={scrollLabel ? 0 : undefined}
         className={cn(
           "@container/page-content content-float flex min-w-0 flex-1 flex-col",
-          dark && "bg-graphite text-graphite-text",
           /* 默认内容区四周 16px 安全边距，子元素间隙走 --gap-card；区块分段由页面用 gap-section（docs/design/specification.md §4.1 / §4.2） */
-          padded && "gap-card p-4",
+          !flush && "gap-card p-4",
           scrollLabel && "outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
         )}
       >
-        {padded ? inlineToolbar : null}
+        {!flush && inlineToolbar}
         {children}
       </div>
     </div>

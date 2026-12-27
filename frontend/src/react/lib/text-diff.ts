@@ -1,6 +1,6 @@
 import { lcs } from "fast-myers-diff";
 
-export type TextDiffLine = {
+type TextDiffLine = {
   kind: "same" | "removed" | "added";
   text: string;
   beforeLine?: number;

@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/react/lib/utils";
 import { Label } from "./label";
 
-export type SwitchProps = Omit<ComponentProps<typeof SwitchPrimitive.Root>, "onChange" | "defaultChecked"> & {
+type SwitchProps = Omit<ComponentProps<typeof SwitchPrimitive.Root>, "onChange" | "defaultChecked"> & {
   checked: boolean;
   loading?: boolean;
   children?: ReactNode;

@@ -1,7 +1,7 @@
 import type { SunburstSeg } from "./sunburst-types";
 
-export const SUNBURST_CHASE = 11;
-export const SUNBURST_GROW = 2.6;
+const SUNBURST_CHASE = 11;
+const SUNBURST_GROW = 2.6;
 
 export type DrawnSeg = SunburstSeg & {
   alpha: number;
@@ -20,7 +20,7 @@ type Slot = {
   delay: number;
 };
 
-export type SunburstMotion = {
+type SunburstMotion = {
   setTarget: (segs: SunburstSeg[]) => void;
   step: (dt: number, snap: boolean) => { drawn: DrawnSeg[]; moving: boolean };
 };

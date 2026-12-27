@@ -284,7 +284,7 @@ function OverviewPage({ host }: { host: string }) {
 
   return (
     <Page heading={false} onRefresh={refreshAll} refreshing={isRefreshing}>
-      <div className={`${overviewLayout.root} remote-summary`}>
+      <div className={overviewLayout.root}>
         <HostWorkbenchHeader host={host} onContextMenu={openHostMenu} data={data} isUnavailable={collection.unavailable}
           status={<OverviewStatus text={status.text} tone={status.tone} />} />
         {collection.unavailable ? <HostConnectionFailure

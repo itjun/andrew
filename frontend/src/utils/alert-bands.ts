@@ -1,7 +1,7 @@
 import { USAGE_DANGER, USAGE_WARN, type UsageBands } from "@/react/lib/usage-tone";
 
 /** 磁盘可用空间 GB 分界（与占比分档一起解析） */
-export type DiskAvailBands = { warnGb: number; dangerGb: number };
+type DiskAvailBands = { warnGb: number; dangerGb: number };
 
 /** 一套完整告警分档：占比 + 磁盘可用 GB */
 export type AlertBands = UsageBands & DiskAvailBands;

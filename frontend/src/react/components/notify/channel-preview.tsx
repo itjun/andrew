@@ -9,7 +9,7 @@ import { hostAlertPayload } from "@/utils/alertNotify";
 import { LEVEL_LABEL } from "@/utils/alerts";
 import type { NotifyMessage } from "@/utils/notifyMessage";
 
-export type PreviewChannelState = {
+type PreviewChannelState = {
   system: boolean;
   inApp: boolean;
   wecom: boolean;
