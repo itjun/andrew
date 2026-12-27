@@ -1142,7 +1142,8 @@ function Kv({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }: {
+export function AppChartsDialog({ host, selectedService, isBun, onClose, onCloseAutoFocus, endAt }: {
+  onCloseAutoFocus?: (event: Event) => void;
   endAt?: number;
   host: string;
   selectedService: string;
@@ -1246,7 +1247,7 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, endAt }
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent aria-describedby={undefined} className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col overflow-hidden px-6 py-5">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} aria-describedby={undefined} className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col overflow-hidden px-6 py-5">
         <div className="flex shrink-0 items-center justify-between">
           <DialogTitle>{selectedService} 对照（{endAt ? "迁移前 1 小时" : "近 1 小时"}）</DialogTitle>
           <Button size="sm" variant="ghost" onClick={onClose}>关闭</Button>

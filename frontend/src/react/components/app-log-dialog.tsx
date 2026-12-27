@@ -21,10 +21,12 @@ export function AppLogDialog({
   host,
   row,
   onClose,
+  onCloseAutoFocus,
 }: {
   host: string;
   row: agentapi.JavaAppInstance | main.ComponentInstance;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const [lines, setLines] = useState(500);
   const [search, setSearch] = useState("");
@@ -64,7 +66,7 @@ export function AppLogDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col gap-3 overflow-hidden px-6 py-5">
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus} className="flex h-[80vh] max-h-[80vh] w-[80vw] max-w-[80vw] flex-col gap-3 overflow-hidden px-6 py-5">
         <div className="flex shrink-0 items-center justify-between gap-3">
           <DialogTitle>{isComponent ? row.name : row.service} 进程日志</DialogTitle>
           <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>

@@ -9,6 +9,7 @@ import { MessagesPage } from "@/react/components/notify/messages-page";
 import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
 import { HostContextMenu, type HostContextMenuState } from "@/react/components/host-context-menu";
 import { HostSetupDialogHost, openHostSetup } from "@/react/components/host-setup-dialog";
+import { AppStorePage } from "@/react/pages/host-appstore";
 import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
 import { AgentFleetCheckDialog } from "@/react/components/agent-fleet-check-dialog";
 import { RunLogPage } from "@/react/components/local/run-log-page";
@@ -66,6 +67,7 @@ declare const window: Window & {
   scanLarge: (host: string, root: string, limit: number) => Promise<unknown>;
   stopLarge: (host: string, root: string) => Promise<void>;
   copySetup: (text: string) => Promise<void>;
+  copyPrompt: (text: string) => Promise<void>;
   setupStart: typeof api.startHostSetup;
   setupTask: typeof api.getZshSetup;
   setupManual: typeof api.prepareHostSetupCommand;
@@ -127,8 +129,8 @@ const javaInstance = {
 };
 const params = new URLSearchParams(location.search);
 if (params.has("platform")) Object.defineProperty(navigator, "platform", { configurable: true, value: params.get("platform") });
-if (params.has("copy") || params.has("setup")) {
-  const write = params.has("setup") ? window.copySetup : window.writeClipboard;
+if (params.has("copy") || params.has("setup") || params.has("instances")) {
+  const write = params.has("instances") ? window.copyPrompt : params.has("setup") ? window.copySetup : window.writeClipboard;
   setTransport({
     call: async (object, _method, _window, args) => {
       if (object === objectNames.Clipboard) await write(args.text);
@@ -259,6 +261,22 @@ if (params.has("setup")) {
     inspectZsh: async () => ({ supported: true, privileged: !params.has("manual"), user: "demo", manager: "apt-get" }),
     startHostSetup: window.setupStart, getZshSetup: window.setupTask,
     prepareHostSetupCommand: window.setupManual,
+  });
+}
+if (params.has("instances")) {
+  Object.assign(api, {
+    listAppStoreItems: async () => ({
+      supported: true, os: "Linux", arch: "amd64",
+      items: [{ id: "nginx", name: "Nginx", category: "server", summary: "HTTP", installed: "installed", installedMethods: ["apt"] }],
+    }),
+    componentSnapshot: async () => ({
+      instances: Array.from({ length: 100 }, (_, index) => ({
+        component: "nginx", project: "nginx", name: "service-" + index, pid: index + 1, start: "77", status: "running",
+        cpu: 1, rss: 50000, entry: "/apps/demo-" + index, workDir: "/apps", ports: ["8080"], watchService: "demo-web",
+      })),
+    }),
+    componentDetail: async () => ({}),
+    componentLog: async () => ({ content: "demo" }),
   });
 }
 if (params.has("fleetCheck")) {
@@ -510,6 +528,7 @@ function Fixture() {
     <button onClick={() => openHostSetup("demo.invalid")}>打开初始化</button>
     <HostSetupDialogHost />
   </>;
+  if (params.has("instances")) return <AppStorePage host="demo.invalid" />;
   if (params.has("singleAgent")) return <AgentCheckDialog host="qa-host" onClose={() => setFocus("closed")} />;
   if (params.has("fleetCheck")) return focus ? null : <AgentFleetCheckDialog
     latestVersion="1.0" hosts={Array.from({ length: 500 }, (_, i) => "qa-" + i)} onClose={() => setFocus("closed")} />;

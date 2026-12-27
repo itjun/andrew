@@ -113,7 +113,7 @@ export function SimpleRows({
                   : "h-table-row border-b border-line")
               }
               onClick={onRowClick ? () => onRowClick(row.id) : undefined}
-              {...(onRowContextMenu && rowMenu(position => onRowContextMenu(row.id, position), !!onRowClick))}
+              {...(onRowContextMenu && rowMenu(position => onRowContextMenu(row.id, position), onRowClick ? "action" : "row"))}
             >
               {indexed && (
                 <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">

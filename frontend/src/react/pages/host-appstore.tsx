@@ -1,3 +1,4 @@
+import { rowMenu, type MenuPosition } from "@/react/components/ui/action-menu";
 import { Sheet, SheetPanel } from "@/react/components/ui/sheet";
 import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
@@ -20,7 +21,7 @@ import { MOTION_MS } from "@/react/lib/motion";
 import { cardSpring, useReducedMotionPreference } from "@/react/lib/card-motion";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useSession } from "@/react/state/session";
-import { copyText } from "@/utils/clipboard";
+import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { componentView, filterInstances, instanceKey, instancePath, javaSamples, listenPorts, type ProcessSample, uninstallPrompt, type ComponentView, type Instance } from "@/utils/componentMonitor";
 import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
 import { getSftpLocation, saveSftpLocation } from "@/utils/sftpLocationState";
@@ -170,7 +171,8 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   children: ReactNode;
 }) {
   const [filter, setFilter] = useState("");
-  const [menu, setMenu] = useState<{ key: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<(MenuPosition & { key: string }) | null>(null);
+  const trigger = useRef<HTMLTableRowElement | null>(null);
   const [dialog, setDialog] = useState<{ kind: "process" | "logs" | "charts"; row: Instance } | null>(null);
   const rows = useMemo(() => [...item.groups.values()].flat(), [item.groups]);
   const colors = useMemo(() => serviceNameColors(rows.map((row) => ({ service: row.name }))), [rows]);
@@ -178,6 +180,12 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   const target = menu && filtered.find((row) => instanceKey(row) === menu.key);
   const isDocker = item.id === "docker";
   const label = isDocker ? "容器名称" : item.isRuntime ? "应用名称" : "实例名称";
+
+  function restoreRow(event: Event) {
+    if (!trigger.current?.isConnected || document.activeElement !== document.body) return;
+    event.preventDefault();
+    trigger.current.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     if (menu && !target) setMenu(null);
@@ -222,24 +230,17 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
               ))}
             </TableRow>
           </TableHeader>
-          <VirtualTableBody rows={filtered} colSpan={9}>
+          <VirtualTableBody rows={filtered} colSpan={9} focusableRows="all">
             {(row, i, measure) => {
               const key = instanceKey(row);
               const path = instancePath(row);
               return (
-                <TableRow {...measure} key={key} tabIndex={0} aria-haspopup="menu" aria-expanded={menu?.key === key}
+                <TableRow {...measure} key={key} aria-expanded={menu?.key === key}
                   className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected aria-expanded:hover:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    event.currentTarget.focus({ preventScroll: true });
-                    setMenu({ key, x: event.clientX, y: event.clientY });
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-                    event.preventDefault();
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setMenu({ key, x: rect.left + 56, y: rect.bottom });
-                  }}>
+                  {...rowMenu((position, element) => {
+                    trigger.current = element;
+                    setMenu({ key, ...position });
+                  }, "context")}>
                   <TableCell className="px-3 text-xs text-muted">{i + 1}</TableCell>
                   <TableCell className="px-3">
                     <div className="flex items-center gap-1.5">
@@ -274,7 +275,7 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
       </>}
       {dialog?.kind === "process" && (
         <Dialog open onOpenChange={(open) => { if (!open) setDialog(null); }}>
-          <DialogContent aria-describedby={undefined} className="w-[min(640px,calc(100vw-32px))]">
+          <DialogContent onCloseAutoFocus={restoreRow} aria-describedby={undefined} className="w-[min(640px,calc(100vw-32px))]">
             <div className="flex items-center justify-between">
               <DialogTitle>进程信息</DialogTitle>
               <Button variant="ghost" size="sm" aria-label="关闭" onClick={() => setDialog(null)}><X size={16} /></Button>
@@ -283,9 +284,9 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
           </DialogContent>
         </Dialog>
       )}
-      {dialog?.kind === "logs" && <AppLogDialog host={host} row={dialog.row} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "logs" && <AppLogDialog host={host} row={dialog.row} onCloseAutoFocus={restoreRow} onClose={() => setDialog(null)} />}
       {dialog?.kind === "charts" && dialog.row.component !== "java" && dialog.row.watchService && (
-        <AppChartsDialog host={host} selectedService={dialog.row.watchService}
+        <AppChartsDialog host={host} selectedService={dialog.row.watchService} onCloseAutoFocus={restoreRow}
           isBun={dialog.row.component === "bun" || dialog.row.component === "node"} onClose={() => setDialog(null)} />
       )}
     </Page>
@@ -379,8 +380,7 @@ function HostComponents({ host }: { host: string }) {
       if (kind === "website" && current.website) {
         await api.openExternalURL(current.website);
       } else if (kind === "copy") {
-        await copyText(uninstallPrompt(current, data.os, data.arch));
-        flash.showToast("已复制卸载提示词，可粘贴给 AI");
+        await copyWithFeedback(uninstallPrompt(current, data.os, data.arch), flash, "已复制卸载提示词，可粘贴给 AI", formatErr);
       }
     } catch (error) {
       flash.showError(formatErr(error));

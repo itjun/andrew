@@ -1301,6 +1301,53 @@ async function checkNavigation(page, origin, theme, engine) {
   }
 }
 
+async function checkComponentMenu(page, url) {
+  const copies = await capture(page, "copyPrompt");
+  await page.goto(url + "?instances");
+  await page.getByRole("button", { name: /Nginx/ }).click();
+  const copy = page.getByRole("button", { name: "复制 AI 卸载提示词" });
+  await copy.evaluate(el => { el.click(); el.click(); });
+  const prompt = await copies.at(0);
+  assert.match(prompt.args[0], /Linux.*Nginx/);
+  assert.equal(copies.calls.length, 1);
+  assert(await copy.isDisabled());
+  prompt.resolve();
+  await page.getByText("已复制卸载提示词，可粘贴给 AI").waitFor();
+  await page.getByRole("button", { name: "查看服务实例" }).click();
+  const row = page.getByRole("row").filter({ has: page.getByText("service-2", { exact: true }) });
+  await row.focus();
+  const menu = page.getByRole("menu");
+  const active = page.locator('[role="menuitem"]:focus');
+  for (const [index, label] of ["进程信息", "应用日志", "监控曲线"].entries()) {
+    await row.press("Shift+F10");
+    await menu.waitFor();
+    assert.equal(await active.textContent({ timeout: 1500 }), "进程信息");
+    for (let i = 0; i < index; i++) {
+      const previous = await active.textContent();
+      await page.keyboard.press("ArrowDown");
+      await active.filter({ hasNotText: previous }).waitFor();
+    }
+    assert.equal(await active.textContent(), label);
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await dialog.locator(":focus").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await row.and(page.locator(":focus")).waitFor({ timeout: 1500 });
+  }
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "进程信息" }).click();
+  await page.getByRole("dialog", { name: "进程信息" }).getByRole("button", { name: "关闭", exact: true }).click();
+  await row.and(page.locator(":focus")).waitFor({ timeout: 1500 });
+  await page.locator("[data-table-viewport]").last().evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.getByText("service-99", { exact: true }).waitFor();
+  assert(await row.evaluate(el => el === document.activeElement), "虚拟滚动后组件实例行保留焦点");
+  for (const key of ["Enter", "Space"]) {
+    await row.press(key);
+    assert.equal(await menu.count(), 0, "保留组件表原有的菜单触发范围");
+  }
+}
+
 async function checkOffline(page, url) {
   for (const method of ["localSysHosts", "localSysAptSources", "localSysNginx", "localSysPackages", "localSysNetwork"]) {
     await page.goto(url + "?offline=" + method);
@@ -1518,6 +1565,7 @@ try {
       await checkHostSearch(page, origin, theme);
       await checkNavigation(page, origin, theme, engine);
       await checkShell(page, origin, theme);
+      await checkComponentMenu(page, url);
       await checkOffline(page, url);
       await checkSettings(page, origin, theme);
       await checkBackupPreview(page, url);

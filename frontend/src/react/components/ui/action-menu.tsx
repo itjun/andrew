@@ -21,22 +21,25 @@ export function menuNavigation(trigger: RefObject<HTMLButtonElement | null>, set
 export type MenuPosition = { x?: number; y?: number; anchor?: HTMLElement };
 
 // 已有主操作按钮的行复用按钮焦点。只有右键操作的行本身也要能从键盘进入。
-export function rowMenu(open: (position: MenuPosition) => void, isActionFocusable = false) {
+export function rowMenu(
+  open: (position: MenuPosition, row: HTMLTableRowElement) => void,
+  trigger: "row" | "action" | "context" = "row",
+) {
   return {
-    tabIndex: isActionFocusable ? undefined : 0,
+    tabIndex: trigger === "action" ? undefined : 0,
     "aria-haspopup": "menu",
     onContextMenu(event) {
       event.preventDefault();
-      if (!isActionFocusable) event.currentTarget.focus({ preventScroll: true });
-      open({ x: event.clientX, y: event.clientY });
+      if (trigger !== "action") event.currentTarget.focus({ preventScroll: true });
+      open({ x: event.clientX, y: event.clientY }, event.currentTarget);
     },
     onKeyDown(event) {
       const isMenuKey = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
-      const isRowKey = event.target === event.currentTarget && (event.key === "Enter" || event.key === " ");
+      const isRowKey = trigger === "row" && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ");
       if (event.defaultPrevented || event.repeat || !(isMenuKey || isRowKey)) return;
       event.preventDefault();
       event.stopPropagation();
-      open({ anchor: event.target as HTMLElement });
+      open({ anchor: event.target as HTMLElement }, event.currentTarget);
     },
   } satisfies ComponentProps<"tr">;
 }
