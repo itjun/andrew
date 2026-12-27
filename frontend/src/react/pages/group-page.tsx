@@ -1,5 +1,5 @@
 import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
-import { currentGroupSample, snapshotAlerts } from "@/utils/groupSnapshot";
+import { currentGroupSample } from "@/utils/groupSnapshot";
 import { create } from "zustand";
 import { useAgentInstall } from "@/react/state/agent-install";
 import { AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
@@ -25,13 +25,10 @@ import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
-import {
-  isCpuAlert,
-  isDiskFull,
-  isLoadAlert,
-  isMemAlert,
-  summarizeDisks,
-} from "@/utils/alerts";
+import { isDiskFull, summarizeDisks } from "@/utils/alerts";
+import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
+import { usageTone, type UsageTone } from "@/react/lib/usage-tone";
+import { selectAlertBands, useSettings } from "@/react/state/settings";
 import { copyIpWithFeedback } from "@/react/lib/use-copy-feedback";
 import { formatErr, formatMemCapacity } from "@/utils/format";
 import type { GroupSortValue } from "@/utils/groupTableState";
@@ -134,10 +131,8 @@ type GroupRow = {
   load: number | null;
   loadText: string;
   loadPercent: number | null;
-  cpuAlert: boolean;
-  memAlert: boolean;
-  diskAlert: boolean;
-  loadAlert: boolean;
+  tones: Record<"cpu" | "mem" | "load" | "disk", UsageTone>;
+  isAlert: boolean;
 };
 
 function isGroupColumnKey(value: unknown): value is GroupColumnKey {
@@ -250,6 +245,7 @@ export function GroupPage({
   onCreateHost?: (groupId?: string) => void;
 } = {}) {
   const session = useSession();
+  const alertSettings = useSettings(state => ({ ...selectAlertBands(state), loadWindow: state.alertLoadWindow }));
   const groupId = session.activeGroupId || UNGROUPED_ID;
   const isAlertsOnly = useGroupAlerts(state => state[groupId] === true);
   const canEditGroup = groupId !== UNGROUPED_ID;
@@ -340,6 +336,17 @@ export function GroupPage({
       const sample = currentGroupSample(snap, overview.isError);
       const ov = sample.overview;
       const diskSum = summarizeDisks(sample.disks);
+      const bands = resolveAlertBands(host.name, alertSettings);
+      const thresholds = percentBands(bands);
+      const load = ov?.[alertSettings.loadWindow] ?? null;
+      const loadPercent = ov && ov.cpuCount > 0 && load !== null ? (load / ov.cpuCount) * 100 : null;
+      // 和首页一样，容量汇总之外还要检查单个分区是否达到危险档。
+      const tones: GroupRow["tones"] = {
+        cpu: usageTone(ov?.cpuPercent ?? 0, thresholds),
+        mem: usageTone(ov?.memPercent ?? 0, thresholds),
+        disk: isDiskFull(sample.disks, bands) ? "danger" : usageTone(diskSum?.percent ?? 0, thresholds),
+        load: usageTone(loadPercent ?? 0, thresholds),
+      };
       const tag = agentTagOf(agentStatuses[host.name], latestAgentVersion);
       let agent = tag.text;
       if (snap?.notInstalled) agent = "未装";
@@ -357,16 +364,14 @@ export function GroupPage({
         cpu: ov ? ov.cpuPercent : null,
         mem: ov ? ov.memPercent : null,
         disk: diskSum ? diskSum.percent : null,
-        load: ov ? ov.load1 : null,
-        loadText: ov ? `${(ov.load1 || 0).toFixed(2)} / ${ov.cpuCount || 0}` : "—",
-        loadPercent: ov && ov.cpuCount > 0 ? ((ov.load1 || 0) / ov.cpuCount) * 100 : ov ? 0 : null,
-        cpuAlert: isCpuAlert(ov),
-        memAlert: isMemAlert(ov),
-        diskAlert: isDiskFull(sample.disks),
-        loadAlert: isLoadAlert(ov),
+        load,
+        loadText: load !== null ? `${load.toFixed(2)} / ${ov?.cpuCount || 0}` : "—",
+        loadPercent,
+        tones,
+        isAlert: !snap?.notInstalled && (overview.isError || !!snap?.error || Object.values(tones).includes("danger")),
       };
     }),
-    [agentStatuses, byName, hosts, latestAgentVersion, overview.isError],
+    [agentStatuses, alertSettings, byName, hosts, latestAgentVersion, overview.isError],
   );
 
   const installRows = useMemo(() => new Map(installTask.rows.map(row => [row.host, row])), [installTask.rows]);
@@ -436,39 +441,12 @@ export function GroupPage({
             );
           }
           if (key === "spec") return row.spec;
-          if (key === "load") {
+          if (key === "load" || key === "cpu" || key === "mem" || key === "disk") {
             return (
               <Meter
-                value={row.loadPercent ?? undefined}
-                valueText={row.loadText}
-                tone={row.loadAlert ? "danger" : "auto"}
-                className={METER_CELL_CLASS}
-              />
-            );
-          }
-          if (key === "cpu") {
-            return (
-              <Meter
-                value={row.cpu ?? undefined}
-                tone={row.cpuAlert ? "danger" : "auto"}
-                className={METER_CELL_CLASS}
-              />
-            );
-          }
-          if (key === "mem") {
-            return (
-              <Meter
-                value={row.mem ?? undefined}
-                tone={row.memAlert ? "danger" : "auto"}
-                className={METER_CELL_CLASS}
-              />
-            );
-          }
-          if (key === "disk") {
-            return (
-              <Meter
-                value={row.disk ?? undefined}
-                tone={row.diskAlert ? "danger" : "auto"}
+                value={(key === "load" ? row.loadPercent : row[key]) ?? undefined}
+                valueText={key === "load" ? row.loadText : undefined}
+                tone={row.tones[key]}
                 className={METER_CELL_CLASS}
               />
             );
@@ -522,8 +500,8 @@ export function GroupPage({
     summaryText += `，${updatableCount} 台需处理`;
   }
 
-  const alertNames = new Set(hosts.filter(h => { const snap = byName.get(h.name); return !snap?.notInstalled && (overview.isError || !!snap?.error || snapshotAlerts(snap).length > 0); }).map(h => h.name));
-  const visibleRows = rows.filter(row => !isAlertsOnly || alertNames.has(row.name));
+  const alertRows = useMemo(() => rows.filter(row => row.isAlert), [rows]);
+  const visibleRows = isAlertsOnly ? alertRows : rows;
   return (
     <Page
       title="主机分组"
@@ -543,7 +521,7 @@ export function GroupPage({
             <Button size="sm" variant="secondary" onClick={() => setIsSettingsOpen(true)}>分组设置</Button>
           )}
           {hosts.length > 0 && <div className="flex items-center gap-2 pl-2 border-l border-line *:shrink-0">
-            <Button size="sm" aria-pressed={isAlertsOnly} onClick={() => useGroupAlerts.setState({ [groupId]: !isAlertsOnly })}>{isAlertsOnly ? "清除告警筛选" : `查看告警 ${alertNames.size}`}</Button>
+            <Button size="sm" aria-pressed={isAlertsOnly} onClick={() => useGroupAlerts.setState({ [groupId]: !isAlertsOnly })}>{isAlertsOnly ? "清除告警筛选" : `查看告警 ${alertRows.length}`}</Button>
           </div>}
         </div>
 

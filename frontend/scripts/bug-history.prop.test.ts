@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import type { monitor } from "../src/api";
 import {
-  isCpuAlert,
+  alertReading,
   isResourceAlertKind,
   normalizeAlertLevels,
   summarizeDisks,
@@ -95,12 +96,14 @@ describe("Historical Bug Property Tests (Frontend T1–T11)", () => {
       expect(s1!.percent).toBeGreaterThanOrEqual(0);
       expect(s1!.percent).toBeLessThanOrEqual(100.0001);
 
-      // Default CPU danger alert boundary (>= 90% in commit 1478a4e, configurable via bands).
+      // 保留 1478a4e 的 90% 边界，同时覆盖当前默认的 95%。
       const below = 89.99 * rng();
       const atOrAbove = 95 + 5 * rng();
-      expect(isCpuAlert({ cpuPercent: below } as any, { warn: 80, danger: 90, warnGb: 10, dangerGb: 5 })).toBe(false);
-      expect(isCpuAlert({ cpuPercent: 90 } as any, { warn: 80, danger: 90, warnGb: 10, dangerGb: 5 })).toBe(true);
-      expect(isCpuAlert({ cpuPercent: atOrAbove } as any)).toBe(true);
+      const bands = { warn: 80, danger: 90, warnGb: 10, dangerGb: 5 };
+      const cpu = (cpuPercent: number) => ({ ov: { cpuPercent } as monitor.Overview });
+      expect(alertReading("cpu", cpu(below), "load1", bands)?.level).toBe(below >= 80 ? "warn" : "ok");
+      expect(alertReading("cpu", cpu(90), "load1", bands)?.level).toBe("danger");
+      expect(alertReading("cpu", cpu(atOrAbove))?.level).toBe("danger");
     }
 
     // normalizeAlertLevels always produces valid subset of ["warn","danger"] without duplicates.

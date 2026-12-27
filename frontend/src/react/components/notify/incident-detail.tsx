@@ -23,7 +23,7 @@ import { cn } from "@/react/lib/utils";
 import { LEVEL_LABEL } from "@/utils/alerts";
 import { NOTIFY_SOURCE, notifySourceOf } from "@/react/lib/notify-model";
 
-export const CHANNEL_LABEL: Record<string, string> = {
+const CHANNEL_LABEL: Record<string, string> = {
   system: "桌面通知",
   inApp: "应用内消息",
   wecom: "企业微信",
@@ -31,7 +31,7 @@ export const CHANNEL_LABEL: Record<string, string> = {
 
 const CHANNEL_ORDER = ["system", "inApp", "wecom"];
 
-export function statusTone(inc: Incident): BadgeTone {
+function statusTone(inc: Incident): BadgeTone {
   switch (inc.status) {
     case "active":
       return inc.level === "warn" ? "warn" : "danger";
@@ -259,18 +259,20 @@ function ResourceReadout({
     incident.up?.threshold ||
     "";
   const percent = usagePercent(incident.kind, value);
-  const danger = percent !== undefined && usageTone(percent) === "danger";
+  // 历史按事发时的等级展示。没有记录等级的旧消息沿用内置分档。
+  const tone = incident.level ?? (percent === undefined ? undefined : usageTone(percent));
   return (
     <section>
       <dl className="flex flex-wrap gap-6 *:min-w-[120px] [&_dt]:mb-1.5 [&_dt]:text-[12px] [&_dt]:text-muted [&_dd]:text-xl [&_dd]:font-semibold [&_dd]:tabular-nums">
         <div>
           <dt>{label}</dt>
-          <dd className={cn("font-mono", danger && "text-danger")}>
+          <dd className={cn("font-mono", value && tone === "danger" && "text-danger")}>
             {value || "—"}
           </dd>
           {percent !== undefined ? (
             <Meter
               value={percent}
+              tone={tone}
               showValue={false}
               className="mt-2 w-[180px]"
             />

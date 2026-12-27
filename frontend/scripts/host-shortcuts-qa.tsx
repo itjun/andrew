@@ -42,6 +42,10 @@ Object.assign(api, {
   collectDisks: async (host: string) => {
     document.documentElement.dataset.diskTarget = host;
     diskReads++; document.documentElement.dataset.diskReads = String(diskReads);
+    if (params.has("diskBands")) return [
+      { kind: "disk", filesystem: "vda", total: 80 * gb, used: 44 * gb, avail: 36 * gb, percent: 55 },
+      { kind: "mount", filesystem: "/dev/vda1", mount: "/", total: 80 * gb, used: 44 * gb, avail: 36 * gb, percent: 55 },
+    ];
     return [
       { kind: "disk", filesystem: "vda", total: 40 * gb, used: 10.4 * gb, avail: 29.6 * gb, percent: 26.1 },
       { kind: "mount", filesystem: "/dev/vda1", mount: "/", fsType: "ext4", total: 39.3 * gb, used: 10.4 * gb, avail: 28.9 * gb, percent: 28 },
@@ -222,11 +226,23 @@ if (params.has("writes")) {
 const { updateSettings } = await import("@/react/state/settings");
 if (params.has("bands")) {
   const lastRead = new Map<string, number>();
-  updateSettings({ hostResourceAlertBands: {
-    "dev-build": { warn: 30, danger: 40, diskAvailWarnGb: 10, diskAvailDangerGb: 5 },
+  updateSettings({ alertLoadWindow: "load5", hostResourceAlertBands: {
+    [params.has("diskBands") ? "app-main" : "dev-build"]: { warn: 30, danger: 40, diskAvailWarnGb: 10, diskAvailDangerGb: 5 },
   } });
-  window.addEventListener("reset-bands", () => updateSettings({ hostResourceAlertBands: {} }));
+  window.addEventListener("reset-bands", () => updateSettings({ alertLoadWindow: "load1", hostResourceAlertBands: {} }));
+  const sample = async (name: string) => ({
+    overview: { ...await api.collectOverview(name), cpuPercent: 55, memPercent: 35, load5: 2 },
+    disks: [
+      { kind: "disk", filesystem: "vda", total: 80 * gb, used: 16 * gb, avail: 64 * gb },
+      { kind: "mount", filesystem: "/dev/vda1", mount: "/", total: 20 * gb, used: 10 * gb, avail: 10 * gb },
+    ],
+  });
   Object.assign(api, {
+    listOneGroupOverview: async () => ({
+      hosts: await Promise.all(["dev-build", "gateway"].map(async name => ({
+        name, ...await sample(name),
+      }))),
+    }),
     getHostCardSnapshot: async (name: string, isDetails: boolean) => {
       const now = Date.now();
       const previous = lastRead.get(name);
@@ -234,8 +250,7 @@ if (params.has("bands")) {
       lastRead.set(name, now);
       return {
         connection: "online", sampledAt: now / 1000, agentState: "running", agentVersion: "1.0.0",
-        overview: { ...await api.collectOverview(name), cpuPercent: 55 },
-        detailsIncluded: isDetails, disks: isDetails ? await api.collectDisks(name) : null,
+        ...await sample(name), detailsIncluded: isDetails,
       };
     },
   });

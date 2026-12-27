@@ -20,7 +20,7 @@ export const LOAD_WINDOW_LABEL: Record<LoadWindow, string> = {
 };
 
 /** 告警档位与圆环 / LED 分段条同一套分界（usage-tone.ts / alert-bands） */
-export type AlertLevel = UsageTone;
+type AlertLevel = UsageTone;
 /** 可选的起推档位 */
 export type AlertStartLevel = "warn" | "danger";
 
@@ -30,9 +30,9 @@ const DISK_MIN_TOTAL = 10 * GB;
 /** 可用空间条件只看大分区：小分区按使用率就够了，否则小分区会常年报可用过低 */
 const DISK_AVAIL_MIN_TOTAL = 100 * GB;
 /** 网络按 1 Gbps 折算占比 */
-export const NET_CAPACITY_BPS = 125_000_000;
+const NET_CAPACITY_BPS = 125_000_000;
 /** 磁盘读写按 200 MB/s 折算占比 */
-export const DISKIO_CAPACITY_BPS = 200_000_000;
+const DISKIO_CAPACITY_BPS = 200_000_000;
 
 export const LEVEL_LABEL: Record<AlertStartLevel, string> = {
   warn: "警告",
@@ -134,7 +134,7 @@ export function isResourceAlertKind(k: unknown): k is ResourceAlertKind {
 }
 
 /** 磁盘容量汇总（优先物理盘/zpool；无则回退挂载分区） */
-export type DiskSummary = {
+type DiskSummary = {
   total: number;
   used: number;
   avail: number;
@@ -204,9 +204,6 @@ export function summarizeDisks(
   return sumUniqueByFilesystem(mountDisks(disks));
 }
 
-/** 一次读数：档位、占比（0–100+）、写进消息的文字 */
-export type ResourceReading = { level: AlertLevel; percent: number; text: string };
-
 /** 参与告警的磁盘：容量大于 10 GB 的挂载分区；没有挂载分区信息时退回物理盘 */
 function alertDisks(disks?: monitor.DiskInfo[] | null): monitor.DiskInfo[] {
   const big = (list: monitor.DiskInfo[]) => list.filter((d) => (d.total || 0) > DISK_MIN_TOTAL);
@@ -226,70 +223,10 @@ export function fullestDisk(disks?: monitor.DiskInfo[] | null): monitor.DiskInfo
   return [...list].sort((a, b) => diskPercent(b) - diskPercent(a))[0];
 }
 
-/** 圆环标红用的读数（只有 CPU / 内存 / 磁盘使用率 / load1）；告警推送用 alertReading */
-export function resourceReading(
-  kind: "cpu" | "mem" | "disk" | "load",
-  ov?: monitor.Overview | null,
-  disks?: monitor.DiskInfo[] | null,
-  bands?: AlertBands,
-): ResourceReading | null {
-  const pctBands = percentBands(bandsOrBuiltin(bands));
-  let percent: number;
-  let text: string;
-  switch (kind) {
-    case "cpu":
-      if (!ov) return null;
-      percent = ov.cpuPercent || 0;
-      text = `${percent.toFixed(1)}%`;
-      break;
-    case "mem":
-      if (!ov) return null;
-      percent = ov.memPercent || 0;
-      text = `${percent.toFixed(1)}%`;
-      break;
-    case "load": {
-      const cores = ov?.cpuCount || 0;
-      if (!ov || cores <= 0) return null;
-      percent = ((ov.load1 || 0) / cores) * 100;
-      text = `${(ov.load1 || 0).toFixed(2)} / ${cores} 核（${percent.toFixed(0)}%）`;
-      break;
-    }
-    case "disk": {
-      const d = fullestDisk(disks);
-      if (!d) return null;
-      percent = diskPercent(d);
-      const mount = d.mount || d.filesystem || "磁盘";
-      text = `${mount} 已用 ${percent.toFixed(1)}%（可用 ${formatBytes(d.avail || 0)}）`;
-      break;
-    }
-  }
-  return { level: usageTone(percent, pctBands), percent, text };
-}
-
-function isDanger(
-  kind: "cpu" | "mem" | "disk" | "load",
-  ov?: monitor.Overview | null,
-  disks?: monitor.DiskInfo[] | null,
-  bands?: AlertBands,
-) {
-  return resourceReading(kind, ov, disks, bands)?.level === "danger";
-}
-
-/** 任一容量大于 10 GB 的分区使用率达到危险档 */
+/** 任一容量大于 10 GB 的分区使用率达到危险档。圆环不使用剩余容量规则。 */
 export function isDiskFull(disks?: monitor.DiskInfo[] | null, bands?: AlertBands): boolean {
-  return isDanger("disk", null, disks, bands);
-}
-
-export function isCpuAlert(ov?: monitor.Overview | null, bands?: AlertBands): boolean {
-  return isDanger("cpu", ov, undefined, bands);
-}
-
-export function isMemAlert(ov?: monitor.Overview | null, bands?: AlertBands): boolean {
-  return isDanger("mem", ov, undefined, bands);
-}
-
-export function isLoadAlert(ov?: monitor.Overview | null, bands?: AlertBands): boolean {
-  return isDanger("load", ov, undefined, bands);
+  const { danger } = percentBands(bandsOrBuiltin(bands));
+  return alertDisks(disks).some(disk => diskPercent(disk) >= danger);
 }
 
 /** 告警由哪个条件触发：缺省为占比，avail 为磁盘可用空间 */
@@ -306,7 +243,7 @@ export type AlertReading = {
   condition?: AlertCondition;
 };
 
-export type AlertSample = {
+type AlertSample = {
   ov?: monitor.Overview | null;
   disks?: monitor.DiskInfo[] | null;
   /** 第一拍或计数器回绕时为 null */

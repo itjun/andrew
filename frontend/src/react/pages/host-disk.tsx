@@ -8,7 +8,8 @@ import { Button } from "@/react/components/ui/button";
 import { PhysicalDiskRows } from "@/react/components/overview/overview-parts";
 import { Meter } from "@/react/components/ui/meter";
 import { isDiskFull, mountDisks, physicalDisks } from "@/utils/alerts";
-import { USAGE_DANGER } from "@/react/lib/usage-tone";
+import { selectAlertBands, useSettings } from "@/react/state/settings";
+import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
 import { formatBytes, formatErr } from "@/utils/format";
 
 const LARGE_FILES_LIMIT = 10;
@@ -36,6 +37,8 @@ function HostDiskPage({ host }: { host: string }) {
     refetchInterval: 15000,
   });
   const [selectedMount, setSelectedMount] = useState<string | null>(null);
+  const thresholds = resolveAlertBands(host, useSettings(selectAlertBands));
+  const bands = percentBands(thresholds);
   const physDisks = physicalDisks(disks.data);
   const mounts = mountDisks(disks.data);
   const client = useQueryClient();
@@ -70,11 +73,11 @@ function HostDiskPage({ host }: { host: string }) {
       <div className="flex flex-col gap-section">
         <section aria-label="物理磁盘">
           <h2 className="mb-3 text-sm font-semibold">物理磁盘</h2>
-          {physDisks.length ? <PhysicalDiskRows disks={physDisks} /> : <p className="text-sm text-muted">{disks.isLoading ? "加载中…" : "未采集到物理磁盘"}</p>}
+          {physDisks.length ? <PhysicalDiskRows disks={physDisks} bands={bands} /> : <p className="text-sm text-muted">{disks.isLoading ? "加载中…" : "未采集到物理磁盘"}</p>}
         </section>
         <section aria-label="分区">
           <h2 className="mb-3 text-sm font-semibold">分区</h2>
-          {isDiskFull(disks.data) ? <Notice text={`有分区使用率达到 ${USAGE_DANGER}%`} tone="warning" /> : null}
+          {isDiskFull(disks.data, thresholds) ? <Notice text={`有分区使用率达到 ${bands.danger}%`} tone="warning" /> : null}
           <div className="overflow-x-auto">
             <Table className="min-w-[720px]">
               <TableHeader className="text-xs text-muted"><TableRow className="h-table-head border-b border-line">
@@ -94,7 +97,7 @@ function HostDiskPage({ host }: { host: string }) {
                   </TableCell>
                   <TableCell className="px-3 font-mono">{d.filesystem}</TableCell><TableCell className="px-3">{d.fsType || "—"}</TableCell>
                   <TableCell className="whitespace-nowrap px-3 text-right font-mono">{formatBytes(d.used)} / {formatBytes(d.total)}</TableCell>
-                  <TableCell className="px-3"><Meter value={d.percent ?? Number.NaN} className="w-full" /></TableCell>
+                  <TableCell className="px-3"><Meter bands={bands} value={d.percent} className="w-full" /></TableCell>
                   <TableCell className="px-3 text-right">{scanningMount === d.mount ? (
                     <Button size="sm" onClick={event => { if (event.detail <= 1) cancel(d.mount); }}>取消扫描</Button>
                   ) : (

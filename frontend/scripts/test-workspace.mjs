@@ -836,6 +836,36 @@ export async function checkHostBands(page, origin, theme) {
   await page.getByRole("button", { name: "主机状态：需关注 0 台" }).waitFor();
   assert.equal(await card.locator('.host-card-metric[data-tone="danger"]').count(), 0);
   assert.notEqual(await card.getAttribute("data-host-tone"), "danger");
+
+  await openRack(page, origin, theme, "bands");
+  await page.locator('[data-drop-group="dev"] [data-group-head]').click({ button: "right" });
+  await page.getByRole("menuitem", { name: "打开列表" }).click();
+  const metric = (host, value) => page.getByRole("row").filter({ hasText: host })
+    .locator(`[data-slot=meter][aria-valuenow="${value}"] .meter-cell`).first();
+  const cpu = host => metric(host, 55);
+  const tone = value => metric("dev-build", value).evaluate(cell => cell.style.backgroundColor);
+  await cpu("dev-build").waitFor();
+  assert.equal(await cpu("dev-build").evaluate(cell => cell.style.backgroundColor), "var(--meter-danger)");
+  assert.equal(await cpu("gateway").evaluate(cell => cell.style.backgroundColor), "var(--meter-ok)");
+  assert.equal(await tone(35), "var(--meter-warn)", "内存使用主机警告阈值");
+  assert.equal(await tone(50), "var(--meter-danger)", "按 5 分钟负载和核心数分档");
+  assert.equal(await tone(20), "var(--meter-danger)", "单挂载点越界时即使物理盘汇总正常也告警");
+  await page.getByRole("button", { name: "查看告警 1" }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("reset-bands")));
+  await page.getByRole("button", { name: "查看告警 0" }).waitFor();
+  assert.equal(await cpu("dev-build").evaluate(cell => cell.style.backgroundColor), "var(--meter-ok)");
+  for (const value of [35, 2.5, 20]) assert.equal(await tone(value), "var(--meter-ok)");
+
+  await page.goto(origin + "/scripts/host-shortcuts-qa.html?bands&diskBands&theme=" + theme);
+  const diskMeters = page.locator('section [data-slot="meter"][aria-valuenow="55"]');
+  await diskMeters.nth(1).waitFor();
+  const diskTones = () => diskMeters.evaluateAll(meters => meters.map(el => el.querySelector(".meter-cell").style.backgroundColor));
+  assert.deepEqual(await diskTones(), ["var(--meter-danger)", "var(--meter-danger)"]);
+  const warning = page.getByText("有分区使用率达到 40%", { exact: true });
+  await warning.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("reset-bands")));
+  await warning.waitFor({ state: "detached" });
+  assert.deepEqual(await diskTones(), ["var(--meter-ok)", "var(--meter-ok)"]);
 }
 
 export async function checkMenuExit(page, origin, theme, engine) {
@@ -862,8 +892,10 @@ export async function checkRailDrop(page, origin, theme) {
   const row = name => page.locator(`[data-rail-key="${name}"]`);
   const rows = page.locator("[data-rail-key]");
   await row("demo-host-24").waitFor();
+  // 打开过的分组会留在侧栏，初始主机与待选主机可以分别位于分组内外。
+  await row("app-main").and(page.locator('[aria-current="page"]')).waitFor();
   const selection = await row("gateway").evaluate(async next => {
-    const current = next.parentElement.querySelector('[data-rail-key][aria-current="page"]');
+    const current = document.querySelector('[data-rail-key="app-main"][aria-current="page"]');
     const colors = el => {
       const style = getComputedStyle(el);
       return [style.backgroundColor, style.color, style.backgroundImage];

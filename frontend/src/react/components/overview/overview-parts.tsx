@@ -2,6 +2,7 @@ import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@
 import type { ReactNode } from "react";
 import type { monitor } from "@/api";
 import { Meter } from "@/react/components/ui/meter";
+import type { UsageBands } from "@/react/lib/usage-tone";
 import { formatBytes } from "@/utils/format";
 
 /** 概览里的一项「标签 + 值」 */
@@ -79,9 +80,9 @@ export function OverviewTable({
 }
 
 /** 物理盘 / zpool 容量行（概览与磁盘页共用） */
-export function PhysicalDiskRows({ disks, renderDetails }: {
+export function PhysicalDiskRows({ disks, bands }: {
   disks: monitor.DiskInfo[];
-  renderDetails?: (disk: monitor.DiskInfo) => ReactNode;
+  bands: UsageBands;
 }) {
   if (!disks.length) return null;
   return (
@@ -90,17 +91,16 @@ export function PhysicalDiskRows({ disks, renderDetails }: {
         {disks.map((d) => (
           <div
             key={d.filesystem || d.mount}
-            className={`grid ${renderDetails ? "gap-y-1 py-2" : "h-table-row"} grid-cols-[minmax(96px,160px)_96px_200px_minmax(0,1fr)] items-center gap-x-4 border-b border-line px-3 text-sm`}
+            className="grid h-table-row grid-cols-[minmax(96px,160px)_96px_200px_minmax(0,1fr)] items-center gap-x-4 border-b border-line px-3 text-sm"
           >
             <span className="truncate font-mono" data-tip={d.filesystem}>
               {d.mount || d.filesystem}
             </span>
             <span className="text-right font-mono tabular-nums">{formatBytes(d.total)}</span>
-            <Meter value={d.percent || 0} className="w-full" />
+            <Meter bands={bands} value={d.percent} className="w-full" />
             <span className="truncate font-mono text-xs tabular-nums text-muted">
               已用 {formatBytes(d.used)}，可用 {formatBytes(d.avail)}
             </span>
-            {renderDetails ? <div className="col-span-full min-w-0">{renderDetails(d)}</div> : null}
           </div>
         ))}
       </div>
