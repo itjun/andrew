@@ -13,20 +13,20 @@ export function isSameProcess(target: ProcessRow, current?: ProcessRow) {
     (current.elapsed ?? 0) >= (target.elapsed ?? 0);
 }
 
-export function runtimeProcessesQuery(host: string, runtime: string) {
+export function runtimeProcessesQuery(host: string, runtime: string, connectionId: string) {
   return queryOptions({
-    queryKey: ["runtime", host, runtime],
-    queryFn: () => api.collectRuntimeProcs(host, runtime),
+    queryKey: ["runtime", host, runtime, connectionId],
+    queryFn: () => api.collectRuntimeProcs(host, runtime, connectionId),
     gcTime: 0, retry: false, networkMode: "always",
   });
 }
 
-export function processDetailQuery(host: string, pid: number) {
+export function processDetailQuery(host: string, pid: number, connectionId: string, identity?: string) {
   return queryOptions({
-    queryKey: ["process-detail", host, pid],
+    queryKey: ["process-detail", host, pid, connectionId, identity],
     queryFn: async ({ signal }) => {
       // 最后一个详情视图关闭时丢弃未完成的查询，避免复用该 PID 的新进程接收旧详情。
-      const detail = await api.collectJavaDetail(host, pid);
+      const detail = await api.collectJavaDetail(host, pid, connectionId);
       signal.throwIfAborted();
       return detail;
     },
@@ -38,6 +38,6 @@ export async function refreshProcesses(client: QueryClient, host: string, pid: n
   await Promise.all([
     client.invalidateQueries({ queryKey: ["procs", host] }),
     client.invalidateQueries({ queryKey: ["runtime", host] }),
-    client.invalidateQueries({ queryKey: processDetailQuery(host, pid).queryKey, refetchType: "none" }),
+    client.invalidateQueries({ queryKey: ["process-detail", host, pid], refetchType: "none" }),
   ]);
 }

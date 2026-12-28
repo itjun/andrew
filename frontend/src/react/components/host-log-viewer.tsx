@@ -1,33 +1,36 @@
-import { Input } from "@/react/components/ui/input";
+import { LogFilters } from "./log-filters";
 import { FileWorkspace } from "./file-workspace";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
 import { TextReader } from "@/react/components/text-reader";
-import { Select } from "@/react/components/ui/select";
 import { formatErr, splitTextLines } from "@/utils/format";
+import { storagePathBaseName } from "@/utils/storagePath";
 import { logHighlightHtml } from "@/utils/logHighlight";
 
-/** Nginx 与日志页共用读取、过滤及展示，缓存仍按主机、日志类型和行数隔离。 */
-export function useHostLog(host: string, kind: string, isEnabled = true) {
-  return useLogReader(["logs", host, kind], (lines) => api.collectLog(host, kind, lines), isEnabled);
+type LogSource = { kind: string } | { kind: string; host: string; connectionId: string };
+
+function logQuery(source: LogSource, lines: number) {
+  const { kind } = source;
+  if (!("host" in source)) {
+    return queryOptions({
+      queryKey: ["local-nginx-log", kind, lines],
+      queryFn: () => api.localSysNginxLog(kind, lines),
+      networkMode: "always", retry: false,
+    });
+  }
+  return queryOptions({
+    queryKey: ["logs", source.host, source.connectionId, kind, lines],
+    queryFn: () => api.collectLog(source.host, kind, lines),
+    retry: kind.startsWith("nginx_") ? false : undefined,
+  });
 }
 
-export function useLocalNginxLog(kind: string, isEnabled: boolean) {
-  return useLogReader(["local-nginx-log", kind], (lines) => api.localSysNginxLog(kind, lines), isEnabled);
-}
-
-function useLogReader(key: string[], read: (lines: number) => Promise<{ source: string; content: string }>, isEnabled: boolean) {
+export function useLogReader(source: LogSource, isEnabled = true) {
   const [lines, setLines] = useState(500);
   const [search, setSearch] = useState("");
-  const query = useQuery({
-    queryKey: [...key, lines],
-    queryFn: () => read(lines),
-    enabled: isEnabled,
-    networkMode: key[0] === "local-nginx-log" ? "always" : "online",
-    retry: key[0] === "local-nginx-log" || key[2]?.startsWith("nginx_") ? false : undefined,
-  });
+  const query = useQuery({ ...logQuery(source, lines), enabled: isEnabled });
   const text = useMemo(() => {
     const raw = query.data?.content || "";
     const keyword = search.trim().toLowerCase();
@@ -35,7 +38,7 @@ function useLogReader(key: string[], read: (lines: number) => Promise<{ source: 
       return raw;
     }
     const matched: string[] = [];
-    for (const line of raw.split("\n")) {
+    for (const line of splitTextLines(raw)) {
       if (line.toLowerCase().includes(keyword)) {
         matched.push(line);
       }
@@ -47,24 +50,12 @@ function useLogReader(key: string[], read: (lines: number) => Promise<{ source: 
   return { query, lines, setLines, search, setSearch, text, html };
 }
 
-type HostLog = ReturnType<typeof useHostLog>;
+type HostLog = ReturnType<typeof useLogReader>;
 
 export function HostLogControls({ log }: { log: HostLog }) {
   return (
     <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 @max-[681px]/text-page:ml-0 in-[.file-workspace-page]:ml-0 in-[.file-workspace-page]:flex-nowrap">
-      <Select<number>
-        aria-label="行数"
-        value={log.lines}
-        onChange={log.setLines}
-        options={[100, 500, 1000, 2000].map((count) => ({ value: count, label: `${count} 行` }))}
-      />
-      <Input
-        className="h-8 w-50 min-w-0 max-w-full rounded-control px-3 text-ink in-[.file-workspace-page]:w-40"
-        aria-label="搜索过滤"
-        value={log.search}
-        placeholder="搜索过滤"
-        onChange={(event) => log.setSearch(event.target.value)}
-      />
+      <LogFilters lines={log.lines} setLines={log.setLines} search={log.search} setSearch={log.setSearch} />
     </div>
   );
 }
@@ -83,6 +74,6 @@ export function HostLogContent({ log, isWorkspace = false }: { log: HostLog; isW
   );
   if (!isWorkspace) return reader;
   const path = log.query.data?.source || "";
-  return <FileWorkspace files={path ? [{ path, name: path.split(/[\\/]/).pop() || path }] : []}
+  return <FileWorkspace files={path ? [{ path, name: storagePathBaseName(path) }] : []}
     path={path} onSelect={() => {}} isLoading={log.query.isPending}>{reader}</FileWorkspace>;
 }

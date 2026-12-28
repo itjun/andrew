@@ -21,6 +21,7 @@ let ticking = false;
 let lastTickAt = 0;
 /** 旧 agent 没有 /collect/cert-check 时，这台主机先停一小时再试 */
 const unsupportedUntil = new Map<string, number>();
+type CurrentConnection = (host: string, connectionId: string) => boolean;
 
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -72,29 +73,25 @@ async function sendWecom(
 /** 本进程里已经送到的频道。落盘失败时同一轮进程不再重发。 */
 const delivered = new Map<string, { desktop: boolean; wecom: boolean }>();
 
-function deliveryId(host: string, date: string, key: string): string {
-  return `${host}|${date}|${key}`;
-}
-
-async function pollHost(host: string): Promise<void> {
+async function pollHost(host: string, connectionId: string, isCurrent: CurrentConnection): Promise<void> {
   const settings = settingsAccess();
   if (!settings.isContentKindEnabled("cert")) return;
-  if ((unsupportedUntil.get(host) || 0) > Date.now()) return;
+  if ((unsupportedUntil.get(connectionId) || 0) > Date.now()) return;
 
   let snap: agentcli.CertCheckSnapshot;
   try {
-    snap = await api.collectCertCheck(host);
+    snap = await api.collectCertCheck(host, connectionId);
   } catch (err) {
     if (errorText(err).includes("404")) {
-      unsupportedUntil.set(host, Date.now() + UNSUPPORTED_BACKOFF_MS);
+      unsupportedUntil.set(connectionId, Date.now() + UNSUPPORTED_BACKOFF_MS);
     }
     return;
   }
-  unsupportedUntil.delete(host);
+  unsupportedUntil.delete(connectionId);
   if (!snap?.scanned || !snap.localDate) return;
 
   try {
-    const cursor = await api.getCertNotifyCursor(host);
+    const cursor = await api.getCertNotifyCursor(host, connectionId);
     const day = snap.localDate;
     if ((cursor.appliedDate || "") === day) return;
 
@@ -113,9 +110,10 @@ async function pollHost(host: string): Promise<void> {
     let sent: certnotify.Sent[] =
       cursor.partialDate === day ? [...(cursor.sent || [])] : [];
 
+    const deliveryId = (key: string) => `${connectionId}|${day}|${key}`;
     const flagsOf = (key: string) => {
       const disk = sent.find((item) => item.key === key);
-      const mem = delivered.get(deliveryId(host, day, key));
+      const mem = delivered.get(deliveryId(key));
       return {
         desktop: !!(disk?.desktop || mem?.desktop),
         wecom: !!(disk?.wecom || mem?.wecom),
@@ -127,7 +125,7 @@ async function pollHost(host: string): Promise<void> {
     ) => {
       const prev = flagsOf(key);
       const next = { ...prev, ...patch };
-      delivered.set(deliveryId(host, day, key), next);
+      delivered.set(deliveryId(key), next);
       const row = { key, desktop: next.desktop, wecom: next.wecom };
       const index = sent.findIndex((item) => item.key === key);
       if (index >= 0) sent[index] = row;
@@ -139,18 +137,20 @@ async function pollHost(host: string): Promise<void> {
         nagging: done ? plan.nextNagging || [] : cursor.nagging || [],
         partialDate: done ? "" : day,
         sent: done ? [] : sent,
-      });
+      }, connectionId);
     };
 
     for (const item of items) {
       const key = sentKey(item.state, item.notice.domainKey);
       const flags = flagsOf(key);
+      if (!isCurrent(host, connectionId)) return;
       if (needDesktop && !flags.desktop) {
         await sendLocal(host, item.state, item.notice, needWecom);
         remember(key, { desktop: true });
         await save(false);
       }
       if (needWecom && !flagsOf(key).wecom) {
+        if (!isCurrent(host, connectionId)) return;
         try {
           await sendWecom(host, item.state, item.notice);
         } catch {
@@ -162,12 +162,13 @@ async function pollHost(host: string): Promise<void> {
       }
     }
     await save(true);
+    for (const { key } of sent) delivered.delete(deliveryId(key));
   } catch {
     /* 落盘失败时本进程的 delivered 挡住重复系统通知，下一轮再补记 */
   }
 }
 
-async function tick(): Promise<void> {
+async function tick(isCurrent: CurrentConnection): Promise<void> {
   if (ticking) return;
   const now = Date.now();
   if (now - lastTickAt < POLL_MS - 400) return;
@@ -175,8 +176,12 @@ async function tick(): Promise<void> {
   ticking = true;
   try {
     if (!settingsAccess().isContentKindEnabled("cert")) return;
-    const hosts = [...new Set((await api.listHosts()).map((host) => host.name).filter(Boolean))];
-    await Promise.all(hosts.map((host) => pollHost(host)));
+    const targets = new Map<string, string>();
+    for (const { name, connectionId } of await api.listHosts()) {
+      if (name && connectionId) targets.set(connectionId, name);
+    }
+    for (const id of unsupportedUntil.keys()) if (!targets.has(id)) unsupportedUntil.delete(id);
+    await Promise.all(Array.from(targets, ([id, host]) => pollHost(host, id, isCurrent)));
   } catch {
     /* 主机列表暂不可用时保留游标，下一分钟重试。 */
   } finally {
@@ -185,11 +190,11 @@ async function tick(): Promise<void> {
 }
 
 /** 启动全部主机的证书告警轮询，新增主机自动纳入。 */
-export function startCertAlertPoll(): void {
+export function startCertAlertPoll(isCurrent: CurrentConnection): void {
   stopCertAlertPoll();
-  void tick();
+  void tick(isCurrent);
   timer = window.setInterval(() => {
-    void tick();
+    void tick(isCurrent);
   }, POLL_MS);
 }
 

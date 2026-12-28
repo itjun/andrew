@@ -4,7 +4,7 @@ import { focusableRange, syncActiveOption, VIRTUAL_LIST_THRESHOLD } from "@/reac
 import { Button } from "@/react/components/ui/button";
 import { Input } from "@/react/components/ui/input";
 import { Search, X } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 import { DistroBadge } from "./distro-badge";
 import { cn } from "@/react/lib/utils";
@@ -42,7 +42,6 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
   const previews = useRef(new Map<string, HostPreview>());
-  const listId = useId();
   const { choices, opened } = useMemo(() => {
     const groupByHost = new Map<string, string>();
     for (const group of session.groups) {
@@ -100,16 +99,17 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
   const savePreview = useCallback(() => {
     const state = current.current.session;
     if (state.workspace !== "remote" || state.settingsOpen || !state.activeHost) return;
+    const id = state.hostsByName.get(state.activeHost)?.connectionId;
     const root = document.querySelector<HTMLElement>(".react-root[data-os]");
-    if (!root) return;
+    if (!id || root?.querySelector<HTMLElement>("[data-host-connection]")?.dataset.hostConnection !== id) return;
     const preview = captureHostPreview(root, state.activeTool);
-    if (preview) previews.current.set(state.activeHost, preview);
+    if (preview) previews.current.set(id, preview);
   }, []);
 
   useEffect(() => {
-    const names = new Set(session.openedHosts.map((host) => host.name));
-    for (const name of previews.current.keys()) if (!names.has(name)) previews.current.delete(name);
-  }, [session.openedHosts]);
+    const ids = new Set(opened.map(host => session.hostsByName.get(host.name)?.connectionId));
+    for (const id of previews.current.keys()) if (!ids.has(id)) previews.current.delete(id);
+  }, [opened, session.hostsByName]);
 
   useEffect(() => {
     if (session.workspace !== "remote" || session.settingsOpen || !session.activeHost) return;
@@ -195,11 +195,6 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
     };
   }, [changePicker, choose, close, savePreview]);
 
-  useEffect(() => {
-    if (picker?.mode !== "switch") return;
-    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [picker?.mode, picker?.selected]);
-
   return <Dialog open={!!picker} onOpenChange={(isOpen) => { if (!isOpen) close(); }}>
     <DialogContent className={cn("flex flex-col overflow-hidden p-5 text-[14px]", picker?.mode === "switch" ? "w-[min(780px,calc(100vw-32px))]" : "max-h-[min(50vh,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))]")}
       aria-describedby={undefined}
@@ -249,14 +244,14 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
           </Command.List>
         </Command>
       ) : (
-        <div ref={list} id={listId} role="listbox" aria-label="已打开的主机" tabIndex={0}
-          aria-activedescendant={selected ? `${listId}-${opened.indexOf(selected)}` : undefined}
-          className="min-h-0 overflow-y-auto overscroll-contain outline-none grid grid-cols-3 gap-3 max-[641px]:grid-cols-2 max-[401px]:grid-cols-1">
-          {opened.map((host, index) => {
+        <HostSwitchGrid list={list} count={opened.length} selected={opened.indexOf(selected)}>
+          {(index, optionId, row) => {
+            const host = opened[index];
             const isSelected = selected?.name === host.name;
             const tool = HOST_TOOLS.find((item) => item.id === host.tool)?.label;
-            const preview = previews.current.get(host.name);
-            return <div key={host.name} id={`${listId}-${index}`} role="option" aria-label={`${host.name} ${host.group} ${tool}`} aria-selected={isSelected}
+            const preview = previews.current.get(session.hostsByName.get(host.name)?.connectionId ?? "");
+            return <div key={host.name} id={optionId} role="option" aria-label={`${host.name} ${host.group} ${tool}`} aria-selected={isSelected}
+              aria-posinset={index + 1} aria-setsize={opened.length} style={row ? { gridRow: row, alignSelf: "start" } : undefined}
               className={cn("min-w-0 cursor-pointer rounded-control border border-line p-2 aria-selected:border-transparent",
                 isSelected ? "bg-item-selected text-item-selected-text" : "hover:bg-item-hover")}
               onClick={() => choose(host.name)} onPointerMove={(event) => {
@@ -268,10 +263,71 @@ export function HostNavigator({ onReload }: { onReload: () => void }) {
               <div className="mt-2 flex min-w-0 items-center justify-between gap-2 px-1"><span className="truncate font-semibold">{host.name}</span><span className="shrink-0 text-xs text-muted">{tool}</span></div>
               <div className="mt-1 truncate px-1 text-xs text-muted">{host.group}</div>
             </div>;
-          })}
-          {!opened.length && <div role="status" className="py-10 text-center text-sm text-muted">尚未打开主机</div>}
-        </div>
+          }}
+        </HostSwitchGrid>
       )}
     </DialogContent>
   </Dialog>;
+}
+
+// 弹窗打开时才测量卡片。列数由原来的 CSS 断点决定，缩放和系统字号变化时一起重算。
+function HostSwitchGrid({ list, count, selected, children }: {
+  list: RefObject<HTMLDivElement | null>;
+  count: number;
+  selected: number;
+  children: (index: number, id: string, row?: number) => ReactNode;
+}) {
+  const id = useId();
+  const isVirtual = count > VIRTUAL_LIST_THRESHOLD;
+  const [grid, setGrid] = useState({ columns: 1, height: 0, gap: 0 });
+  const rows = Math.ceil(count / grid.columns);
+  const activeRow = Math.floor(selected / grid.columns);
+  const virtual = useVirtualizer({
+    enabled: isVirtual, count: rows, overscan: 2,
+    getScrollElement: () => list.current,
+    estimateSize: () => grid.height || 208,
+    initialRect: { width: 0, height: window.innerHeight },
+    gap: grid.gap,
+    rangeExtractor: range => focusableRange(range, activeRow, "all"),
+  });
+
+  useLayoutEffect(() => {
+    const node = list.current;
+    const first = node?.querySelector<HTMLElement>('[role="option"]');
+    if (!isVirtual || !node || !first) return;
+    const measure = () => {
+      const style = getComputedStyle(node);
+      const columns = Number(style.getPropertyValue("--host-columns"));
+      const height = parseFloat(getComputedStyle(first).height);
+      const gap = parseFloat(style.rowGap);
+      if (columns && height) setGrid(prev => prev.columns === columns && prev.height === height && prev.gap === gap
+        ? prev : { columns, height, gap });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(first);
+    return () => observer.disconnect();
+  }, [isVirtual, list, count]);
+
+  useLayoutEffect(() => {
+    if (isVirtual) virtual.measure();
+  }, [isVirtual, virtual, grid]);
+  useLayoutEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [list, selected, grid]);
+
+  const option = (index: number, row?: number) => children(index, `${id}-${index}`, row);
+  return (
+    <div ref={list} id={id} role="listbox" aria-label="已打开的主机" tabIndex={0}
+      aria-activedescendant={selected >= 0 ? `${id}-${selected}` : undefined}
+      className="grid min-h-0 grid-cols-[repeat(var(--host-columns),minmax(0,1fr))] gap-3 overflow-y-auto overscroll-contain outline-none [--host-columns:3] max-[641px]:[--host-columns:2] max-[401px]:[--host-columns:1]"
+      style={isVirtual && grid.height ? { gridTemplateRows: `repeat(${rows}, ${grid.height}px)` } : undefined}>
+      {isVirtual ? virtual.getVirtualItems().flatMap(({ index }) => {
+        const start = index * grid.columns;
+        return Array.from({ length: Math.min(grid.columns, count - start) }, (_, offset) => option(start + offset, index + 1));
+      }) : Array.from({ length: count }, (_, index) => option(index))}
+      {!count && <div role="status" className="py-10 text-center text-sm text-muted">尚未打开主机</div>}
+    </div>
+  );
 }

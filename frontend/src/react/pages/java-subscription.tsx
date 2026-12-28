@@ -1,3 +1,4 @@
+import { useSession } from "@/react/state/session";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -54,9 +55,10 @@ export function JavaSubscription({ host, group, onClose, onCloseAutoFocus }: {
       },
     },
   });
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
   const { rule, confirmed } = watch();
   const check = useQuery({
-    queryKey: ["java-latest", host], queryFn: () => api.javaFrames(host), staleTime: 0, gcTime: 0,
+    queryKey: ["java-latest", host, connectionId], queryFn: () => api.javaFrames(host), staleTime: 0, gcTime: 0,
     retry: false, refetchInterval: 15000,
   });
   const frame = check.data?.[0];

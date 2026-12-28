@@ -12,7 +12,7 @@ import "@/react/styles/text-reader.css";
 
 export const textReaderStyles = {
   reader: "text-reader flex flex-col flex-1 min-h-0 min-w-0 bg-surface",
-  location: "relative flex shrink-0 items-center gap-2 h-9 text-muted text-[12px] group-[.file-workspace]/files:px-3",
+  location: "flex shrink-0 items-center gap-2 h-9 text-muted text-[12px] group-[.file-workspace]/files:px-3",
   placeholder: "m-0 py-4 px-5 font-mono text-[14px]",
   note: "m-0 text-[12px] text-muted",
   layout: "grid grid-cols-[260px_minmax(0,1fr)] gap-(--gap-card) flex-1 min-h-0 min-w-0 @max-[681px]/text-page:grid-cols-[190px_minmax(0,1fr)] @max-[481px]/text-page:grid-cols-1 @max-[481px]/text-page:grid-rows-[132px_minmax(0,1fr)]",
@@ -134,10 +134,9 @@ export function TextReader({ path, sourceLabel, text, isLoading = false, isRefre
     <section className={textReaderStyles.reader} aria-label={sourceLabel || "文本阅读"} aria-busy={isLoading || isRefreshing}>
       <div className={textReaderStyles.location}>
         {sourceLabel ? <span className="shrink-0">{sourceLabel}</span> : null}
-        <div className="flex items-center min-w-0 max-w-full font-mono group/path focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" tabIndex={0} aria-label={path || "暂无路径"}>
+        <div className="flex items-center min-w-0 max-w-full font-mono focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2" tabIndex={0} aria-label={path || "暂无路径"} data-tip={path || undefined}>
           <span className="truncate flex-initial peer">{slash >= 0 ? displayPath.slice(0, slash + 1) : ""}</span>
           <span className="max-w-full flex-none truncate peer-not-empty:max-w-[65%]">{displayPath.slice(slash + 1)}</span>
-          {path ? <span className="hidden absolute top-full left-0 z-10 w-max max-w-[min(640px,100%)] py-2 px-3 border border-line rounded-control bg-tooltip text-tooltip-text wrap-anywhere whitespace-normal group-hover/path:block group-focus/path:block" aria-hidden>{path}</span> : null}
         </div>
         <TextCopy text={path || ""} label={sourceLabel ? "复制来源" : "复制路径"} />
       </div>
@@ -159,25 +158,36 @@ export function TextReader({ path, sourceLabel, text, isLoading = false, isRefre
   );
 }
 
-export function TextFileList({ files, path, onSelect, location, isLoading = false }: {
+export function TextFileList({ files, path, onSelect, location, isLoading = false, variant = "workspace" }: {
   files: { path: string; name: string; detail?: string; diffKind?: string }[];
   path: string;
   onSelect: (path: string) => void;
   location?: string;
   isLoading?: boolean;
+  variant?: "workspace" | "localSources" | "remoteSources";
 }) {
+  const isWorkspace = variant === "workspace";
+  const isLocal = variant === "localSources";
+  const sourcesEmpty = isLocal ? "无源文件" : "目录为空";
+  const workspaceEmpty = isLoading ? "加载中…" : "暂无文件";
   return (
-    <nav className="flex flex-col min-h-0 min-w-0 bg-surface group-[.file-workspace]/files:border-r group-[.file-workspace]/files:border-line" aria-label="文件列表">
-      <div className="flex shrink-0 items-center justify-between gap-2 h-9 py-0 px-3 text-[12px] text-muted">
-        <span className="truncate font-mono group-[.file-workspace]/files:font-sans group-[.file-workspace]/files:font-semibold group-[.file-workspace]/files:text-ink" data-tip-overflow data-tip={location}>{location || "文件"}</span><span className="shrink-0">{files.length} 个文件</span>
-      </div>
+    <nav className={cn("flex flex-col min-h-0 min-w-0", isWorkspace
+      ? "bg-surface group-[.file-workspace]/files:border-r group-[.file-workspace]/files:border-line"
+      : "surface-float overflow-hidden")} aria-label="文件列表">
+      {isWorkspace ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 h-9 py-0 px-3 text-[12px] text-muted">
+          <span className="truncate font-mono group-[.file-workspace]/files:font-sans group-[.file-workspace]/files:font-semibold group-[.file-workspace]/files:text-ink" data-tip-overflow data-tip={location}>{location || "文件"}</span><span className="shrink-0">{files.length} 个文件</span>
+        </div>
+      ) : null}
       <div className="min-h-0 overflow-auto">
         {files.map((file) => (
           <Button variant="row" key={file.path} aria-current={file.path === path ? "true" : undefined}
-            className="h-table-row cursor-pointer gap-2 px-3 not-aria-[current=true]:hover:bg-item-hover aria-[current=true]:bg-item-selected aria-[current=true]:font-semibold aria-[current=true]:text-item-selected-text focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2"
+            className={cn("h-table-row cursor-pointer gap-2 px-3 not-aria-[current=true]:hover:bg-item-hover aria-[current=true]:bg-item-selected aria-[current=true]:font-semibold focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2",
+              isLocal ? "aria-[current=true]:text-info" : "aria-[current=true]:text-item-selected-text")}
             data-diff-kind={file.diffKind}
             onClick={() => onSelect(file.path)}>
-            <span className="min-w-0 flex-1 truncate font-mono text-[14px] leading-[normal]" data-tip={file.name} data-tip-overflow>{file.name}</span>
+            <span className={cn("min-w-0 flex-1 truncate font-mono", isWorkspace ? "text-[14px] leading-[normal]" : "text-sm")}
+              data-tip={isLocal ? undefined : file.name} data-tip-overflow>{file.name}</span>
             {file.detail ? <small className={cn(
               "shrink-0 text-[12px] font-normal text-muted",
               file.diffKind && "rounded-control bg-warn-soft px-1.5 py-0.5 text-warn",
@@ -186,7 +196,11 @@ export function TextFileList({ files, path, onSelect, location, isLoading = fals
             )}>{file.detail}</small> : null}
           </Button>
         ))}
-        {!files.length ? <p className="m-0 px-3 py-4 text-[13px] text-muted">{isLoading ? "加载中…" : "暂无文件"}</p> : null}
+        {!files.length && (isWorkspace || !isLoading) ? (
+          <p className={cn("m-0 px-3 text-muted", isWorkspace ? "text-[13px]" : "text-sm", isLocal ? "py-6" : "py-4")}>
+            {isWorkspace ? workspaceEmpty : sourcesEmpty}
+          </p>
+        ) : null}
       </div>
     </nav>
   );

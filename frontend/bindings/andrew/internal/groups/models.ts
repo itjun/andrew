@@ -5,6 +5,8 @@
  * DeleteStats 级联删除统计（供确认文案）
  */
 export interface DeleteStats {
+    "revision": string;
+
     /**
      * 将删除的分组数（含自身）
      */

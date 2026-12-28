@@ -1,3 +1,5 @@
+import { splitTextLines } from "./format";
+
 export const APP_LOG_LEVELS = ["ERROR", "WARN", "INFO", "DEBUG", "TRACE", "FATAL", "OTHER"] as const;
 export type AppLogLevel = (typeof APP_LOG_LEVELS)[number];
 
@@ -23,7 +25,7 @@ function normalizeLevel(value: string): AppLogLevel {
 export function parseAppLogRecords(raw: string): AppLogRecord[] {
   if (!raw) return [];
   const records: AppLogRecord[] = [];
-  for (const line of raw.split("\n")) {
+  for (const line of splitTextLines(raw)) {
     const clean = line.replace(ANSI, "");
     const header = HEADER.exec(clean);
     let level = header ? normalizeLevel(header[1] || header[2]) : undefined;

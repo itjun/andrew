@@ -20,6 +20,7 @@ const variants = cva("", {
       secondary: [
         control, "bg-secondary text-secondary-foreground hover:bg-item-hover",
         "aria-pressed:bg-item-selected aria-pressed:font-semibold aria-pressed:text-item-selected-text aria-pressed:hover:bg-item-selected",
+        "aria-checked:bg-item-selected aria-checked:font-semibold aria-checked:text-item-selected-text aria-checked:hover:bg-item-selected",
         "[.shell-app-toolbar_&]:not-aria-pressed:bg-surface", toolbarHover,
       ],
       danger: [control, "bg-danger-fill text-on-danger hover:outline-1 hover:outline-danger active:outline-2"],

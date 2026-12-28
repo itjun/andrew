@@ -1,27 +1,29 @@
-import { Button } from "@/react/components/ui/button";
+import { AptSourcesPage } from "@/react/components/apt-sources-page";
 import { NginxLogDownload } from "@/react/components/nginx-log-download";
 import { NginxEmptyState } from "@/react/components/nginx-empty-state";
-import { HostLogContent, HostLogControls, useHostLog } from "@/react/components/host-log-viewer";
+import { HostLogContent, HostLogControls, useLogReader } from "@/react/components/host-log-viewer";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { api } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
-import { Notice, Page } from "@/react/components/page";
+import { Notice } from "@/react/components/page";
 import { TextReader, textReaderStyles } from "@/react/components/text-reader";
 import { FileWorkspace, FileWorkspacePage, NginxViewTabs, type NginxView } from "@/react/components/file-workspace";
 import { SftpPage } from "@/react/pages/sftp-page";
-import type { Tool } from "@/react/state/session";
-import { aptHighlightHtml } from "@/utils/aptHighlight";
+import type { HostQueryTarget } from "@/react/lib/host-queries";
+import { useSession, type Tool } from "@/react/state/session";
 import { highlightFileHtml } from "@/utils/codeHighlight";
 import { hostsHighlightHtml } from "@/utils/hostsHighlight";
 import { nginxHighlightHtml } from "@/utils/nginxHighlight";
 import { formatErr } from "@/utils/format";
 
 export function HostFilePage({ host, tool }: { host: string; tool: Tool }) {
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
+  const target = { host, connectionId };
+  const key = JSON.stringify([host, connectionId, tool]);
   if (tool === "files") return <SftpPage key={host} host={host} />;
-  if (tool === "nginx") return <RemoteCodePage key={host} host={host} kind="nginx" />;
-  if (tool === "apt") return <RemoteCodePage host={host} kind="apt" />;
-  if (tool === "hosts") return <RemoteCodePage host={host} kind="hosts" />;
+  if (tool === "apt") return <AptSourcesPage key={key} target={target} />;
+  if (tool === "nginx" || tool === "hosts") return <RemoteCodePage key={key} {...target} kind={tool} />;
   return null;
 }
 
@@ -45,11 +47,11 @@ function normalizeEntries(raw: unknown[]): Entry[] {
     });
 }
 
-function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | "hosts" }) {
+function RemoteCodePage({ host, connectionId, kind }: HostQueryTarget & { kind: "nginx" | "hosts" }) {
   const [selected, setSelected] = useState("");
   const [nginxView, setNginxView] = useState<NginxView>("config");
   const nginxStatus = useQuery({
-    queryKey: ["nginx-installed", host],
+    queryKey: ["nginx-installed", host, connectionId],
     queryFn: () => api.isNginxInstalled(host),
     enabled: kind === "nginx",
     retry: false,
@@ -60,10 +62,10 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
   if (nginxView !== "config") {
     logKind = nginxView;
   }
-  const log = useHostLog(host, logKind, isShowingLogs && isNginxReady);
+  const log = useLogReader({ host, connectionId, kind: logKind }, isShowingLogs && isNginxReady);
 
   const listing = useQuery({
-    queryKey: ["code-list", host, kind],
+    queryKey: ["code-list", host, connectionId, kind],
     enabled: !isShowingLogs && (kind !== "nginx" || isNginxReady),
     retry: false,
     queryFn: async () => {
@@ -74,19 +76,6 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
           hint: "/etc/hosts",
         };
       }
-      if (kind === "apt") {
-        const snap = await api.collectAptSources(host);
-        const files = (snap.files || []).map((file) => ({
-          name: file.name || file.path,
-          path: file.path,
-          content: file.content || "",
-        }));
-        const distro = snap.distro;
-        const hint = distro?.name
-          ? `${distro.name}${distro.codename ? ` ${distro.codename}` : ""}`
-          : "/etc/apt";
-        return { files, hint, aptOnly: !!distro && !distro.apt };
-      }
       const entries = normalizeEntries(await api.listDir(host, "/etc/nginx/conf.d"));
       const files = entries
         .filter((entry) => !entry.isDir && !entry.name.startsWith("."))
@@ -95,21 +84,18 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
     },
   });
 
-  const path = listing.data?.files.some((file) => file.path === selected) ? selected : listing.data?.files[0]?.path || "";
-  const listed = listing.data?.files.find((file) => file.path === path);
+  const listed = listing.data?.files.find(file => file.path === selected) ?? listing.data?.files[0];
+  const path = listed?.path ?? "";
   const isFileBodyNeeded = kind === "nginx" && isNginxReady && !isShowingLogs && !!path;
 
   const body = useQuery({
-    queryKey: ["code-body", host, path],
+    queryKey: ["code-body", host, connectionId, path],
     queryFn: () => api.readFileText(host, path),
     enabled: isFileBodyNeeded,
     retry: false,
   });
 
-  const loadedText =
-    kind === "nginx"
-      ? body.data || ""
-      : listed?.content || (kind === "hosts" ? listing.data?.files[0]?.content || "" : "");
+  const loadedText = kind === "nginx" ? body.data || "" : listed?.content || "";
 
   const html = useMemo(() => {
     if (!loadedText) return "";
@@ -118,13 +104,8 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
       if (/\.jsonc?$/i.test(path)) return highlightFileHtml(loadedText, path);
       return nginxHighlightHtml(loadedText);
     }
-    if (kind === "apt") return aptHighlightHtml(loadedText);
     return hostsHighlightHtml(loadedText);
   }, [kind, loadedText, path]);
-
-  useEffect(() => {
-    setSelected("");
-  }, [host, kind]);
 
   const refresh = async () => {
     if (kind === "nginx") {
@@ -146,12 +127,11 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
 
   refreshing = refreshing || (kind === "nginx" && nginxStatus.isFetching);
 
-  const title = kind === "apt" ? "软件源" : kind === "hosts" ? "Hosts" : "Nginx";
+  const title = kind === "hosts" ? "Hosts" : "Nginx";
 
   let content = isShowingLogs ? <HostLogContent log={log} isWorkspace /> : (
     <>
       {listing.error ? <Notice text={formatErr(listing.error)} /> : null}
-      {listing.data?.aptOnly ? <Notice tone="warning" text="仅支持 apt（Debian / Ubuntu）" /> : null}
       <FileWorkspace files={listing.data?.files || []} path={path} onSelect={setSelected} isLoading={listing.isPending}>
         <TextReader path={path || (kind === "hosts" ? "/etc/hosts" : undefined)} text={loadedText}
           size={listed && "size" in listed && typeof listed.size === "number" ? listed.size : undefined}
@@ -177,44 +157,16 @@ function RemoteCodePage({ host, kind }: { host: string; kind: "nginx" | "apt" | 
     }
   }
 
-  if (kind !== "apt") {
-    return (
-      <FileWorkspacePage title={title} onRefresh={refresh} isRefreshing={refreshing}
-        isRefreshVisible={!(kind === "nginx" && nginxStatus.isSuccess && nginxStatus.data === false)}
-        actions={isShowingLogs && isNginxReady ? <>
-          <HostLogControls log={log} />
-          <NginxLogDownload key={host} host={host} />
-        </> : null}
-        headerControls={kind === "nginx" && isNginxReady
-          ? <NginxViewTabs value={nginxView} onChange={setNginxView} /> : undefined}>
-        {content}
-      </FileWorkspacePage>
-    );
-  }
-
   return (
-    <Page title={title} flush
-      actions={<span className="font-mono text-sm text-muted">{listing.data?.hint || ""}</span>}
-      onRefresh={refresh} refreshing={refreshing}>
-      {listing.error ? <div className="px-3 pt-3"><Notice text={formatErr(listing.error)} /></div> : null}
-      {listing.data?.aptOnly ? <div className="px-3 pt-3"><Notice tone="warning" text="仅支持 apt（Debian / Ubuntu）" /></div> : null}
-      <div className="gap-card m-[var(--gap-card)] grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[260px_1fr]">
-        <div className="surface-float min-h-0 overflow-auto">
-          {(listing.data?.files || []).map((file) => (
-            <Button variant="row" key={file.path} type="button"
-              className={file.path === path
-                ? "flex h-table-row w-full items-center px-3 text-left font-mono text-sm font-semibold text-item-selected-text bg-item-selected"
-                : "flex h-table-row w-full items-center px-3 text-left font-mono text-sm hover:bg-item-hover"}
-              onClick={() => setSelected(file.path)}>
-              <span className="min-w-0 truncate" data-tip={file.name} data-tip-overflow="">{file.name}</span>
-            </Button>
-          ))}
-          {!listing.isLoading && !(listing.data?.files || []).length ? <p className="px-3 py-4 text-sm text-muted">目录为空</p> : null}
-        </div>
-        <div className="surface-float min-h-0 overflow-hidden !bg-graphite">
-          <HighlightPane html={html} text={loadedText} />
-        </div>
-      </div>
-    </Page>
+    <FileWorkspacePage title={title} onRefresh={refresh} isRefreshing={refreshing}
+      isRefreshVisible={!(kind === "nginx" && nginxStatus.isSuccess && nginxStatus.data === false)}
+      actions={isShowingLogs && isNginxReady ? <>
+        <HostLogControls log={log} />
+        <NginxLogDownload key={connectionId} host={host} connectionId={connectionId} />
+      </> : null}
+      headerControls={kind === "nginx" && isNginxReady
+        ? <NginxViewTabs value={nginxView} onChange={setNginxView} /> : undefined}>
+      {content}
+    </FileWorkspacePage>
   );
 }

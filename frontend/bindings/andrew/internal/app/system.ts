@@ -53,12 +53,12 @@ export function GetWindowThemeState(): $CancellablePromise<$models.WindowThemeSt
     return $Call.ByID(1828159163);
 }
 
-export function GetZshSetup(host: string): $CancellablePromise<$models.ZshSetupTask> {
-    return $Call.ByID(1549079943, host);
+export function GetZshSetup(host: string, connectionID: string): $CancellablePromise<$models.ZshSetupTask> {
+    return $Call.ByID(1549079943, host, connectionID);
 }
 
-export function InspectZsh(host: string): $CancellablePromise<$models.ZshEnvironment> {
-    return $Call.ByID(4035558090, host);
+export function InspectZsh(host: string, connectionID: string): $CancellablePromise<$models.ZshEnvironment> {
+    return $Call.ByID(4035558090, host, connectionID);
 }
 
 /**
@@ -111,8 +111,8 @@ export function OpenHostsInTerminal(hosts: string[] | null, mode: string, termin
  * PrepareHostSetupCommand stages the bundled script without running it. The
  * login user runs the returned command from a terminal that can prompt for sudo.
  */
-export function PrepareHostSetupCommand(host: string): $CancellablePromise<string> {
-    return $Call.ByID(3178179926, host);
+export function PrepareHostSetupCommand(host: string, connectionID: string): $CancellablePromise<string> {
+    return $Call.ByID(3178179926, host, connectionID);
 }
 
 /**
@@ -137,15 +137,8 @@ export function SetThemeAppearance(mode: string): $CancellablePromise<void> {
  * StartHostSetup 安装 itjun-tools 基础软件，并打开全部 Shell 增强。
  * 目标是 SSH 登录用户；个人配置先备份再保留。
  */
-export function StartHostSetup(host: string): $CancellablePromise<$models.ZshSetupTask> {
-    return $Call.ByID(4061726472, host);
-}
-
-/**
- * StartZshSetup 关窗后继续跑。每台主机同时只有一个任务。
- */
-export function StartZshSetup(host: string, options: $models.ZshSetupOptions): $CancellablePromise<$models.ZshSetupTask> {
-    return $Call.ByID(2191440971, host, options);
+export function StartHostSetup(host: string, connectionID: string): $CancellablePromise<$models.ZshSetupTask> {
+    return $Call.ByID(4061726472, host, connectionID);
 }
 
 /**

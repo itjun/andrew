@@ -67,7 +67,7 @@ if (!toolbarMarkup.includes("<HostToolTabs />") || (layout.match(/<HostToolTabs\
 const hostOps = fs.readFileSync(path.join(root, "src/react/pages/host-ops.tsx"), "utf8");
 const overviewPage = hostOps.slice(hostOps.indexOf("function OverviewPage("), hostOps.indexOf("/* ---------- 监控 ---------- */"));
 if (app.includes("<HostWorkbenchHeader") ||
-    !hostOps.includes('if (tool === "overview") return <OverviewPage host={host} />;') ||
+    !hostOps.includes('if (tool === "overview") return <OverviewPage {...target} />;') ||
     (hostOps.match(/<HostWorkbenchHeader\b/g) || []).length !== 1 ||
     !overviewPage.includes("<HostWorkbenchHeader host={host}")) {
   fail("host identity header must be limited to overview");

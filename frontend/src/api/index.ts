@@ -70,18 +70,16 @@ async function must<T>(p: CancellablePromise<T | null>): Promise<T> {
 
 const apiImpl = {
   listHosts: () => arr(Hosts.ListHosts()),
-  addHost: (input: main.AddHostInput): Promise<string> =>
-    str(Hosts.AddHost(input)),
-  renameHost: async (oldName: string, newName: string): Promise<void> => {
-    await Hosts.RenameHost(oldName, newName);
+  addHost: (input: main.AddHostInput) => must(Hosts.AddHost(input)),
+  renameHost: async (oldName: string, newName: string, connectionId: string): Promise<void> => {
+    await Hosts.RenameHost(oldName, newName, connectionId);
   },
-  updateHost: (input: main.UpdateHostInput): Promise<string> =>
-    str(Hosts.UpdateHost(input)),
-  deleteHost: async (name: string): Promise<void> => {
-    await Hosts.DeleteHost(name);
+  updateHost: (input: main.UpdateHostInput) => must(Hosts.UpdateHost(input)),
+  deleteHost: async (name: string, connectionId: string): Promise<void> => {
+    await Hosts.DeleteHost(name, connectionId);
   },
-  getHostPassword: (name: string): Promise<string> =>
-    str(Hosts.GetHostPassword(name)),
+  getHostPassword: (name: string, connectionId: string): Promise<string> =>
+    str(Hosts.GetHostPassword(name, connectionId)),
   formatHostInfo: (name: string): Promise<string> =>
     str(Hosts.FormatHostInfo(name)),
 
@@ -111,11 +109,11 @@ const apiImpl = {
   },
   previewDeleteGroup: (id: string) =>
     must(Groups.PreviewDeleteGroup(id)),
-  deleteGroup: async (id: string): Promise<void> => {
-    await Groups.DeleteGroup(id);
+  deleteGroup: async (id: string, revision: string): Promise<void> => {
+    await Groups.DeleteGroup(id, revision);
   },
-  assignHost: async (host: string, groupID: string): Promise<void> => {
-    await Groups.AssignHost(host, groupID);
+  assignHost: async (host: string, groupID: string, connectionId: string): Promise<void> => {
+    await Groups.AssignHost(host, groupID, connectionId);
   },
 
   getHostCardSnapshot: (host: string, isDetailsIncluded: boolean): Promise<main.HostCardSnapshot> =>
@@ -173,41 +171,41 @@ const apiImpl = {
   collectOverview: (host: string): Promise<monitor.Overview> =>
     must(Monitor.CollectOverview(host)),
   collectDisks: (host: string) => arr(Monitor.CollectDisks(host)),
-  collectProcesses: (host: string, limit: number) =>
-    arr(Monitor.CollectProcesses(host, limit)),
+  collectProcesses: (host: string, limit: number, connectionId: string) =>
+    arr(Monitor.CollectProcesses(host, limit, connectionId)),
   /** 运行时进程列表（java/go/node/bun/python，含部署方式/端口/入口） */
-  collectRuntimeProcs: (host: string, runtime: string) =>
-    arr(Monitor.CollectRuntimeProcs(host, runtime)),
+  collectRuntimeProcs: (host: string, runtime: string, connectionId: string) =>
+    arr(Monitor.CollectRuntimeProcs(host, runtime, connectionId)),
   /** 各运行时正在运行的进程数（进程页标签数字徽标） */
-  collectRuntimeCounts: (host: string): Promise<monitor.RuntimeCounts> =>
-    must(Monitor.CollectRuntimeCounts(host)),
+  collectRuntimeCounts: (host: string, connectionId: string): Promise<monitor.RuntimeCounts> =>
+    must(Monitor.CollectRuntimeCounts(host, connectionId)),
   /** 单个运行时进程补充详情（悬浮卡片：工作目录/exe 路径/磁盘 IO） */
-  collectJavaDetail: (host: string, pid: number): Promise<monitor.JavaProcDetail> =>
-    must(Monitor.CollectJavaProcDetail(host, pid)),
+  collectJavaDetail: (host: string, pid: number, connectionId: string): Promise<monitor.JavaProcDetail> =>
+    must(Monitor.CollectJavaProcDetail(host, pid, connectionId)),
   collectNetwork: (host: string): Promise<monitor.NetworkSnapshot> =>
     must(Monitor.CollectNetwork(host)),
   /** 远程主机 /etc/hosts（只读） */
   collectHosts: (host: string): Promise<monitor.HostsInfo> =>
     must(Monitor.CollectHosts(host)),
   collectAptSources: (host: string) => must(Monitor.CollectAptSources(host)),
-  collectDocker: (host: string): Promise<monitor.DockerInfo> =>
-    must(Monitor.CollectDocker(host)),
+  collectDocker: (host: string, connectionId: string): Promise<monitor.DockerInfo> =>
+    must(Monitor.CollectDocker(host, connectionId)),
   collectServices: (host: string) => arr(Monitor.CollectServices(host)),
   collectServiceDetail: (host: string, name: string): Promise<monitor.ServiceDetail> =>
     must(Monitor.CollectServiceDetail(host, name)),
   collectCrons: (host: string) => arr(Monitor.CollectCrons(host)),
   /** 识别 /etc/nginx/cert 下的证书 */
-  collectCerts: (host: string): Promise<monitor.CertListResult> =>
-    must(Monitor.CollectCerts(host)),
+  collectCerts: (host: string, connectionId: string): Promise<monitor.CertListResult> =>
+    must(Monitor.CollectCerts(host, connectionId)),
   /** spanel-agent 每天留下的证书日检快照。旧 agent 没有该端点时抛错。 */
-  collectCertCheck: (host: string): Promise<agentcli.CertCheckSnapshot> =>
-    must(Monitor.CollectCertCheck(host)),
+  collectCertCheck: (host: string, connectionId: string): Promise<agentcli.CertCheckSnapshot> =>
+    must(Monitor.CollectCertCheck(host, connectionId)),
   /** 本地校验证书+私钥配对（不上传） */
   checkCertPair: (localPaths: string[]): Promise<main.CertPairCheck> =>
     must(Certs.CheckCertPair(localPaths)),
   /** 上传已配对的证书+私钥到远程 /etc/nginx/cert */
-  uploadCertPair: async (host: string, certPath: string, keyPath: string): Promise<void> => {
-    await Certs.UploadCertPair(host, certPath, keyPath);
+  uploadCertPair: async (host: string, certPath: string, keyPath: string, revision: string, connectionId: string): Promise<void> => {
+    await Certs.UploadCertPair(host, certPath, keyPath, revision, connectionId);
   },
   collectPackages: (host: string) => arr(Monitor.CollectPackages(host)),
 
@@ -282,6 +280,7 @@ const apiImpl = {
   ): Promise<void> => {
     await Files.DownloadSftpPathsAs(host, remotePaths, localDir, mode, reviewed, connectionId);
   },
+  previewSftpDelete: Files.PreviewSftpDelete,
   /** 用 SFTP 删除远程文件/目录（递归，不走 agent） */
   deleteSftpPaths: async (host: string, entries: monitor.FileEntry[], connectionId: string): Promise<void> => {
     await Files.DeleteSftpPaths(host, entries, connectionId);
@@ -294,12 +293,12 @@ const apiImpl = {
   sftpCreateFile: async (host: string, file: string, connectionId: string): Promise<void> => {
     await Files.SftpCreateFile(host, file, connectionId);
   },
-  /** 删除远程文件/目录（递归，不可恢复） */
-  deletePaths: (host: string, paths: string[]): Promise<string> =>
-    str(Monitor.DeletePaths(host, paths)),
+  deleteCertificate: async (host: string, cert: monitor.CertInfo, connectionId: string): Promise<void> => {
+    await Monitor.DeleteCertificate(host, cert, connectionId);
+  },
 
-  killProcess: async (host: string, pid: number, force: boolean, identity: string): Promise<void> => {
-    await Monitor.KillProcess(host, pid, force, identity);
+  killProcess: async (host: string, pid: number, force: boolean, identity: string, connectionId: string): Promise<void> => {
+    await Monitor.KillProcess(host, pid, force, identity, connectionId);
   },
 
   /** 本机应用扫描快照（macOS；不经 SSH） */
@@ -323,8 +322,8 @@ const apiImpl = {
   localSysPackageSizes: (): Promise<localsys.PackageSize[]> => arr(LocalSys.PackageSizes()),
   /** 本机已安装应用图标（PNG data URL，空串表示无） */
   localSysPackageIcon: (path: string): Promise<string> => str(LocalSys.PackageIcon(path)),
-  pickAndDownloadNginxLogs: (host: string, logDir: string, temporaryDir: string, requestID: string): CancellablePromise<string> =>
-    Files.PickAndDownloadNginxLogs(host, logDir, temporaryDir, requestID),
+  pickAndDownloadNginxLogs: (host: string, logDir: string, temporaryDir: string, requestID: string, connectionId: string): CancellablePromise<string> =>
+    Files.PickAndDownloadNginxLogs(host, logDir, temporaryDir, requestID, connectionId),
 
   isNginxInstalled: (host: string): Promise<boolean> => Files.IsNginxInstalled(host),
 
@@ -370,13 +369,14 @@ const apiImpl = {
     await LocalSys.StorageOpenPrivacy();
   },
 
-  dockerAction: (host: string, action: string, container: string): Promise<string> =>
-    str(Monitor.DockerAction(host, action, container)),
+  dockerAction: async (host: string, action: string, container: string, connectionId: string): Promise<void> => {
+    await Monitor.DockerAction(host, action, container, connectionId);
+  },
 
-  inspectZsh: (host: string): Promise<main.ZshEnvironment> => must(System.InspectZsh(host)),
-  prepareHostSetupCommand: (host: string): Promise<string> => str(System.PrepareHostSetupCommand(host)),
-  startHostSetup: (host: string): Promise<main.ZshSetupTask> => must(System.StartHostSetup(host)),
-  getZshSetup: (host: string): Promise<main.ZshSetupTask> => must(System.GetZshSetup(host)),
+  inspectZsh: (host: string, connectionId: string): Promise<main.ZshEnvironment> => must(System.InspectZsh(host, connectionId)),
+  prepareHostSetupCommand: (host: string, connectionId: string): Promise<string> => str(System.PrepareHostSetupCommand(host, connectionId)),
+  startHostSetup: (host: string, connectionId: string): Promise<main.ZshSetupTask> => must(System.StartHostSetup(host, connectionId)),
+  getZshSetup: (host: string, connectionId: string): Promise<main.ZshSetupTask> => must(System.GetZshSetup(host, connectionId)),
   /** 本机出口公网 IP 与归属地（来自 myip.ipip.net） */
   getMyEgress: (): Promise<monitor.EgressInfo> => must(System.GetMyEgress()),
 
@@ -426,13 +426,14 @@ const apiImpl = {
     snap: agentcli.CertCheckSnapshot,
     nagging: string[]
   ): Promise<certnotify.Result> => must(CertNotify.Plan(host, snap, nagging)),
-  getCertNotifyCursor: (host: string): Promise<certnotify.Cursor> =>
-    must(CertNotify.GetCursor(host)),
+  getCertNotifyCursor: (host: string, connectionId: string): Promise<certnotify.Cursor> =>
+    must(CertNotify.GetCursor(host, connectionId)),
   commitCertNotifyCursor: async (
     host: string,
-    cursor: certnotify.Cursor
+    cursor: certnotify.Cursor,
+    connectionId: string
   ): Promise<void> => {
-    await CertNotify.CommitCursor(host, cursor);
+    await CertNotify.CommitCursor(host, cursor, connectionId);
   },
   setNotifySubs: async (d: notifysubs.Data): Promise<void> => {
     await NotifySubs.Set(d);

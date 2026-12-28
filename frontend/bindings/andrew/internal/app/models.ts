@@ -205,6 +205,8 @@ export interface BackupPreview {
  * CertPairCheck 本地「证书 + 私钥」配对校验结果（不上传、不触网）
  */
 export interface CertPairCheck {
+    "revision": string;
+
     /**
      * 识别出的证书文件路径
      */
@@ -438,6 +440,14 @@ export interface HostOverviewSnapshot {
 }
 
 /**
+ * HostSaveResult 让后续的分组操作绑定本次保存的连接，改名或改端口后不再沿用旧版本。
+ */
+export interface HostSaveResult {
+    "message": string;
+    "connectionId": string;
+}
+
+/**
  * ImagePreview 图片预览结果：DataURL 可直接作为 <img src>。
  */
 export interface ImagePreview {
@@ -619,6 +629,8 @@ export interface TerminalApp {
  * NewName 和 Port 留空时沿用当前别名和端口。
  */
 export interface UpdateHostInput {
+    "connectionId": string;
+
     /**
      * 现有 Host 别名
      */

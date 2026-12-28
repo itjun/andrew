@@ -8,7 +8,7 @@ import { useNotificationHistory } from "@/react/lib/use-notification-history";
 import { MessagesPage } from "@/react/components/notify/messages-page";
 import { GroupSettingsDialog } from "@/react/components/group-settings-dialog";
 import { HostContextMenu, type HostContextMenuState } from "@/react/components/host-context-menu";
-import { HostSetupDialogHost, openHostSetup } from "@/react/components/host-setup-dialog";
+import { HostSetupDialogHost, openHostSetup } from "@/react/components/host-setup";
 import { AppStorePage } from "@/react/pages/host-appstore";
 import { AgentCheckDialog } from "@/react/components/agent-check-dialog";
 import { AgentFleetCheckDialog } from "@/react/components/agent-fleet-check-dialog";
@@ -16,12 +16,14 @@ import { RunLogPage } from "@/react/components/local/run-log-page";
 import { OverviewDetails } from "@/react/components/local/overview-details";
 import { FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
+import { AppLogDialog } from "@/react/components/app-log-dialog";
+import { HostFilePage } from "@/react/pages/host-files";
 import { HostToolPage } from "@/react/pages/host-ops";
 import { refreshLocalMetrics, useLocalMetrics } from "@/react/components/local/use-local-metrics";
 import { LocalSunburstPage } from "@/react/components/local/sunburst-page";
 import { LocalStoragePage } from "@/react/components/local/storage-page";
 import { LocalHostsPage } from "@/react/components/local/hosts-page";
-import { LocalAptPage } from "@/react/components/local/apt-page";
+import { AptSourcesPage } from "@/react/components/apt-sources-page";
 import { LocalNginxPage } from "@/react/components/local/nginx-page";
 import { LocalPackagesPage } from "@/react/components/local/packages-page";
 import { LocalNetworkPage } from "@/react/components/local/network-page";
@@ -72,6 +74,7 @@ declare const window: Window & {
   copyPrompt: (text: string) => Promise<void>;
   setupStart: typeof api.startHostSetup;
   setupTask: typeof api.getZshSetup;
+  checkSetup: typeof api.inspectZsh;
   setupManual: typeof api.prepareHostSetupCommand;
   fleetCheck: typeof api.checkAgent;
   uninstallTargets: typeof api.batchUninstallAgent;
@@ -261,8 +264,10 @@ if (params.has("largest")) {
   });
 }
 if (params.has("setup")) {
+  if (params.has("paused")) onlineManager.setOnline(false);
   Object.assign(api, {
-    inspectZsh: async () => ({ supported: true, privileged: !params.has("manual"), user: "demo", manager: "apt-get" }),
+    listHosts: async () => [{ name: "demo.invalid", connectionId: "qa-setup" }],
+    inspectZsh: params.has("restore") ? window.checkSetup : async () => ({ supported: true, privileged: !params.has("manual"), user: "demo", manager: "apt-get" }),
     startHostSetup: window.setupStart, getZshSetup: window.setupTask,
     prepareHostSetupCommand: window.setupManual,
   });
@@ -273,6 +278,7 @@ if (params.has("instances")) {
   Object.assign(api, {
     listAppStoreItems: async () => ({
       supported: true, os: "Linux", arch: "amd64",
+      categories: [{ id: "server", label: "服务端" }, { id: "runtime", label: "运行时" }],
       items: [{ ...item, summary: "HTTP", installed: "installed", installedMethods: ["apt"] }],
     }),
     componentSnapshot: async () => ({
@@ -320,9 +326,10 @@ if (params.has("ops")) {
   const { writeOperation } = window;
   const detailSize = Number(params.get("largeDetail"));
   Object.assign(api, {
-    collectCerts: async () => ({ certs: [{ name: "site.crt", hasKey: true, keyName: "site.key", daysLeft: 300 }] }),
+    listHosts: async () => [{ name: "demo.invalid", connectionId: "qa-ops" }],
+    collectCerts: async () => ({ certs: [{ name: "site.crt", hasKey: true, keyName: "site.key", revision: "c1", keyRevision: "k1", daysLeft: 300 }] }),
     collectProcesses: async () => [{ pid: 42, identity: "boot:42:1", user: "demo", cpu: 1, mem: 1, rss: 200, cmd: "demo-worker" }],
-    deletePaths: writeOperation, killProcess: writeOperation,
+    deleteCertificate: writeOperation, killProcess: writeOperation,
     ...(params.has("timeout") && { collectProcesses: window.readProcesses, collectJavaDetail: window.readProcessInfo, killProcess: window.endRemoteProcess }),
     collectCrons: async () => [{ source: "user", user: "demo", line: "0 * * * * demo-job" }],
     collectServices: async () => [{ name: "alpha.service", active: "failed" }, { name: "beta.service", active: "active" }],
@@ -359,6 +366,22 @@ if (params.has("java")) {
   Object.assign(api, {
     javaFrames: async () => [{ bootId: "qa", ts: 123, processes: [{ key: "spring:demo", pid: 42, start: "77" }] }],
     setNotifySubs: async (data: { javaSubscriptions: unknown[] }) => saveSubscription(data.javaSubscriptions),
+  });
+}
+if (params.get("reader")) {
+  const content = Array.from({ length: 320 }, (_, i) => `deb https://fixture.invalid/repo/ stable main # line ${i}`).join("\n");
+  const files = [{ path: "/etc/apt/sources.list", name: "sources.list", size: content.length, content }];
+  let reads = 0;
+  const sources = async () => {
+    const both = files.concat({ path: "/etc/apt/second", name: "second", content: "second-body", size: 11 });
+    const choices = [both, files, both, [{ ...files[0], content: "", size: 0 }], []];
+    return { distro: { name: "Demo", apt: true }, files: params.has("changes") ? choices[reads++] : files };
+  };
+  Object.assign(api, {
+    localSysAptSources: sources,
+    collectAptSources: sources,
+    componentLog: async () => ({ content: "ERROR failure\n  at stack-line\nINFO running\n" + content, source: "qa-logs" }),
+    localSysHosts: async () => ({ raw: content, path: "/home/demo/" + "source-directory/".repeat(15) + "hosts" }),
   });
 }
 if (params.has("files")) {
@@ -507,7 +530,7 @@ function Choices() {
 
 const offlinePages = {
   localSysOverview: LocalMonitorPage,
-  localSysHosts: LocalHostsPage, localSysAptSources: LocalAptPage, localSysNginx: LocalNginxPage,
+  localSysHosts: LocalHostsPage, localSysAptSources: AptSourcesPage, localSysNginx: LocalNginxPage,
   localSysPackages: LocalPackagesPage, localSysNetwork: LocalNetworkPage,
 };
 const localRead = params.get("offline") as keyof typeof offlinePages | null;
@@ -538,6 +561,7 @@ function SingleAgent() {
 
 function Fixture() {
   const session = useSession();
+  const { run } = usePageRefresh();
   const [focus, setFocus] = useState(params.get("focus") ?? "");
   const [range, setRange] = useState<DateRangeValue>(["2026-12-10T11:13", "2026-12-20T22:18"]);
   const [isSubscribed, setSubscribed] = useState(false);
@@ -546,7 +570,7 @@ function Fixture() {
     return <LocalPage />;
   }
   if (params.has("nginx")) return <main className="p-4">
-    <Suspense>{params.get("nginx") === "remote" ? <NginxLogDownload host="demo.invalid" />
+    <Suspense>{params.get("nginx") === "remote" ? <NginxLogDownload host="demo.invalid" connectionId="nginx-connection" />
       : <NginxLogDownload isLocal logPath="/demo/log/access.log" />}</Suspense>
   </main>;
   if (params.has("migration")) return <>
@@ -610,6 +634,12 @@ function Fixture() {
     <TextCopy text={focus || "alpha"} label="复制内容" variant={params.has("code") ? "code" : "inline"} />
     <button onClick={() => setFocus("beta")}>切换内容</button>
   </main>;
+  if (params.get("reader") === "local" || params.get("reader") === "remote") return <>
+    {params.has("changes") && <button onClick={() => void run()}>刷新软件源</button>}
+    {params.get("reader") === "local" ? <AptSourcesPage /> : <HostFilePage host="demo.invalid" tool="apt" />}
+  </>;
+  if (params.get("reader") === "logs") return <AppLogDialog host="demo.invalid" row={javaInstance} onClose={noop} />;
+  if (params.get("reader") === "hosts") return <LocalHostsPage />;
   if (params.has("reader")) return <main className="p-4" style={{ width: "15rem" }}>
     <TextFileList location="/etc" path="" onSelect={() => {}} files={[
       { name: "a.txt", path: "/etc/a.txt" },

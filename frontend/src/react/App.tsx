@@ -4,14 +4,14 @@ import { DialogHost } from "@/react/components/ui/confirm-dialog";
 import { FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { AgentInstallDialogHost } from "@/react/components/agent-install-dialog";
-import { HostSetupDialogHost } from "@/react/components/host-setup-dialog";
+import { HostSetupDialogHost } from "@/react/components/host-setup";
 import { UpdateCheckFailDialog, UpdateDialog, UpdateResultDialog } from "@/react/components/update-dialog";
 import { AnimatePresence } from "motion/react";
 import { chartEngineQuery } from "@/react/lib/chart-query";
 import { usePaintGate } from "@/react/lib/use-paint-gate";
 import { HostHomePage } from "@/react/pages/host-home";
 import { PageRefreshProvider, usePageRefresh } from "@/react/state/page-refresh";
-import { SessionProvider, useSession } from "@/react/state/session";
+import { SessionProvider, useHostTarget, useSession } from "@/react/state/session";
 import { useAlertFocus, type AlertFocus } from "@/react/lib/use-notification-history";
 import { useNotifySave } from "@/react/state/settings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -97,8 +97,6 @@ function Shell() {
   useNotifyError("writeError");
   const isReloading = useRef(false);
   const { hostForm, hostFormSaving } = session;
-  const editing = hostForm?.kind === "edit" && session.hostsByName.get(hostForm.name);
-  const formTarget = hostForm?.kind === "edit" ? editing && { kind: "edit" as const, host: editing } : hostForm;
 
   // 监控和网络页一打开就需要绘图。其他页面只在用户打开图表弹窗时加载。
   const isChartPage = !session.settingsOpen && (
@@ -138,13 +136,13 @@ function Shell() {
   useEffect(() => {
     startHostResourceAlertPoll();
     startAppWatchAlertPoll();
-    startCertAlertPoll();
+    startCertAlertPoll(session.isCurrentConnection);
     return () => {
       stopHostResourceAlertPoll();
       stopAppWatchAlertPoll();
       stopCertAlertPoll();
     };
-  }, []);
+  }, [session.isCurrentConnection]);
 
   // Radix Dialog 异常卸载可能留下 body pointer-events:none，导航时清掉假死
   useEffect(() => {
@@ -179,11 +177,11 @@ function Shell() {
           refreshFlash.showError("刷新失败，请重试");
         }).finally(() => { isReloading.current = false; });
       }} />
-      <WorkspaceLayout isEditing={!!formTarget && !session.settingsOpen} dock={
+      <WorkspaceLayout isEditing={!!hostForm && !session.settingsOpen} dock={
         <Suspense fallback={null}>
           <AnimatePresence>
-            {hostForm && formTarget && (
-              <HostFormSheet key={hostForm.id} target={formTarget} onClose={session.closeHostForm} />
+            {hostForm && (
+              <HostFormSheet key={hostForm.id} target={hostForm} onClose={session.closeHostForm} />
             )}
           </AnimatePresence>
         </Suspense>
@@ -270,13 +268,15 @@ function HostWorkspace() {
     tool === "monitor" ||
     tool === "apps";
   const paneClass = heavyPane ? "motion-fade-in" : "motion-axis-x-in";
-  const paneKey = `${host}:${tool}`;
+  const { connectionId } = useHostTarget(host);
+  // 应用页按连接隔离列表和操作，换机时保留只读的监视配置草稿。
+  const paneKey = tool === "apps" ? `${host}:apps` : `${host}:${tool}:${connectionId}`;
   // 先画壳再挂重页：侧栏 / 通栏标签在闸门打开前仍可点
   const isPaneReady = usePaintGate(paneKey);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
-      <div key={paneKey} className={`flex min-h-0 flex-1 flex-col ${paneClass}`}>
-        {!isPaneReady ? (
+      <div key={paneKey} data-host-connection={connectionId} className={`flex min-h-0 flex-1 flex-col ${paneClass}`}>
+        {!connectionId || !isPaneReady ? (
           <div className="py-8 text-center text-sm text-muted" role="status">
             加载中…
           </div>

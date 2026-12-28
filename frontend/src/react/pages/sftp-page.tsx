@@ -16,9 +16,8 @@ import {
   DialogFooter,
   DialogTitle,
 } from "@/react/components/ui/dialog";
-import { useSession } from "@/react/state/session";
+import { useHostTarget } from "@/react/state/session";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
-import { CONNECTION_CHANGED } from "@/react/lib/host-queries";
 import { isTimeout } from "@/react/lib/host-connection-error";
 import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { formatErr } from "@/utils/format";
@@ -45,18 +44,11 @@ function updateTransfer(key: string, text: string) {
 type ConflictChoice = "overwrite" | "rename" | "cancel";
 
 export function SftpPage({ host }: { host: string }) {
-  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
-  const latestId = useRef(connectionId);
-  const flash = useFlashMessage();
-  useLayoutEffect(() => {
-    if (latestId.current && latestId.current !== connectionId) flash.showError(CONNECTION_CHANGED);
-    latestId.current = connectionId;
-  }, [connectionId, flash]);
-  // 同名主机换连接后，重新读取目录，旧选区、确认和预览随原工作区一起销毁。
-  return <SftpWorkspace key={connectionId} host={host} connectionId={connectionId} isCurrent={() => latestId.current === connectionId} />;
+  const target = useHostTarget(host);
+  return <SftpWorkspace key={target.connectionId} {...target} />;
 }
 
-function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connectionId: string; isCurrent: () => boolean }) {
+function SftpWorkspace({ host, connectionId, isCurrent }: ReturnType<typeof useHostTarget>) {
   const client = useQueryClient();
   const transferKey = JSON.stringify(["sftp", host, connectionId]);
   const writeKeys = [transferKey];
@@ -73,6 +65,7 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
   const flash = useFlashMessage(transferKey);
   const [pending, setPending] = useState<monitor.FileEntry[] | null>(null);
   const [confirmArmed, setConfirmArmed] = useState(false);
+  const [isCheckingDelete, setCheckingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [selectionReset, setSelectionReset] = useState(0);
@@ -108,6 +101,10 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
   // 同名检查只对发起时的目录有效。切换目录或退出页面后，不再根据旧检查启动传输。
   useLayoutEffect(() => () => {
     if (!gate.current.check) return;
+    if (gate.current.isPending) {
+      resetDelete();
+      return;
+    }
     gate.current.check.abort();
     gate.current.check = null;
     pickConflict("cancel");
@@ -211,16 +208,39 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
     }, writeKeys)();
   }
 
-  function askDelete(items: monitor.FileEntry[]) {
+  async function askDelete(items: monitor.FileEntry[]) {
     if (!remote.isReady || !items.length || blocked()) return;
     flash.clear();
     gate.current.isPending = true;
     setConfirmArmed(false);
     setDeleteError("");
     setPending(items);
+    if (!items.some(item => item.isDir)) return;
+    const check = new AbortController();
+    gate.current.check = check;
+    setCheckingDelete(true);
+    try {
+      const reviewed = await api.previewSftpDelete(host, items, connectionId).cancelOn(check.signal);
+      if (check.signal.aborted || !isCurrent()) return;
+      if (!reviewed || reviewed.length !== items.length || reviewed.some((entry, index) =>
+        entry.path !== items[index].path || !entry.revision)) throw new Error("文件信息不完整，请刷新后重试");
+      setPending(reviewed);
+    } catch (error) {
+      if (check.signal.aborted || !isCurrent()) return;
+      discardDelete();
+      flash.showError(formatErr(error));
+    } finally {
+      if (gate.current.check === check) {
+        gate.current.check = null;
+        setCheckingDelete(false);
+      }
+    }
   }
 
   function resetDelete() {
+    gate.current.check?.abort();
+    gate.current.check = null;
+    setCheckingDelete(false);
     gate.current.isPending = false;
     setPending(null);
     setConfirmArmed(false);
@@ -236,7 +256,7 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
   }
 
   const confirmDelete = submitOnce(writeLock, async () => {
-    if (!isCurrent() || !remote.isReady || !pending) return;
+    if (!isCurrent() || !remote.isReady || !pending || gate.current.check) return;
     if (!confirmArmed) {
       setConfirmArmed(true);
       return;
@@ -251,8 +271,8 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
     } catch (error) {
       if (!isCurrent()) return;
       const message = formatErr(error);
-      if (isTimeout(message)) {
-        // 即使回读的属性相同，也不能沿用结果未知的选区。
+      if (isTimeout(message) || pending.some(item => item.isDir)) {
+        // 普通目录列表没有子树版本。超时或目录删除失败后必须重新预览。
         discardDelete();
         flash.showError(message);
         await remote.refetch();
@@ -408,7 +428,7 @@ function SftpWorkspace({ host, connectionId, isCurrent }: { host: string; connec
             ) : null}
             <Button
               variant="danger"
-              disabled={deleting}
+              disabled={deleting || isCheckingDelete}
               {...confirmationGuard}
               onClick={confirmDelete}
             >

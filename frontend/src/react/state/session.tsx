@@ -19,6 +19,8 @@ import {
   type NormalizedScreen,
 } from "@/utils/lastScreen";
 import { openHostNav } from "@/react/state/host-navigation";
+import { CONNECTION_CHANGED } from "@/react/lib/host-queries";
+import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { useAlertFocus } from "@/react/lib/use-notification-history";
 import { readSettings, updateSettings } from "@/react/state/settings";
 import { shallow } from "zustand/vanilla/shallow";
@@ -333,7 +335,7 @@ type PendingRename = { kind: "rename"; id: string; name: string } & (
 );
 
 type RackOrder =
-  | { kind: "move"; groupId: string; host: string }
+  | { kind: "move"; groupId: string; host: string; connectionId: string }
   | { kind: "hosts"; groupId: string; names: string[] }
   | { kind: "groups"; racks: HostRack[]; ids: string[] };
 
@@ -360,12 +362,14 @@ function restoreGroupOrder(ids: string[], saved?: HostRack[]) {
   updateSettings({ hostHomeRacks });
 }
 
-export type CreateTarget = { kind: "host" | "group"; groupId?: string };
+type CreateTarget = { kind: "host" | "group"; groupId?: string };
+export type HostFormTarget = CreateTarget | { kind: "edit"; host: sshconfig.HostConfig };
 type HostFormRequest = CreateTarget | { kind: "edit"; name: string };
 
 type SessionValue = Nav & {
   hosts: sshconfig.HostConfig[];
   hostsByName: ReadonlyMap<string, sshconfig.HostConfig>;
+  isCurrentConnection: (host: string, connectionId: string) => boolean;
   groups: groups.Group[];
   /** 全部主机按首页顺序排列：分组顺序 → 组内顺序，最后是未分组 */
   orderedHosts: sshconfig.HostConfig[];
@@ -376,11 +380,11 @@ type SessionValue = Nav & {
   isOrderLocked: boolean;
   pendingRename?: Pick<PendingRename, "id" | "name" | "isSaved">;
   renameGroup: (id: string, name: string) => Promise<{ id: string; warning?: string }>;
-  saveRackOrder: (order: RackOrder, beforeMove?: () => Promise<void>) => Promise<void>;
+  saveRackOrder: (order: RackOrder, beforeMove?: () => Promise<string>) => Promise<void>;
   setWorkspace: (workspace: Workspace) => void;
   openSettings: (open?: boolean) => void;
   setLocalSection: (section: LocalSection) => void;
-  setNotifySection: (section: NotifySection) => void;
+  setNotifySection: (section: NotifySection, eventId?: string) => void;
   setConfigSection: (section: ConfigSection) => void;
   setSettingsSection: (section: SettingsSection) => void;
   goHome: () => void;
@@ -397,7 +401,7 @@ type SessionValue = Nav & {
   hostsOf: (groupId: string) => sshconfig.HostConfig[];
   /** 主机当前所在分组 id；未分组返回空字符串。 */
   groupIdOf: (hostName: string) => string;
-  hostForm: (HostFormRequest & { id: number }) | null;
+  hostForm: (HostFormTarget & { id: number }) | null;
   hostFormSaving: RefObject<boolean>;
   openHostForm: (target: HostFormRequest) => void;
   closeHostForm: () => void;
@@ -483,7 +487,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return save;
   }, [groups, trackOrder]);
 
-  const saveRackOrder = useCallback(async (order: RackOrder, beforeMove?: () => Promise<void>) => {
+  const saveRackOrder = useCallback(async (order: RackOrder, beforeMove?: () => Promise<string>) => {
     // 表单保存后若写入和回读都超时，只允许核对原来的移动，不能重新保存主机或分组。
     const isRechecking = !!uncertainOrder.current;
     if (isRechecking && (beforeMove || order.kind !== "move" || !shallow(uncertainOrder.current, order))) {
@@ -499,13 +503,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // 先登记本次保存。导入配置、跨组移动等触发的刷新要等它结束后再读取成员。
     const save = Promise.resolve().then(async () => {
       // 表单需要先保存主机。此时已占用机柜，主机保存失败时也不会误判成分组写入失败。
-      if (order.kind === "move" && beforeMove) await beforeMove();
+      const submitted = order.kind === "move" && beforeMove ? { ...order, connectionId: await beforeMove() } : order;
       let failure: string | null = null;
       try {
-        if (order.kind === "move") {
-          if (!isRechecking) await api.assignHost(order.host, order.groupId);
-        } else if (order.kind === "hosts") await api.reorderGroupHosts(order.groupId, order.names);
-        else await api.reorderGroups("", order.ids);
+        if (submitted.kind === "move") {
+          if (!isRechecking) await api.assignHost(submitted.host, submitted.groupId, submitted.connectionId);
+        } else if (submitted.kind === "hosts") await api.reorderGroupHosts(submitted.groupId, submitted.names);
+        else await api.reorderGroups("", submitted.ids);
       } catch (error) {
         failure = formatErr(error);
       }
@@ -515,7 +519,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           listed = (await api.listGroups()).sort((a, b) => a.order - b.order);
         } catch (readError) {
-          uncertainOrder.current = order;
+          uncertainOrder.current = submitted;
           let result = isRechecking ? "移动结果尚未确认" : "移动已提交";
           if (failure !== null) result = `保存出错：${failure}`;
           throw new Error(`${result}。回读出错：${formatErr(readError)}。请先刷新主机列表`);
@@ -613,6 +617,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const byName = useMemo(() => new Map(hosts.map(host => [host.name, host])), [hosts]);
+  // 切页后仍需完成原连接的传输反馈和超时回读。只有连接版本变更才丢弃结果。
+  const currentHosts = useRef(byName);
+  useLayoutEffect(() => { currentHosts.current = byName; }, [byName]);
+  const isCurrentConnection = useCallback((host: string, connectionId: string) =>
+    !!connectionId && currentHosts.current.get(host)?.connectionId === connectionId, []);
   const hostsOf = useCallback(
     (groupId: string) => {
       if (groupId === UNGROUPED_ID) {
@@ -651,15 +660,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const openHostForm = useCallback((target: HostFormRequest) => {
     if (hostFormSaving.current) return;
-    // 同一类型的抽屉可能还在退场，不能复用上次的表单状态和密码。
-    setHostForm({ ...target, id: ++nextFormId.current });
-  }, []);
+    // 包括懒加载期间，表单始终使用打开时的主机。列表移除该主机后仍保留禁用的草稿。
+    const id = ++nextFormId.current;
+    if (target.kind !== "edit") return setHostForm({ ...target, id });
+    const host = byName.get(target.name);
+    if (host) setHostForm({ kind: "edit", host, id });
+  }, [byName]);
 
   const value = useMemo<SessionValue>(
     () => ({
       ...nav,
       hosts,
       hostsByName: byName,
+      isCurrentConnection,
       groups,
       orderedHosts,
       osRelease,
@@ -676,9 +689,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         patch(open ? { settingsOpen: true } : { settingsOpen: false }),
       setLocalSection: (localSection) =>
         patch({ localSection, workspace: "local", settingsOpen: false }),
-      setNotifySection: (notifySection) => {
-        // 即使再次点击当前分区，也以这次选择为准。
-        if (useAlertFocus.getState().target) useAlertFocus.setState({ target: undefined });
+      setNotifySection: (notifySection, eventId) => {
+        // 手动切换（包括再次点击当前分区）会取代未完成的定位。
+        if (eventId || useAlertFocus.getState().target) {
+          useAlertFocus.setState({ target: eventId ? { eventId, isLocatingRow: true } : undefined });
+        }
         patch({ notifySection, workspace: "notify", settingsOpen: false });
       },
       setConfigSection: (configSection) =>
@@ -744,7 +759,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const hostName = name.trim();
         if (!hostName) return;
         if (!hostFormSaving.current) {
-          setHostForm(current => current?.kind === "edit" && current.name === hostName ? null : current);
+          setHostForm(current => current?.kind === "edit" && current.host.name === hostName ? null : current);
         }
         setNav((prev) => {
           const openedHosts = prev.openedHosts.filter((item) => item.name !== hostName);
@@ -813,7 +828,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           const { [oldName]: release, ...rest } = current;
           return { ...rest, [newName]: release };
         });
-        setHostForm(current => current?.kind === "edit" && current.name === oldName ? { ...current, name: newName } : current);
         setNav((prev) => {
           let activeHost = prev.activeHost;
           if (activeHost === oldName) {
@@ -835,6 +849,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       groups,
       hosts,
       byName,
+      isCurrentConnection,
       hostsOf,
       orderedHosts,
       loading,
@@ -857,4 +872,20 @@ export function useSession() {
   const value = useContext(SessionContext);
   if (!value) throw new Error("useSession 必须在 SessionProvider 内使用");
   return value;
+}
+
+// 同名主机换连接时，旧弹窗与选区随工作区销毁。迟到的结果只属于发起操作的连接。
+export function useHostTarget(host: string) {
+  const { hostsByName, isCurrentConnection } = useSession();
+  const connectionId = hostsByName.get(host)?.connectionId ?? "";
+  const latest = useRef({ host, connectionId });
+  const flash = useFlashMessage();
+  useLayoutEffect(() => {
+    const previous = latest.current;
+    if (previous.host === host && previous.connectionId && previous.connectionId !== connectionId) {
+      flash.showError(CONNECTION_CHANGED);
+    }
+    latest.current = { host, connectionId };
+  }, [host, connectionId, flash]);
+  return { host, connectionId, isCurrent: () => isCurrentConnection(host, connectionId) };
 }

@@ -5,7 +5,7 @@ import { Notice } from "@/react/components/page";
 import { NginxEmptyState } from "@/react/components/nginx-empty-state";
 import { TextReader, textReaderStyles } from "@/react/components/text-reader";
 import { FileWorkspace, FileWorkspacePage, NginxViewTabs, type NginxView } from "../file-workspace";
-import { HostLogContent, HostLogControls, useLocalNginxLog } from "../host-log-viewer";
+import { HostLogContent, HostLogControls, useLogReader } from "../host-log-viewer";
 import { NginxLogDownload } from "../nginx-log-download";
 import { formatErr } from "@/utils/format";
 import { highlightFileHtml } from "@/utils/codeHighlight";
@@ -23,7 +23,7 @@ export function LocalNginxPage() {
   const isShowingLogs = view !== "config";
   const [path, setPath] = useState("");
   const isInstalled = info.data?.installed === true && !info.isError;
-  const log = useLocalNginxLog(view, isInstalled && isShowingLogs);
+  const log = useLogReader({ kind: view }, isInstalled && isShowingLogs);
   const files = isInstalled ? info.data?.files || [] : [];
   const chosen = files.some((file) => file.path === path) ? path : files[0]?.path || "";
   const body = useQuery({

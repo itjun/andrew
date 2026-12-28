@@ -41,7 +41,11 @@ const remotePath = z.string().trim().startsWith("/");
 const localDirectories = z.object({ logDir: localPath, temporaryDir: localPath });
 const remoteDirectories = z.object({ logDir: remotePath, temporaryDir: remotePath });
 
-export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host?: string; isLocal?: boolean; logPath?: string }) {
+type ExportTarget =
+  | { isLocal: true; logPath?: string; host?: never; connectionId?: never }
+  | { isLocal?: false; host: string; connectionId: string; logPath?: never };
+
+export function NginxLogDownload({ host = "", connectionId = "", isLocal = false, logPath }: ExportTarget) {
   const [open, setOpen] = useState(false);
   const submitLock = useRef(false);
   const initialLog = isLocal ? logPath?.replace(/[\\/][^\\/]*$/, "") ?? "" : "/var/log/nginx";
@@ -106,7 +110,7 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
       task.current?.cancel();
       task.current = null;
     };
-  }, [host, isLocal]);
+  }, [host, connectionId, isLocal]);
 
   function showDialog() {
     if (requestID.current) return;
@@ -145,7 +149,7 @@ export function NginxLogDownload({ host = "", isLocal = false, logPath }: { host
       }
       const pending = isLocal
         ? api.localSysExportNginxLogs(logDir, temporaryDir, id)
-        : api.pickAndDownloadNginxLogs(host, logDir, temporaryDir, id);
+        : api.pickAndDownloadNginxLogs(host, logDir, temporaryDir, id, connectionId);
       task.current = pending;
       const path = await pending;
       if (requestID.current === id && path) {

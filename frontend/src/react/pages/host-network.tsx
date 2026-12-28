@@ -1,3 +1,4 @@
+import type { HostQueryTarget } from "@/react/lib/host-queries";
 import { createPaginatedRowModel, rowPaginationFeature, sortFn_basic, tableFeatures, useTable } from "@tanstack/react-table";
 import { SimpleRows } from "@/react/components/data-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
@@ -422,9 +423,9 @@ function formatMonthDay(sec: number): string {
   return `${mm}-${dd}`;
 }
 
-function TrafficUsage({ host }: { host: string }) {
+function TrafficUsage({ host, connectionId }: HostQueryTarget) {
   const query = useQuery({
-    queryKey: ["traffic-usage", host],
+    queryKey: ["traffic-usage", host, connectionId],
     queryFn: () => {
       const now = new Date();
       const nowSec = Math.floor(now.getTime() / 1000);
@@ -721,7 +722,7 @@ function buildDailyTrafficOption(
   };
 }
 
-export function NetworkPage({ host }: { host: string }) {
+export function NetworkPage({ host, connectionId }: HostQueryTarget) {
   const [filter, setFilter] = useState("");
   const [onlyEstab, setOnlyEstab] = useState(false);
   const [onlySlow, setOnlySlow] = useState(false);
@@ -733,7 +734,7 @@ export function NetworkPage({ host }: { host: string }) {
   });
 
   const query = useQuery({
-    queryKey: ["net", host],
+    queryKey: ["net", host, connectionId],
     queryFn: () => api.collectNetwork(host),
     refetchInterval: 8000,
   });
@@ -998,7 +999,7 @@ export function NetworkPage({ host }: { host: string }) {
                 流量用量
               </span>
             </h3>
-            <TrafficUsage host={host} />
+            <TrafficUsage host={host} connectionId={connectionId} />
           </Card>
 
           <Card className="border-b border-line pb-5 pt-0">

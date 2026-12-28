@@ -42,7 +42,7 @@ function HostSunburstPage({ host }: { host: string }) {
     session.setTool("files");
   }
   const disks = useQuery({
-    queryKey: ["disks", host],
+    queryKey: ["disks", host, session.hostsByName.get(host)?.connectionId],
     queryFn: () => api.collectDisks(host),
     refetchInterval: 15000,
   });

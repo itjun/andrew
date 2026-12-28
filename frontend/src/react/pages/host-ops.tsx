@@ -19,8 +19,8 @@ import { HostOverviewNetwork } from "@/react/components/overview/host-overview-n
 import { HostWorkbenchSummary, hostOverviewMetrics } from "@/react/components/workbench/host-summary";
 import { OverviewStatus, overviewStatusSentence } from "@/react/components/overview/device-overview";
 import { HostOverviewProcesses } from "@/react/components/overview/host-overview-processes";
-import { useSession } from "@/react/state/session";
-import { agentLatestQuery } from "@/react/lib/host-queries";
+import { useHostTarget, useSession } from "@/react/state/session";
+import { agentLatestQuery, type HostQueryTarget } from "@/react/lib/host-queries";
 import { readSettings } from "@/react/state/settings";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { HostConnectionFailure } from "@/react/components/host-connection-failure";
@@ -50,7 +50,7 @@ import {
   TX_TIP,
   type MonitorReadout,
 } from "@/react/components/monitor/charts";
-import { Button } from "@/react/components/ui/button";
+import { Button, buttonVariants } from "@/react/components/ui/button";
 import { DateRangePicker } from "@/react/components/ui/date-range-picker";
 import {
   Dialog,
@@ -84,23 +84,31 @@ import {
   formatRateKBps,
 } from "@/utils/format";
 import { TextPage, TextViewTabs } from "@/react/components/text-reader";
-import { HostLogContent, HostLogControls, useHostLog } from "@/react/components/host-log-viewer";
+import { HostLogContent, HostLogControls, useLogReader } from "@/react/components/host-log-viewer";
 import { parseCronLine } from "@/utils/cron";
 
 export function HostToolPage({ host, tool }: { host: string; tool: Tool }) {
-  if (tool === "overview") return <OverviewPage host={host} />;
-  if (tool === "monitor") return <MonitorPage host={host} />;
-  if (tool === "disk") return <DiskPage host={host} />;
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
+  const target = { host, connectionId };
+  if (tool === "overview") return <OverviewPage {...target} />;
+  if (tool === "monitor") return <MonitorPage {...target} />;
+  if (tool === "disk") return <DiskPage {...target} />;
   if (tool === "sunburst") return <SunburstPage host={host} />;
   if (tool === "apps") return <AppsPage host={host} />;
-  if (tool === "certs") return <CertsPage host={host} />;
-  if (tool === "processes") return <ProcessesPage key={host} host={host} />;
-  if (tool === "network") return <NetworkPage host={host} />;
-  if (tool === "services") return <ServicesPage host={host} />;
-  if (tool === "cron") return <CronPage host={host} />;
-  if (tool === "logs") return <LogsPage host={host} />;
-  if (tool === "packages") return <PackagesPage host={host} />;
+  if (tool === "certs" || tool === "processes") return <HostActions host={host} tool={tool} />;
+  if (tool === "network") return <NetworkPage {...target} />;
+  if (tool === "services") return <ServicesPage {...target} />;
+  if (tool === "cron") return <CronPage {...target} />;
+  if (tool === "logs") return <LogsPage {...target} />;
+  if (tool === "packages") return <PackagesPage {...target} />;
   return null;
+}
+
+function HostActions({ host, tool }: { host: string; tool: "certs" | "processes" }) {
+  const target = useHostTarget(host);
+  if (!target.connectionId) return null;
+  const Page = tool === "certs" ? CertsPage : ProcessesPage;
+  return <Page key={target.connectionId} {...target} />;
 }
 
 type CtxItem = { label: string; tip?: string; danger?: boolean; disabled?: boolean; onClick: () => void };
@@ -134,25 +142,25 @@ function historyTimeLabel(ts: number): string {
 
 /* ---------- 概览 ---------- */
 
-function OverviewPage({ host }: { host: string }) {
+function OverviewPage({ host, connectionId }: HostQueryTarget) {
   const session = useSession();
   const overview = useQuery({
-    queryKey: ["overview", host],
+    queryKey: ["overview", host, connectionId],
     queryFn: () => api.collectOverview(host),
     refetchInterval: 5000,
   });
   const disks = useQuery({
-    queryKey: ["disks", host],
+    queryKey: ["disks", host, connectionId],
     queryFn: () => api.collectDisks(host),
     refetchInterval: 15000,
   });
   const network = useQuery({
-    queryKey: ["net", host],
+    queryKey: ["net", host, connectionId],
     queryFn: () => api.collectNetwork(host),
     refetchInterval: 20000,
   });
   const agentStatus = useQuery({
-    queryKey: ["agent-status", host],
+    queryKey: ["agent-status", host, connectionId],
     queryFn: () => api.agentStatus(host, true),
     refetchInterval: 15000,
   });
@@ -162,11 +170,9 @@ function OverviewPage({ host }: { host: string }) {
   const flash = useFlashMessage();
   useEffect(() => setMenu(null), [host]);
 
-  function openHostMenu(event: React.MouseEvent) {
-    event.preventDefault();
+  function openHostMenu(position: MenuPosition) {
     setMenu({
-      x: event.clientX,
-      y: event.clientY,
+      ...position,
       items: [
         { label: "打开终端", onClick: () => {
           const settings = readSettings();
@@ -182,7 +188,7 @@ function OverviewPage({ host }: { host: string }) {
 
   const isInstalling = useStore(agentInstall.store, task => task.phase === "running");
 
-  const hostConfig = session.hostsByName.get(host) ?? null;
+  const hostConfig = session.hostsByName.get(host);
   const data = overview.data;
   const agent = agentStatus.data;
   const collection = collectionState(overview, !!agent && !agent.ok);
@@ -195,9 +201,9 @@ function OverviewPage({ host }: { host: string }) {
   const diskCollection = collectionState(disks);
   const networkCollection = collectionState(network);
   const processes = useQuery({
-    queryKey: ["procs", host],
-    queryFn: () => api.collectProcesses(host, 200),
-    enabled: !collection.unavailable,
+    queryKey: ["procs", host, connectionId],
+    queryFn: () => api.collectProcesses(host, 200, connectionId),
+    enabled: !!connectionId && !collection.unavailable,
     refetchInterval: 5000,
   });
   const isRefreshPending = useRef(false);
@@ -234,7 +240,7 @@ function OverviewPage({ host }: { host: string }) {
   return (
     <Page heading={false} onRefresh={refreshAll} refreshing={isRefreshing}>
       <div className={overviewLayout.root}>
-        <HostWorkbenchHeader host={host} onContextMenu={openHostMenu} data={data} isUnavailable={collection.unavailable}
+        <HostWorkbenchHeader host={host} onOpenMenu={openHostMenu} data={data} isUnavailable={collection.unavailable}
           status={<OverviewStatus text={status.text} tone={status.tone} />} />
         {collection.unavailable ? <HostConnectionFailure
           error={failureError}
@@ -366,7 +372,7 @@ async function loadMonitorRange(host: string, range: RangeMode, grain: GrainMode
   return { points, hint };
 }
 
-function MonitorPage({ host }: { host: string }) {
+function MonitorPage({ host, connectionId }: HostQueryTarget) {
   const [range, setRange] = useState<RangeMode>("live");
   const [grain, setGrain] = useState<GrainMode>("auto");
   const [customFrom, setCustomFrom] = useState("");
@@ -377,7 +383,7 @@ function MonitorPage({ host }: { host: string }) {
   const end = range === "custom" ? Math.floor(Date.parse(customTo) / 1000) : 0;
   const isValidRange = range !== "custom" || start < end;
   const queryClient = useQueryClient();
-  const rangeKey = ["monitor-range", host, range, grain, start, end];
+  const rangeKey = ["monitor-range", host, connectionId, range, grain, start, end];
   const rangeQuery = useQuery({
     queryKey: rangeKey,
     queryFn: () => loadMonitorRange(host, range, grain, start, end),
@@ -405,7 +411,7 @@ function MonitorPage({ host }: { host: string }) {
   const connectGroup = `monitor-${host}`;
 
   const overview = useQuery({
-    queryKey: ["monitor-ov", host],
+    queryKey: ["monitor-ov", host, connectionId],
     queryFn: () => api.collectOverview(host),
     refetchInterval: range === "live" ? 2000 : false,
   });
@@ -746,7 +752,7 @@ function MonitorPage({ host }: { host: string }) {
             />
           </Label>
           {range !== "live" ? (
-            <Switch checked={isAutoRefresh} onChange={next => {
+            <Switch checked={isAutoRefresh} onCheckedChange={next => {
               setIsAutoRefresh(next);
               if (next && isValidRange) void rangeQuery.refetch({ cancelRefetch: false });
             }}>
@@ -846,7 +852,8 @@ function MonitorPage({ host }: { host: string }) {
 
 /* ---------- 进程 + Docker ---------- */
 
-type ProcView = "all" | "java" | "bun" | "go" | "node" | "python" | "docker";
+const processViews = ["all", "java", "bun", "python", "node", "go", "docker"] as const;
+type ProcView = typeof processViews[number];
 
 // 查询通知可能晚于缓存变更。提交前再核对一次，暂停、失效和回读中的旧列表都不可操作。
 function isCurrentList(client: QueryClient, key: string[], data: unknown) {
@@ -854,7 +861,7 @@ function isCurrentList(client: QueryClient, key: string[], data: unknown) {
   return state?.status === "success" && state.fetchStatus === "idle" && !state.isInvalidated && state.data === data;
 }
 
-function ProcessesPage({ host }: { host: string }) {
+function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useHostTarget>) {
   const qc = useQueryClient();
   const [view, setView] = useState<ProcView>("all");
   const [filter, setFilter] = useState("");
@@ -862,7 +869,7 @@ function ProcessesPage({ host }: { host: string }) {
   const [detailTarget, setDetailTarget] = useState<ProcessRow | null>(null);
   const [killTarget, setKillTarget] = useState<(ProcessRow & { force: boolean }) | null>(null);
   const processLock = useRef(false);
-  const dockerKey = ["docker", host];
+  const dockerKey = ["docker", host, connectionId];
   const dockerLocks = [JSON.stringify(dockerKey)];
   const isDockerBusy = useIsSubmitting(dockerLocks);
   const killKeys = [JSON.stringify(["process-list", host]), ...processKeys(host, killTarget?.pid)];
@@ -871,27 +878,27 @@ function ProcessesPage({ host }: { host: string }) {
   const flash = useFlashMessage();
 
   const procs = useQuery({
-    queryKey: ["procs", host],
-    queryFn: () => api.collectProcesses(host, 200),
+    queryKey: ["procs", host, connectionId],
+    queryFn: () => api.collectProcesses(host, 200, connectionId),
     enabled: view === "all",
     retry: false,
     refetchInterval: 5000,
   });
   const runtime = useQuery({
-    ...runtimeProcessesQuery(host, view),
+    ...runtimeProcessesQuery(host, view, connectionId),
     enabled: view !== "all" && view !== "docker",
     refetchInterval: 5000,
   });
   const docker = useQuery({
     queryKey: dockerKey,
     retry: false,
-    queryFn: () => api.collectDocker(host),
+    queryFn: () => api.collectDocker(host, connectionId),
     enabled: view === "docker",
     refetchInterval: 5000,
   });
   const counts = useQuery({
-    queryKey: ["runtime-counts", host],
-    queryFn: () => api.collectRuntimeCounts(host),
+    queryKey: ["runtime-counts", host, connectionId],
+    queryFn: () => api.collectRuntimeCounts(host, connectionId),
     refetchInterval: 10000,
   });
 
@@ -942,7 +949,7 @@ function ProcessesPage({ host }: { host: string }) {
   const current = detailTarget && rowsById[detailTarget.pid]?.original;
   const selected = detailTarget && current && isSameProcess(detailTarget, current) ? current : undefined;
   const { data: detail, error: detailError } = useQuery({
-    ...processDetailQuery(host, selected?.pid ?? 0),
+    ...processDetailQuery(host, selected?.pid ?? 0, connectionId, selected?.identity),
     enabled: !!selected,
   });
 
@@ -959,13 +966,14 @@ function ProcessesPage({ host }: { host: string }) {
   }, [detailTarget, selected, isTargetCurrent, menu, menuProc]);
 
   const doKill = submitOnce(processLock, async () => {
-    if (!killTarget?.identity || !isTargetCurrent || isKillDisabled) return;
-    if (!isCurrentList(qc, view === "all" ? ["procs", host] : ["runtime", host, view], list.data)) {
+    if (!isCurrent() || !killTarget?.identity || !isTargetCurrent || isKillDisabled) return;
+    if (!isCurrentList(qc, view === "all" ? ["procs", host, connectionId] : ["runtime", host, view, connectionId], list.data)) {
       setKillTarget(null);
       return;
     }
     try {
       const { data } = await list.refetch({ throwOnError: true });
+      if (!isCurrent()) return;
       const row = data?.find(item => item.pid === killTarget.pid);
       const current = row && "cmd" in row ? { ...row, args: row.cmd, entry: "", container: "" } : row;
       if (!isSameProcess(killTarget, current)) {
@@ -974,14 +982,17 @@ function ProcessesPage({ host }: { host: string }) {
         return;
       }
     } catch (error) {
+      if (!isCurrent()) return;
       setKillTarget(null);
       flash.showError(formatErr(error));
       return;
     }
     try {
-      await api.killProcess(host, killTarget.pid, killTarget.force, killTarget.identity);
+      await api.killProcess(host, killTarget.pid, killTarget.force, killTarget.identity, connectionId);
+      if (!isCurrent()) return;
       flash.showToast("已发送信号");
     } catch (e) {
+      if (!isCurrent()) return;
       const message = formatErr(e);
       flash.showError(message);
       if (!isTimeout(message)) return;
@@ -993,15 +1004,16 @@ function ProcessesPage({ host }: { host: string }) {
 
   const isDockerDisabled = isBusy || !docker.isSuccess || docker.isPaused || !docker.isFetchedAfterMount || !!qc.getQueryState(dockerKey)?.isInvalidated;
   const dockerAct = (id: string, action: "start" | "stop" | "restart") => submitOnce(processLock, async () => {
-    if (!id || isDockerDisabled) return;
+    if (!id || !isCurrent() || isDockerDisabled) return;
     const current = qc.getQueryState<typeof docker.data>(dockerKey);
     if (current?.status !== "success" || current.isInvalidated || current.fetchStatus === "paused" ||
         !current.data?.containers?.some(container => container.id === id)) return;
     flash.clear();
     try {
       // 同名容器可能被重建，使用当前卡片的容器 ID。
-      await api.dockerAction(host, action, id);
+      await api.dockerAction(host, action, id, connectionId);
     } catch (error) {
+      if (!isCurrent()) return;
       const message = formatErr(error);
       flash.showError(message);
       if (!isTimeout(message)) return;
@@ -1011,27 +1023,19 @@ function ProcessesPage({ host }: { host: string }) {
     await qc.invalidateQueries({ queryKey: dockerKey });
   }, dockerLocks);
 
-  function tabLabel(key: ProcView, label: string) {
-    if (key === "all") return label;
-    const n =
-      key === "docker" ? counts.data?.docker : counts.data?.[key as keyof monitor.RuntimeCounts];
-    return n != null ? `${label} (${n})` : label;
-  }
+  const options = processViews.map(value => {
+    const label = value === "all" ? "全部" : value === "bun" ? "Bun" : value;
+    const count = value === "all" ? undefined : counts.data?.[value];
+    return { value, label: count == null ? label : `${label} (${count})` };
+  });
 
   return (
     <Page
       title="进程"
       actions={
         <>
-          {(["all", "java", "bun", "python", "node", "go", "docker"] as const).map((item) => (
-            <Button
-              key={item}
-              aria-pressed={view === item}
-              onClick={() => setView(item)}
-            >
-              {tabLabel(item, item === "all" ? "全部" : item === "bun" ? "Bun" : item)}
-            </Button>
-          ))}
+          <RadioGroup<ProcView> variant="plain" aria-label="进程类型" options={options}
+            value={view} onChange={setView} className="contents" itemClassName={buttonVariants()} />
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
@@ -1204,7 +1208,7 @@ const certPathsSchema = z.object({
   message: "请填写证书或私钥路径", path: ["certPath"],
 });
 
-function CertsPage({ host }: { host: string }) {
+function CertsPage({ host, connectionId, isCurrent: isHostCurrent }: ReturnType<typeof useHostTarget>) {
   const [selected, setSelected] = useState<monitor.CertInfo | null>(null);
   const flash = useFlashMessage();
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -1215,7 +1219,7 @@ function CertsPage({ host }: { host: string }) {
   const [pair, setPair] = useState<CertPairCheck | null>(null);
   const lock = useRef(false);
   const client = useQueryClient();
-  const queryKey = ["certs", host];
+  const queryKey = ["certs", host, connectionId];
   const writeKeys = [JSON.stringify(queryKey)];
   const isWriting = useIsSubmitting(writeKeys);
   const isBusy = isChecking || isWriting;
@@ -1224,12 +1228,22 @@ function CertsPage({ host }: { host: string }) {
 
   const query = useQuery({
     queryKey,
-    queryFn: () => api.collectCerts(host),
+    queryFn: () => api.collectCerts(host, connectionId),
     retry: false,
   });
   const certs = query.data?.certs || [];
   const isStale = !query.isSuccess || query.fetchStatus !== "idle";
   const isCurrent = !!removeTarget && certs.includes(removeTarget);
+  const isVerifiable = !!removeTarget?.revision && (!removeTarget.hasKey || !!removeTarget.keyRevision);
+  const isRemovalAllowed = isCurrent && isVerifiable && !isStale;
+
+  function removalMessage(cert: monitor.CertInfo) {
+    if (!isVerifiable) return "当前 Agent 无法核对证书文件，请升级 Agent 后再删除。";
+    const label = `删除 /etc/nginx/cert/${cert.name}`;
+    if (!cert.hasKey) return `${label}？`;
+    if (cert.isKeyShared) return `${label}？私钥 ${cert.keyName} 仍由其他证书使用，将保留。`;
+    return `${label} 及其私钥 ${cert.keyName}？`;
+  }
 
   async function refreshCerts() {
     await client.cancelQueries({ queryKey });
@@ -1241,23 +1255,27 @@ function CertsPage({ host }: { host: string }) {
     setPair(null);
     try {
       const result = await api.checkCertPair([certPath, keyPath].filter(Boolean));
-      if (result.certPath && result.keyPath) setPair(result);
+      if (!isHostCurrent()) return;
+      if (result.certPath && result.keyPath && result.revision) setPair(result);
       else flash.showError("未能识别证书与私钥路径");
     } catch (e) {
-      flash.showError(formatErr(e));
+      if (isHostCurrent()) flash.showError(formatErr(e));
     }
   }, (errors) => flash.showError(errors.certPath?.message || "请检查文件路径")));
 
   const doUpload = submitOnce(lock, async () => {
-    if (!pair) return;
+    if (!pair || !isHostCurrent()) return;
     try {
-      await api.uploadCertPair(host, pair.certPath, pair.keyPath);
+      await api.uploadCertPair(host, pair.certPath, pair.keyPath, pair.revision, connectionId);
+      if (!isHostCurrent()) return;
       setUploadOpen(false);
       setPair(null);
       flash.showToast("证书已上传");
     } catch (error) {
+      if (!isHostCurrent()) return;
       const message = formatErr(error);
       flash.showError(message);
+      if (message.includes("重新校验")) setPair(null);
       if (!isTimeout(message)) return;
       setPair(null);
     }
@@ -1265,17 +1283,17 @@ function CertsPage({ host }: { host: string }) {
   }, writeKeys);
 
   const doRemove = submitOnce(lock, async () => {
-    if (!isCurrent || isStale || !isCurrentList(client, queryKey, query.data)) return;
-    const paths = [`/etc/nginx/cert/${removeTarget.name}`];
-    if (removeTarget.hasKey && removeTarget.keyName) paths.push(`/etc/nginx/cert/${removeTarget.keyName}`);
+    if (!isHostCurrent() || !isRemovalAllowed || !isCurrentList(client, queryKey, query.data)) return;
     let isRetryable = false;
     try {
-      await api.deletePaths(host, paths);
+      await api.deleteCertificate(host, removeTarget, connectionId);
+      if (!isHostCurrent()) return;
       flash.showToast("已删除");
     } catch (error) {
+      if (!isHostCurrent()) return;
       const message = formatErr(error);
       flash.showError(message);
-      isRetryable = !isTimeout(message);
+      isRetryable = !isTimeout(message) && !message.includes("重新确认删除");
     }
     if (!isRetryable) setRemoveTarget(null);
     await refreshCerts();
@@ -1398,16 +1416,10 @@ function CertsPage({ host }: { host: string }) {
       <ConfirmDialog
         open={!!removeTarget}
         title="删除证书"
-        body={
-          removeTarget
-            ? `删除 /etc/nginx/cert/${removeTarget.name}${
-                removeTarget.hasKey ? ` 及其私钥 ${removeTarget.keyName}` : ""
-              }？`
-            : ""
-        }
+        body={removeTarget ? removalMessage(removeTarget) : ""}
         confirmText="删除"
         isBusy={isBusy}
-        isConfirmDisabled={!isCurrent || isStale}
+        isConfirmDisabled={!isRemovalAllowed}
         onClose={() => { if (!lock.current) setRemoveTarget(null); }}
         onConfirm={doRemove}
       />
@@ -1425,18 +1437,18 @@ function serviceActiveTone(active: string | undefined): "ok" | "danger" | "neutr
   return "neutral";
 }
 
-function ServicesPage({ host }: { host: string }) {
+function ServicesPage({ host, connectionId }: HostQueryTarget) {
   const [filter, setFilter] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const detailQuery = useQuery({
-    queryKey: ["service-detail", host, selected],
+    queryKey: ["service-detail", host, connectionId, selected],
     queryFn: () => api.collectServiceDetail(host, selected!),
     enabled: !!selected,
     gcTime: 0, retry: false, refetchOnWindowFocus: false,
   });
   const detail = detailQuery.data;
   const query = useQuery({
-    queryKey: ["services", host],
+    queryKey: ["services", host, connectionId],
     queryFn: () => api.collectServices(host),
   });
   const keyword = filter.trim().toLowerCase();
@@ -1501,11 +1513,11 @@ function ServicesPage({ host }: { host: string }) {
 
 /* ---------- 定时任务 ---------- */
 
-export function CronPage({ host }: { host?: string }) {
+export function CronPage({ host, connectionId }: HostQueryTarget | { host?: undefined; connectionId?: undefined }) {
   const [menu, setMenu] = useState<CtxMenu | null>(null);
   const flash = useFlashMessage();
   const query = useQuery({
-    queryKey: ["cron", host],
+    queryKey: host === undefined ? ["cron", host] : ["cron", host, connectionId],
     networkMode: host === undefined ? "always" : "online",
     queryFn: () => host === undefined ? api.localCrons() : api.collectCrons(host),
   });
@@ -1568,14 +1580,14 @@ export function CronPage({ host }: { host?: string }) {
 
 /* ---------- 系统日志 ---------- */
 
-function LogsPage({ host }: { host: string }) {
+function LogsPage({ host, connectionId }: HostQueryTarget) {
   const logTypes = [
     { key: "system", label: "系统" },
     { key: "auth", label: "认证" },
     { key: "kernel", label: "内核" },
   ] as const;
   const [kind, setKind] = useState<string>("system");
-  const log = useHostLog(host, kind);
+  const log = useLogReader({ host, connectionId, kind });
 
   return (
     <TextPage title="系统日志"

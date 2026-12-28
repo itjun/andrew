@@ -67,6 +67,7 @@ export type {
     HostCardSnapshot,
     HostIcon,
     HostOverviewSnapshot,
+    HostSaveResult,
     ImagePreview,
     ImportResult,
     LaunchAtLoginState,

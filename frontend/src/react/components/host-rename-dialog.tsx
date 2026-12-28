@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from "@/react/components/ui/dialog";
 import { useSession } from "@/react/state/session";
+import { CONNECTION_CHANGED } from "@/react/lib/host-queries";
+import { saveHostRename } from "@/react/state/settings";
 import { formatErr } from "@/utils/format";
 
 const renameSchema = z.object({
@@ -21,22 +23,25 @@ const renameSchema = z.object({
     .refine((name) => !/[\s*?#!"'\\]/u.test(name), "主机名称不能包含空白、通配符、注释字符、引号或反斜杠"),
 });
 
-export default function HostRenameDialog({ host, onClose }: { host: string; onClose: () => void }) {
+export default function HostRenameDialog({ host, connectionId, onClose }: { host: string; connectionId: string; onClose: () => void }) {
   const session = useSession();
   const { register, watch, handleSubmit, setError, clearErrors, formState: { errors, isSubmitting: busy } } =
     useForm({ resolver: zodResolver(renameSchema), defaultValues: { name: host } });
-  const error = errors.name?.message ?? errors.root?.message;
   const saving = useRef(false);
   // 保存成功后若刷新失败，重试只刷新列表，不再提交旧名称。
   const [saved, setSaved] = useState(false);
+  const source = session.hostsByName.get(host);
+  const isStale = !saved && (!connectionId || source?.connectionId !== connectionId);
+  const error = isStale && !busy ? CONNECTION_CHANGED : errors.name?.message ?? errors.root?.message;
   const nextName = watch("name").trim();
 
   const save = handleSubmit(async ({ name }) => {
-    if (!saved && (name === host || session.isOrderLocked)) return;
+    if (isStale || (!saved && (name === host || session.isOrderLocked))) return;
     let renamed = saved;
     try {
       if (!saved) {
-        await api.renameHost(host, name);
+        if (!source) return;
+        await saveHostRename(source, { ...source, name }, () => api.renameHost(host, name, connectionId));
         renamed = true;
         setSaved(true);
         session.renameHostRefs(host, name);
@@ -68,7 +73,7 @@ export default function HostRenameDialog({ host, onClose }: { host: string; onCl
           {error ? <p id="host-rename-error" role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
           <DialogFooter>
             <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>取消</Button>
-            <Button type="submit" variant="primary" disabled={busy || (!saved && (session.isOrderLocked || !nextName || nextName === host))}>
+            <Button type="submit" variant="primary" disabled={busy || isStale || (!saved && (session.isOrderLocked || !nextName || nextName === host))}>
               {busy ? "保存中" : saved ? "重新刷新" : "保存"}
             </Button>
           </DialogFooter>

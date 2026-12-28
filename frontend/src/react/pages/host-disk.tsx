@@ -1,3 +1,4 @@
+import type { HostQueryTarget } from "@/react/lib/host-queries";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/react/components/ui/table";
 import { CancelledError, queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -14,9 +15,9 @@ import { formatBytes, formatErr } from "@/utils/format";
 
 const LARGE_FILES_LIMIT = 10;
 
-function largestFilesQuery(host: string, mount: string) {
+function largestFilesQuery(host: string, connectionId: string, mount: string) {
   return queryOptions({
-    queryKey: ["largest-files", host, mount, LARGE_FILES_LIMIT],
+    queryKey: ["largest-files", host, connectionId, mount, LARGE_FILES_LIMIT],
     enabled: false, retry: false, gcTime: 0, networkMode: "always",
     queryFn: async ({ signal }) => {
       const result = await api.collectLargestFiles(host, mount, LARGE_FILES_LIMIT).cancelOn(signal);
@@ -26,13 +27,13 @@ function largestFilesQuery(host: string, mount: string) {
   });
 }
 
-export function DiskPage({ host }: { host: string }) {
-  return <HostDiskPage key={host} host={host} />;
+export function DiskPage(target: HostQueryTarget) {
+  return <HostDiskPage key={target.connectionId} {...target} />;
 }
 
-function HostDiskPage({ host }: { host: string }) {
+function HostDiskPage({ host, connectionId }: HostQueryTarget) {
   const disks = useQuery({
-    queryKey: ["disks", host],
+    queryKey: ["disks", host, connectionId],
     queryFn: () => api.collectDisks(host),
     refetchInterval: 15000,
   });
@@ -44,18 +45,18 @@ function HostDiskPage({ host }: { host: string }) {
   const client = useQueryClient();
   const roots = [...new Set(mounts.map(disk => disk.mount))];
   // 只订阅各分区的结果。扫描由按钮启动，失去最后一个观察者时自动取消 Wails 任务。
-  const scans = useQueries({ queries: roots.map(mount => largestFilesQuery(host, mount)) });
+  const scans = useQueries({ queries: roots.map(mount => largestFilesQuery(host, connectionId, mount)) });
   const byMount = new Map(roots.map((mount, index) => [mount, scans[index]]));
   const scanningMount = roots.find(mount => byMount.get(mount)?.isFetching);
 
   function scan(mount: string) {
-    if (client.isFetching({ queryKey: ["largest-files", host] })) return;
+    if (client.isFetching({ queryKey: ["largest-files", host, connectionId] })) return;
     setSelectedMount(mount);
     void byMount.get(mount)?.refetch({ cancelRefetch: false });
   }
 
   function cancel(mount: string) {
-    const { queryKey } = largestFilesQuery(host, mount);
+    const { queryKey } = largestFilesQuery(host, connectionId, mount);
     void client.cancelQueries({ queryKey }, { revert: false });
   }
 

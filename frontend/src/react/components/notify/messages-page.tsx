@@ -15,6 +15,7 @@ import {
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { api } from "@/api";
+import { handleMenuKey } from "@/react/components/ui/action-menu";
 import { Notice, Page } from "@/react/components/page";
 import {
   IncidentDetail,
@@ -40,11 +41,11 @@ import {
   formatDuration,
   formatDateTime,
   kindLabel,
-  statusLabel,
   type Incident,
 } from "@/react/lib/alert-incidents";
 import {
   NOTIFY_SOURCE,
+  messageSectionOf,
   notifySourceOf,
   sourceForSection,
   unreadEventIds,
@@ -52,7 +53,7 @@ import {
   messageListRows,
   type MessageSection,
 } from "@/react/lib/notify-model";
-import { useNotificationHistory } from "@/react/lib/use-notification-history";
+import { useAlertFocus, useNotificationHistory } from "@/react/lib/use-notification-history";
 import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { cn } from "@/react/lib/utils";
@@ -100,6 +101,10 @@ export function MessagesPage({
   const itemRefs = useRef(new Map<string, HTMLButtonElement>());
   const autoMarked = useRef(new Set<string>());
   const consumeFocus = useEffectEvent(onFocusConsumed);
+  const followEvent = useEffectEvent((eventId: string, eventKind: string) => {
+    const target = useAlertFocus.getState().target;
+    if (target?.isLocatingRow && target.eventId === eventId) session.setNotifySection(messageSectionOf(eventKind), eventId);
+  });
   useLayoutEffect(() => {
     const node = layoutRef.current;
     if (!node) return;
@@ -136,7 +141,8 @@ export function MessagesPage({
     return { visible, inScope, unreadCount, clearable };
   }, [pageIncidents, view.kindFilter, view.statusFilter, view.unreadOnly, view.selectedId, focusOverride, certPage]);
   const { rows, indexById } = useMemo(() => messageListRows(visible), [visible]);
-  const selected = selectedIncident(visible, view.selectedId, focusOverride);
+  const isLocating = useAlertFocus(state => !!state.target) || !!focusAlertId;
+  const selected = selectedIncident(visible, isLocating && !view.selectedId ? null : view.selectedId, focusOverride);
   const isListHidden = narrow && view.detailOpen && !!selected;
   const virtual = useVirtualizer<HTMLDivElement, HTMLElement>({
     count: rows.length,
@@ -244,13 +250,17 @@ export function MessagesPage({
     return () => window.clearInterval(timer);
   }, [hasActive]);
   useEffect(() => {
+    // 通知定位完成前保留当前选择。首次进入时不能先预览并读掉列表第一条。
+    if (isLocating) {
+      if (view.selectedId === "") setView({ selectedId: null });
+      return;
+    }
     if (!selected && (view.selectedId || focusOverride) && query.isSuccess && !isBusy) {
       setFocusRequest(undefined);
       setView({ selectedId: null, detailOpen: false });
       return;
     }
     if (!selected?.unread || (narrow && !view.detailOpen) || menu || isBusy || isOperating.current) return;
-    if (focusAlertId && pageIncidents.some(inc => inc.eventIds.includes(focusAlertId.trim()))) return;
     const ids = unreadEventIds([selected], query.data || []);
     const key = ids.join("|");
     if (!key || autoMarked.current.has(key)) return;
@@ -258,24 +268,35 @@ export function MessagesPage({
     if (!view.selectedId && !focusOverride)
       setView({ selectedId: selected.id });
     void runAction(() => mark.mutateAsync(ids));
-  }, [selected, narrow, view.detailOpen, view.selectedId, query.data, query.isSuccess, isBusy, menu, focusAlertId, focusOverride, pageIncidents, setView]);
+  }, [selected, narrow, view.detailOpen, view.selectedId, query.data, query.isSuccess, isBusy, menu, isLocating, focusOverride, setView]);
   useLayoutEffect(() => {
-    if (!query.isSuccess || isListHidden || !focusRequest) return;
+    if (!query.data || isListHidden || !focusRequest) return;
     const index = indexById.get(focusRequest.id);
     if (index !== undefined) virtual.scrollToIndex(index, { align: "center" });
-  }, [query.isSuccess, isListHidden, focusRequest, virtual]);
+  }, [query.data, isListHidden, focusRequest, virtual]);
   useEffect(() => {
     const id = focusAlertId.trim();
     if (!id || !query.data) return;
-    const target = pageIncidents.find((inc) => inc.eventIds.includes(id));
+    const target = query.incidents.find(inc => inc.eventIds.includes(id));
     if (!target) return;
+    if (notifySourceOf(target.kind) !== source) {
+      followEvent(id, target.kind);
+      return;
+    }
     setFocusRequest({ id: target.id });
     setView({ detailOpen: true });
     consumeFocus();
-  }, [focusAlertId, pageIncidents, query.data]);
-  function changeFilter(patch: Partial<MessageView>) {
+  }, [focusAlertId, query.incidents, query.data, source]);
+  function cancelFocus() {
     setMenu(null);
     setFocusRequest(undefined);
+    if (isLocating) {
+      useAlertFocus.setState({ target: undefined });
+      onFocusConsumed();
+    }
+  }
+  function changeFilter(patch: Partial<MessageView>) {
+    cancelFocus();
     setView({
       ...patch,
       selectedId: null,
@@ -285,8 +306,7 @@ export function MessagesPage({
     if (listRef.current) listRef.current.scrollTop = 0;
   }
   function select(id: string, focus = false) {
-    setMenu(null);
-    setFocusRequest(undefined);
+    cancelFocus();
     setView({ selectedId: id, detailOpen: true });
     const index = indexById.get(id);
     if (!focus || narrow || index === undefined) return;
@@ -614,10 +634,10 @@ function IncidentRow({
   const trigger = inc.escalation?.value || inc.down?.value || "";
   const summary =
     inc.status === "notice"
-      ? (inc.down || inc.up)?.title || statusLabel(inc)
+      ? (inc.down || inc.up)?.title
       : inc.status === "resolved"
         ? appPage
-          ? `异常 ${formatDuration(inc.endAt - inc.startAt)} 后恢复`
+          ? `异常 ${formatDuration(inc.endAt - inc.startAt)}`
           : [
               inc.up?.peak ? `峰值 ${inc.up.peak}` : "",
               inc.up?.value ? `回落 ${inc.up.value}` : "",
@@ -626,19 +646,13 @@ function IncidentRow({
               .filter(Boolean)
               .join("，")
         : inc.status === "unclosed"
-          ? `未记录恢复${trigger ? `，触发 ${trigger}` : ""}`
-          : `${trigger ? `触发 ${trigger}，` : ""}${statusLabel(inc)} ${formatDuration(now - inc.startAt)}`;
+          ? trigger && `触发 ${trigger}`
+          : `${trigger ? `触发 ${trigger}，` : ""}持续 ${formatDuration(now - inc.startAt)}`;
   return (
     <div
       className={cn("relative min-w-0", isMenuOpen && "outline-1 -outline-offset-1 outline-accent")}
       onContextMenu={onContextMenu}
-      onKeyDown={(event) => {
-        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenMenu(event.target as HTMLElement);
-        }
-      }}
+      onKeyDown={(event) => handleMenuKey(event, onOpenMenu)}
     >
     <Button
       variant="row"
@@ -652,7 +666,6 @@ function IncidentRow({
       )}
     >
       <span className="flex min-h-6 items-center gap-2 text-sm">
-        <StatusLed inc={inc} />
         <span
           className={cn(
             "min-w-0 truncate",
@@ -678,8 +691,9 @@ function IncidentRow({
           </span>
         </span>
       </span>
-      <span className="truncate pl-6 text-xs leading-5 text-muted">
-        {summary}
+      <span className="flex min-h-5 min-w-0 items-center gap-2 text-xs leading-5 text-muted">
+        <StatusLed inc={inc} />
+        <span className="truncate">{summary}</span>
       </span>
     </Button>
     </div>

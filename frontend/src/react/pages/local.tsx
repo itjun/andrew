@@ -1,5 +1,5 @@
 import { LocalAppsPage } from "@/react/components/local/apps-page";
-import { LocalAptPage } from "@/react/components/local/apt-page";
+import { AptSourcesPage } from "@/react/components/apt-sources-page";
 import { LocalHostsPage } from "@/react/components/local/hosts-page";
 import { LocalMonitorPage } from "@/react/components/local/monitor-page";
 import { LocalNetworkPage } from "@/react/components/local/network-page";
@@ -24,7 +24,7 @@ export function LocalPage() {
   if (section === "monitor") return <LocalMonitorPage />;
   if (section === "procs") return <LocalAppsPage />;
   if (section === "packages") return <LocalPackagesPage />;
-  if (section === "apt" && isLinuxPlatform()) return <LocalAptPage />;
+  if (section === "apt" && isLinuxPlatform()) return <AptSourcesPage />;
   if (section === "storage") return <LocalStoragePage />;
   if (section === "sunburst") return <LocalSunburstPage />;
   if (section === "network") return <LocalNetworkPage />;

@@ -52,6 +52,12 @@ describe("application log level filters", () => {
     expect(parseAppLogRecords(`\tat App.main(App.java:12)\n${info}`).map((record) => record.level)).toEqual(["OTHER", "INFO"]);
   });
 
+  test("旧式回车和 Windows 换行不把下一条日志合并进错误堆栈", () => {
+    const records = parseAppLogRecords("ERROR failed\r    at Example\r\nINFO healthy");
+    expect(filterAppLogRecords(records, "ERROR", "")).toBe("ERROR failed\n    at Example");
+    expect(filterAppLogRecords(records, "INFO", "")).toBe("INFO healthy");
+  });
+
   test("long numeric console output is not treated as a header", () => {
     expect(parseAppLogRecords("1".repeat(10000))[0].level).toBe("OTHER");
   });

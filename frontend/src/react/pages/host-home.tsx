@@ -23,7 +23,7 @@ import {
 } from "react";
 import { Pencil, Plus, Search, X } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { agentLatestQuery } from "@/react/lib/host-queries";
+import { agentLatestQuery, CONNECTION_CHANGED } from "@/react/lib/host-queries";
 import { api, type sshconfig } from "@/api";
 import {
   moveGroupInRacks,
@@ -44,7 +44,7 @@ import { HostSshConfigNotice } from "@/react/components/host-ssh-config-notice";
 import { useHostCards } from "@/react/lib/use-host-cards";
 import { hostCardSurfaceState, summarizeHostAgents, summarizeHostCards, type HostCardHighlight } from "@/utils/hostCardModel";
 import { AgentCheckDialog, AgentFleetCheckButton } from "@/react/components/agent-check-dialog";
-import { openHostSetup } from "@/react/components/host-setup-dialog";
+import { hostSetupDialogQuery, openHostSetup } from "@/react/components/host-setup";
 import { Button } from "@/react/components/ui/button";
 import {
   Dialog,
@@ -66,7 +66,7 @@ const HostRenameDialog = lazy(() => import("@/react/components/host-rename-dialo
 const GroupSettingsDialog = lazy(() => import("@/react/components/group-settings-dialog")
   .then(module => ({ default: module.GroupSettingsDialog })));
 
-type RackEditor = { kind: "host"; name: string } | { kind: "group"; id: string; name: string };
+type RackEditor = { kind: "host"; name: string; connectionId: string } | { kind: "group"; id: string; name: string };
 
 const PINNED_SECTION = "pinned";
 
@@ -78,6 +78,7 @@ type HostHomePageProps = {
 
 type HostMenuState = {
   host: string;
+  connectionId: string;
   x: number;
   y: number;
 };
@@ -90,12 +91,12 @@ type GroupMenuState = {
 };
 
 type DeleteTarget =
-  | { kind: "hosts"; names: string[] }
-  | { kind: "group"; id: string; name: string; detail: string };
+  | { kind: "hosts"; names: string[]; connections: Map<string, string> }
+  | { kind: "group"; id: string; name: string; detail: string; revision: string };
 
 type BlankMenuState = { x: number; y: number };
 
-type RackItem = { name: string; sectionId: string; kind: "host" | "group" };
+type RackItem = { name: string; sectionId: string } & ({ kind: "host"; connectionId: string } | { kind: "group" });
 type RackTarget = RackDropMark
   | { kind: "sortHost"; sectionId: string; target: string; after: boolean }
   | { kind: "moveHost"; sectionId: string };
@@ -281,10 +282,14 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
   }, [keyword, sections, allNames]);
   // 保留跨搜索的选择，但所有批量操作只取当前筛选结果。虚拟列表未挂载的匹配项也要算上。
   const menuHosts = useMemo(() => {
-    if (!hostMenu) return [];
+    if (!hostMenu || session.hostsByName.get(hostMenu.host)?.connectionId !== hostMenu.connectionId) return [];
     const matches = new Set(fleetNames);
     return matches.has(hostMenu.host) ? selected.filter(name => matches.has(name)) : [];
-  }, [hostMenu, selected, fleetNames]);
+  }, [hostMenu, selected, fleetNames, session.hostsByName]);
+  const isSingleHostMenu = menuHosts.length === 1;
+  useEffect(() => {
+    if (isSingleHostMenu) void queryClient.prefetchQuery(hostSetupDialogQuery);
+  }, [isSingleHostMenu, queryClient]);
   const fleetStatus = useMemo(() => summarizeHostCards(fleetNames, hostCards),
     [fleetNames, hostCards]);
   const agentStatus = useMemo(() => summarizeHostAgents(fleetNames, hostCards),
@@ -377,7 +382,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     await session.saveRackOrder({ kind: "hosts", groupId: sectionId, names: next });
   }
 
-  async function moveHostToGroup(host: string, groupId: string) {
+  async function moveHostToGroup(host: string, groupId: string, connectionId: string) {
     // groupId 空或未分组 id → 清分组
     const target =
       !groupId || groupId === UNGROUPED_ID || groupId === PINNED_SECTION ? "" : groupId;
@@ -395,7 +400,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
       }
     }
     try {
-      await session.saveRackOrder({ kind: "move", host, groupId: target });
+      await session.saveRackOrder({ kind: "move", host, groupId: target, connectionId });
       const label = target
         ? session.groups.find((g) => g.id === target)?.name || "分组"
         : "未分组";
@@ -445,11 +450,15 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     setDragItem(null);
     setTarget(null);
     if (!mark) return;
+    if (item.kind === "host" && session.hostsByName.get(item.name)?.connectionId !== item.connectionId) {
+      showError(CONNECTION_CHANGED);
+      return;
+    }
     try {
       if (mark.kind === "sortHost") await reorderNear(item.sectionId, item.name, mark.target, mark.after);
       else if (mark.kind === "moveHost") {
         if (mark.sectionId === PINNED_SECTION) await pinHostByDrop(item.name);
-        else await moveHostToGroup(item.name, mark.sectionId);
+        else if (item.kind === "host") await moveHostToGroup(item.name, mark.sectionId, item.connectionId);
       } else await moveGroupTo(item.sectionId, mark);
     } catch (err) {
       showError(formatErr(err));
@@ -563,7 +572,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
       if (groupPreview.current !== request) return;
       setDeleteError("");
       setDeleteTarget({
-        kind: "group", id, name,
+        kind: "group", id, name, revision: stats.revision,
         detail: `确定删除分组「${name}」？\n将删除 ${stats.groupCount} 个分组（含自身与子分组），${stats.hostCount} 台主机回到未分组。主机本身不会被删除。`,
       });
     } catch (error) {
@@ -579,6 +588,16 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     setSelected(current => current.filter(name => !removed.has(name)));
   }
 
+  const isDeleteStale = deleteTarget?.kind === "hosts" && deleteTarget.names.some(name =>
+    !deleteTarget.connections.get(name) || session.hostsByName.get(name)?.connectionId !== deleteTarget.connections.get(name));
+
+  useEffect(() => {
+    if (!isDeleteStale || isDeleting || deleteLock.current) return;
+    setDeleteTarget(null);
+    setSelected([]);
+    showError(CONNECTION_CHANGED);
+  }, [isDeleteStale, isDeleting, showError]);
+
   // 删除报错时，本地配置可能已经生效。先读回列表，不能再按旧名单重发删除。
   async function checkDeletion(target: DeleteTarget, failure: string) {
     try {
@@ -586,11 +605,23 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
       if (!current) throw new Error("主机列表正在更新");
       let pending: DeleteTarget | null = null;
       if (target.kind === "hosts") {
-        const existing = new Set(current.hosts.map(host => host.name));
+        const existing = new Map(current.hosts.map(host => [host.name, host.connectionId]));
         const names = target.names.filter(name => existing.has(name));
+        if (names.some(name => existing.get(name) !== target.connections.get(name))) {
+          setDeleteTarget(null);
+          clearSelection(target.names);
+          showError(CONNECTION_CHANGED);
+          return;
+        }
         clearSelection(target.names.filter(name => !existing.has(name)));
-        if (names.length) pending = { kind: "hosts", names };
+        if (names.length) pending = { ...target, names };
       } else if (current.groups.some(group => group.id === target.id)) {
+        const stats = await api.previewDeleteGroup(target.id);
+        if (stats.revision !== target.revision) {
+          setDeleteTarget(null);
+          showError("分组内容已变化，请重新确认删除。");
+          return;
+        }
         pending = target;
       }
       setDeleteTarget(pending);
@@ -603,7 +634,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
   }
 
   const confirmDelete = submitOnce(deleteLock, async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleteStale) return;
     setDeleteError("");
     const { recheck, ...target } = deleteTarget;
     if (recheck) return checkDeletion(target, recheck);
@@ -614,10 +645,10 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     let completed = 0;
     try {
       if (deleteTarget.kind === "group") {
-        await api.deleteGroup(deleteTarget.id);
+        await api.deleteGroup(deleteTarget.id, deleteTarget.revision);
       } else {
         for (const name of deleteTarget.names) {
-          await api.deleteHost(name);
+          await api.deleteHost(name, deleteTarget.connections.get(name)!);
           completed++;
         }
         clearSelection(deleteTarget.names);
@@ -626,7 +657,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
     } catch (error) {
       if (deleteTarget.kind === "group") return checkDeletion(deleteTarget, formatErr(error));
       clearSelection(deleteTarget.names.slice(0, completed));
-      return checkDeletion({ kind: "hosts", names: deleteTarget.names.slice(completed) }, formatErr(error));
+      return checkDeletion({ ...deleteTarget, names: deleteTarget.names.slice(completed) }, formatErr(error));
     }
     try {
       await session.refresh();
@@ -815,7 +846,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                   : "before"
                 : null;
             return (
-              <RackHandle key={host.name} item={{ kind: "host", name: host.name, sectionId: section.id }} disabled={isOrderLocked}>
+              <RackHandle key={host.name} item={{ kind: "host", name: host.name, sectionId: section.id, connectionId: host.connectionId ?? "" }} disabled={isOrderLocked}>
                 <Card variant="plain"
                   ref={observeCard} style={{ gridRow }}
                   data-host-row
@@ -850,6 +881,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                     closeAllMenus();
                     setHostMenu({
                       host: host.name,
+                      connectionId: host.connectionId ?? "",
                       x: event.clientX,
                       y: event.clientY,
                     });
@@ -1078,7 +1110,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
               updateDropTarget(item);
             }}
             onDragMove={({ active }) => updateDropTarget(active.data.current as RackItem)}
-            onDragEnd={({ active }) => void drop(active.data.current as RackItem)}
+            onDragEnd={() => { if (dragItem) void drop(dragItem); }}
             onDragCancel={() => { setDragItem(null); setTarget(null); }}
           >
             <CancelDragOnBlur />
@@ -1200,20 +1232,14 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                 .catch((err) => showError(`终端打开失败: ${formatErr(err)}`));
             }}
           />
-          {menuHosts.length <= 1 ? (
+          {isSingleHostMenu ? (
             <>
-              <MenuItem
-                label="初始化"
-                onClick={() => {
-                  const name = hostMenu.host;
-                  openHostSetup(name);
-                }}
-              />
+              <MenuItem label="初始化" onClick={() => openHostSetup(hostMenu.host)} />
               <Menu.Separator className="my-1 h-px bg-line" />
               <MenuItem
                 label="重命名"
                 disabled={isOrderLocked}
-                onClick={() => openEditor({ kind: "host", name: hostMenu.host })}
+                onClick={() => openEditor({ kind: "host", name: hostMenu.host, connectionId: hostMenu.connectionId })}
               />
               <MenuItem
                 label="编辑主机"
@@ -1266,7 +1292,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
                     {[{ id: "", name: "未分组" }, ...migrateGroups].map((group) => (
                       <MenuItem key={group.id} label={group.name} disabled={isOrderLocked}
                         className={session.groupIdOf(hostMenu.host) === group.id ? "bg-item-selected font-semibold text-item-selected-text" : undefined}
-                        onClick={() => void moveHostToGroup(hostMenu.host, group.id)} />
+                        onClick={() => void moveHostToGroup(hostMenu.host, group.id, hostMenu.connectionId)} />
                     ))}
                     {!migrateGroups.length && <Menu.Label className="px-3 py-2 text-xs text-muted">暂无分组，请先新建</Menu.Label>}
                   </Menu.SubContent>
@@ -1287,7 +1313,8 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
             if (deleteLock.current) return;
             groupPreview.current = null;
             setDeleteError("");
-            setDeleteTarget({ kind: "hosts", names: menuHosts });
+            const connections = new Map(menuHosts.map(name => [name, session.hostsByName.get(name)?.connectionId || ""]));
+            setDeleteTarget({ kind: "hosts", names: menuHosts, connections });
           }} />
         </ActionMenu>
       ) : null}
@@ -1327,7 +1354,7 @@ export function HostHomePage({ onCreateHost, onCreateGroup }: HostHomePageProps)
           <GroupSettingsDialog id={editor.id} name={editor.name} isCompact
             onClose={closeEditor} onSaved={(_, warning) => warning ? showError(warning) : showToast("已保存")} />
         )}
-        {editor?.kind === "host" && <HostRenameDialog host={editor.name} onClose={closeEditor} />}
+        {editor?.kind === "host" && <HostRenameDialog host={editor.name} connectionId={editor.connectionId} onClose={closeEditor} />}
       </Suspense>
 
       <AgentCheckDialog host={checkHost} onClose={() => setCheckHost("")} />

@@ -87,8 +87,15 @@ export function NormalizeLocalFileToLinux(file: string, revision: string): $Canc
  * PickAndDownloadNginxLogs selects a local destination, then checks, compresses and downloads logs.
  * Wails cancellation propagates through ctx without closing the host's shared SSH connection.
  */
-export function PickAndDownloadNginxLogs(host: string, logDir: string, temporaryDir: string, requestID: string): $CancellablePromise<string> {
-    return $Call.ByID(1916998952, host, logDir, temporaryDir, requestID);
+export function PickAndDownloadNginxLogs(host: string, logDir: string, temporaryDir: string, requestID: string, connectionID: string): $CancellablePromise<string> {
+    return $Call.ByID(1916998952, host, logDir, temporaryDir, requestID, connectionID);
+}
+
+/**
+ * PreviewSftpDelete 只在选中目录并准备删除时检查子项，普通浏览不进入子目录。
+ */
+export function PreviewSftpDelete(host: string, entries: monitor$0.FileEntry[] | null, connectionID: string): $CancellablePromise<monitor$0.FileEntry[] | null> {
+    return $Call.ByID(3088908353, host, entries, connectionID);
 }
 
 /**

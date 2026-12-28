@@ -14,7 +14,7 @@ const extraHosts = params.has("fleet") ? fleetSize - 6 : params.has("many") ? 24
 const names = ["dev-build", "app-main", "app-raven", "gateway", "docs", "staging", ...Array.from({ length: extraHosts }, (_, i) => `demo-host-${i + 1}`)];
 const systems = ["Ubuntu 22.04 LTS", "Debian 12", "Rocky Linux 9", "Alpine Linux", "CentOS Stream", "Fedora Linux"];
 const hosts = names.map((name) => ({ name, connectionId: "qa-" + name, hostName: "example.invalid", user: "demo", port: "22", identityFile: "", proxyJump: "", proxyCommand: "", identityAgent: "", forwardAgent: false, hostKeyAlgos: "" }));
-const groups = [
+const groups: { id: string; name: string; parentId?: string; order: number; hosts: string[] }[] = [
   { id: "dev", name: "开发环境", order: 0, hosts: [names[0], names[3]] },
   { id: "apps", name: "业务服务", order: 1, hosts: [names[1], names[2]] },
 ];
@@ -32,7 +32,7 @@ let fleetReads = 0;
 // Every unconfigured API is also replaced, so this fixture cannot reach a host.
 for (const key of Object.keys(api)) Object.assign(api, { [key]: async () => [] });
 Object.assign(api, {
-  listHosts: async () => { hostReads++; document.documentElement.dataset.hostReads = String(hostReads); return params.has("empty") ? [] : structuredClone(hosts); },
+  listHosts: async () => { hostReads++; document.documentElement.dataset.hostReads = String(hostReads); return params.has("empty") ? [] : structuredClone(hosts.filter(host => host.name !== document.documentElement.dataset.omitHost)); },
   listGroups: async () => params.has("empty") ? [] : structuredClone(groups),
   agentLatestVersion: async () => "1.0.0",
   checkAgent: async () => {
@@ -75,7 +75,7 @@ if (params.has("focus")) {
   const messages = names.slice(0, 3).map((host, index) => ({
     id: "fx" + index, incidentId: "fx" + index, host, kind: "cpu", state: "down", title: "测试告警",
     detail: "", level: "warn", stage: "fire", channels: ["inApp"], metric: "", value: "", threshold: "",
-    peak: "", service: "", read: true, at: now - index * 5000,
+    peak: "", service: "", read: !params.has("unreadFirst") || index !== 0, at: now - index * 5000,
   }));
   if (params.has("longHistory")) {
     for (let i = 0; i < 140; i++) {
@@ -93,7 +93,10 @@ if (params.has("focus")) {
   }
   let reads = 0;
   Object.assign(api, {
-    markAlertsRead: async () => {},
+    markAlertsRead: async (ids: string[]) => {
+      document.documentElement.dataset.marked = ids.join(",");
+      for (const message of messages) if (ids.includes(message.id)) message.read = true;
+    },
     listAlertHistory: async () => {
       const request = ++reads;
       document.documentElement.dataset.historyReads = String(request);
@@ -120,9 +123,9 @@ if (params.has("dialogs")) {
     },
     checkCertPair: async (paths: string[]) => {
       await remoteWrite("校验", ...paths);
-      return { certPath: paths[0], keyPath: paths[1] };
+      return { certPath: paths[0], keyPath: paths[1] ?? paths[0], revision: "checked" };
     },
-    uploadCertPair: (host: string, cert: string, key: string) => remoteWrite("上传", host, cert, key),
+    uploadCertPair: (...args: Parameters<typeof api.uploadCertPair>) => remoteWrite("上传", ...args),
   });
 }
 if (params.has("apps")) {
@@ -140,10 +143,11 @@ if (params.has("apps")) {
     agentRange: async () => ({ points }),
     agentWatchInstances: async (host: string) => {
       const service = hosts.find(item => item.name === host)?.hostName === "replacement.invalid" ? "new-ops" : "test-ops";
-      return [{ service, group: "std", healthUp: true, runtime: "java", pid: 42, port: 8123, processUp: true, deployVer: "261001_01", screen: "demo", startTime: 0 }];
+      return [{ service, group: "std", healthUp: true, runtime: "java", jarPath: params.has("appLogs") ? `/demo/${service}.jar` : "", pid: 42, port: 8123, processUp: true, deployVer: "261001_01", screen: "demo", startTime: 0 }];
     },
     collectRuntimeProcs: async () => [{ pid: 42, identity: "boot:42:1", cpu: 1, mem: 2, rss: 1234567, elapsed: 60, user: "demo", args: "demo-worker", ports: [8123], entry: "demo.jar", deploy: "fixture" }],
     collectJavaDetail: async () => null,
+    readAppLog: (window as typeof window & { readServiceLog: typeof api.readAppLog }).readServiceLog,
     agentAppShutdown: (window as typeof window & { shutdownApp?: typeof api.agentAppShutdown }).shutdownApp
       ?? (async () => ({ ok: false, msg: "模拟下架失败" })),
     killProcess: (window as typeof window & { endProcess: typeof api.killProcess }).endProcess,
@@ -192,8 +196,11 @@ if (params.has("orders")) {
       groups.find(group => group.id === id)!.hosts = order;
     }),
     getHostPassword: async () => "fixture",
-    updateHost: (host: { name: string }) => saveOrder("编辑", [host.name]),
-    assignHost: (host: string, id: string) => write("移动", [host, id], () => {
+    updateHost: async (host: { name: string }) => ({
+      message: await saveOrder("编辑", [host.name]),
+      connectionId: "saved-" + host.name,
+    }),
+    assignHost: (host: string, id: string, connectionId: string) => write("移动", [host, id, connectionId], () => {
       for (const group of groups) group.hosts = group.hosts.filter(name => name !== host);
       groups.find(group => group.id === id)?.hosts.push(host);
     }),
@@ -202,14 +209,28 @@ if (params.has("orders")) {
     }),
   });
 }
+if (params.has("guardEdit")) {
+  const { hostEditAttempt } = window as typeof window & { hostEditAttempt: () => Promise<void> };
+  Object.assign(api, { getHostPassword: async () => "", updateHost: hostEditAttempt });
+}
+if (params.has("setupCheck")) {
+  const qa = window as typeof window & Pick<typeof api, "inspectZsh" | "prepareHostSetupCommand" | "startHostSetup">;
+  Object.assign(api, {
+    inspectZsh: qa.inspectZsh, prepareHostSetupCommand: qa.prepareHostSetupCommand, startHostSetup: qa.startHostSetup,
+    getZshSetup: async () => ({ state: "idle", logs: [], options: {}, startedAt: 0 }),
+  });
+}
 if (params.has("deletion")) {
+  window.addEventListener("qa-change-child", () => {
+    groups.push({ id: "late-child", parentId: "apps", name: "追加子组", order: 0, hosts: [] });
+  });
   const { groupOperation } = window as typeof window & { groupOperation: (action: string, id: string) => Promise<string | void> };
   let isNextReadFailing = false;
   Object.assign(api, {
     reorderGroups: async (_parent: string, ids: string[]) => { void groupOperation("排序", ids.join(",")); },
     previewDeleteGroup: async (id: string) => {
       await groupOperation("预览", id);
-      return { groupCount: 1, hostCount: 2 };
+      return { groupCount: 1, hostCount: 2, revision: JSON.stringify(groups.filter(group => group.id === id || group.parentId === id)) };
     },
     renameGroup: async (id: string, name: string) => {
       const result = await groupOperation("修改分组", name);
@@ -262,7 +283,7 @@ if (params.has("writes")) {
   }
   Object.assign(api, {
     upsertGroup: (group: { name: string }) => hostOperation("新建分组", group.name),
-    addHost: (host: { name: string }) => hostOperation("添加主机", host.name),
+    addHost: async (host: { name: string }) => ({ message: await hostOperation("添加主机", host.name), connectionId: "added-" + host.name }),
     renameHost: async (name: string, newName: string) => {
       await hostOperation("重命名", name + "/" + newName);
       rename(name, newName);
@@ -270,11 +291,11 @@ if (params.has("writes")) {
     updateHost: async ({ name, newName }: { name: string; newName: string }) => {
       const message = await hostOperation("编辑主机", newName);
       rename(name, newName);
-      return message;
+      return { message, connectionId: "updated-" + newName };
     },
     getHostPassword: async () => "",
-    assignHost: async (host: string, group: string) => {
-      await hostOperation("设置分组", host + "/" + group);
+    assignHost: async (host: string, group: string, connectionId: string) => {
+      await hostOperation("设置分组", [host, group, connectionId].join("/"));
       for (const item of groups) item.hosts = item.hosts.filter(name => name !== host);
       groups.find(item => item.id === group)?.hosts.push(host);
     },
@@ -282,13 +303,49 @@ if (params.has("writes")) {
   });
 }
 const { updateSettings } = await import("@/react/state/settings");
+if (params.has("aliasEdit")) {
+  const { saveSubscriptions } = window as typeof window & { saveSubscriptions: typeof api.setNotifySubs };
+  updateSettings({ hostResourceNotifySubs: { "app-main": ["cpu"] }, alertRepeatMinutes: 1 });
+  window.addEventListener("change-repeat", () => updateSettings({ alertRepeatMinutes: 15 }));
+  Object.assign(api, {
+    getHostPassword: async () => "test-only",
+    setNotifySubs: saveSubscriptions,
+    getNotifySubs: async () => {
+      if (params.has("unavailable")) throw new Error("订阅读取失败");
+      return { fromDisk: true, hostResourceNotifySubs: { renamed: ["cpu"] } };
+    },
+    updateHost: async ({ name, newName, port }: { name: string; newName: string; port: string }) => {
+      const current = hosts.find(host => host.name === name)!;
+      current.name = newName;
+      current.connectionId = "edited-" + newName;
+      current.port = String(Number(port));
+      for (const group of groups) group.hosts = group.hosts.map(item => item === name ? newName : item);
+      if (params.has("timeout")) throw new Error("请求超时");
+      return { connectionId: current.connectionId, message: "" };
+    },
+  });
+}
 if (params.has("groupStatus")) {
   api.agentStatus = (window as typeof window & { readGroupStatus: typeof api.agentStatus }).readGroupStatus;
 }
 if (params.has("repair")) {
+  const { agentInstall } = await import("@/react/state/agent-install");
+  window.addEventListener("qa-batch-uninstall", () => {
+    void agentInstall.run(Array.from({ length: 60 }, (_, index) => ({
+      host: "qa-" + index, action: "uninstall", connectionId: "qa-id-" + index,
+    })));
+  });
+  window.addEventListener("qa-batch-repair", event => {
+    const count = (event as CustomEvent<number>).detail;
+    void agentInstall.run(Array.from({ length: count }, (_, index) => ({
+      host: "qa-" + index + (index % 11 === 3 ? "-长主机名".repeat(20) : ""),
+      action: "upgrade", connectionId: "qa-id-" + index,
+    })));
+  });
   Object.assign(api, {
     checkAgent: async () => ({ binaryState: "installed", agentVersion: "0.9.0", items: [] }),
     batchRepairAgent: (window as typeof window & { repairHosts: typeof api.batchRepairAgent }).repairHosts,
+    batchUninstallAgent: (window as typeof window & { repairHosts: typeof api.batchUninstallAgent }).repairHosts,
   });
 }
 if (params.has("bands")) {
@@ -327,7 +384,10 @@ if (params.has("webhook")) {
   updateSettings({ notifyEnabled: true, wecomWebhook: "" });
   const { notifyOperation } = window as typeof window & { notifyOperation: (action: string, value: string) => Promise<void> };
   Object.assign(api, {
-    previewHostAlertMarkdown: async () => "示例告警",
+    previewHostAlertMarkdown: async () => {
+      if (params.has("previewError")) throw new Error("模拟格式化失败");
+      return "示例告警";
+    },
     testWecomWebhook: (webhook: string) => notifyOperation("测试", webhook),
     setNotifySubs: ({ wecomWebhook }: { wecomWebhook: string }) => notifyOperation("保存", wecomWebhook),
   });
@@ -347,7 +407,7 @@ if (params.has("subscriptions")) {
 }
 if (params.has("remoteActions")) {
   const actions = window as typeof window & Pick<typeof api, "listSftp" | "downloadSftpPathsAs" | "uploadPathsAs" | "deleteSftpPaths"
-    | "collectDocker" | "dockerAction" | "collectCerts" | "deletePaths">;
+    | "collectDocker" | "dockerAction" | "collectCerts" | "deleteCertificate" | "previewSftpDelete">;
   Object.assign(api, {
     localHomeDir: async () => "/local",
     listLocalDir: async () => [{ name: "upload.txt", path: "/local/upload.txt", size: 100, isDir: false, mode: "-rw-r--r--" }],
@@ -355,8 +415,9 @@ if (params.has("remoteActions")) {
     uploadPathsAs: actions.uploadPathsAs,
     sftpHomeDir: async () => "/remote", listSftp: actions.listSftp,
     downloadSftpPathsAs: actions.downloadSftpPathsAs, deleteSftpPaths: actions.deleteSftpPaths,
+    previewSftpDelete: (...args: Parameters<typeof api.previewSftpDelete>) => CancellablePromise.resolve(actions.previewSftpDelete(...args)),
     collectProcesses: async () => [], collectDocker: actions.collectDocker, dockerAction: actions.dockerAction,
-    collectCerts: actions.collectCerts, deletePaths: actions.deletePaths,
+    collectCerts: actions.collectCerts, deleteCertificate: actions.deleteCertificate,
   });
 }
 if (params.has("directHome")) {
@@ -366,7 +427,19 @@ if (params.has("directHome")) {
 }
 const { writeMainScreen } = await import("@/utils/lastScreen");
 localStorage.removeItem("1pannel-react-nav");
-const tool = params.has("directHome") ? "sftp" : params.has("apps") ? "apps" : params.has("certs") ? "certs" : "disk";
+const { isPersistTool } = await import("@/utils/workspaceMigrate");
+const requestedTool = params.get("readTool");
+const readTool = isPersistTool(requestedTool) ? requestedTool : null;
+if (readTool) {
+  const read = (window as typeof window & { readHostTool: (host: string) => Promise<string> }).readHostTool;
+  Object.assign(api, {
+    collectHosts: async (host: string) => ({ raw: "127.0.0.1 " + await read(host) }),
+    collectLog: async (host: string) => ({ source: "/var/log/syslog", content: "INFO " + await read(host) }),
+    collectAptSources: async (host: string) => ({ files: [{ name: "demo.list", path: "/etc/apt/demo.list", content: "deb https://example.invalid " + await read(host) }] }),
+    collectDisks: async (host: string) => [{ kind: "mount", filesystem: await read(host), mount: "/", fsType: "ext4", total: gb, used: gb / 4, avail: gb * 0.75, percent: 25 }],
+  });
+}
+const tool = readTool || (params.has("directHome") ? "sftp" : params.has("apps") ? "apps" : params.has("certs") ? "certs" : "disk");
 writeMainScreen({ workspace: "remote", settingsOpen: false, activeHostSessionId: names[1], activeTerminalId: "", desks: [],
   hostSessions: params.has("empty") ? [] : names.slice(0, params.has("single") ? 1 : params.has("all") ? names.length : 6).map((name) => ({ id: name, host: name, role: "host", tool, title: name, titleCustom: false, terminals: [], activeTerminalId: "" })),
 });

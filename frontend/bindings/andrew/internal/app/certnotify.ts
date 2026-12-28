@@ -20,15 +20,15 @@ import * as certnotify$0 from "../certnotify/models.js";
 /**
  * CommitCursor 记下该主机这次扫描日已经处理完。
  */
-export function CommitCursor(host: string, c: certnotify$0.Cursor): $CancellablePromise<void> {
-    return $Call.ByID(3978985506, host, c);
+export function CommitCursor(host: string, c: certnotify$0.Cursor, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3978985506, host, c, connectionID);
 }
 
 /**
  * GetCursor 读取该主机已处理的扫描日和仍在催的域名。
  */
-export function GetCursor(host: string): $CancellablePromise<certnotify$0.Cursor> {
-    return $Call.ByID(2609587817, host);
+export function GetCursor(host: string, connectionID: string): $CancellablePromise<certnotify$0.Cursor> {
+    return $Call.ByID(2609587817, host, connectionID);
 }
 
 /**
@@ -36,11 +36,4 @@ export function GetCursor(host: string): $CancellablePromise<certnotify$0.Cursor
  */
 export function Plan(host: string, snap: agentcli$0.CertCheckSnapshot, nagging: string[] | null): $CancellablePromise<certnotify$0.Result> {
     return $Call.ByID(1594930118, host, snap, nagging);
-}
-
-/**
- * RenameCursor 主机改名时把去重游标带走。
- */
-export function RenameCursor($from: string, to: string): $CancellablePromise<void> {
-    return $Call.ByID(1918241317, $from, to);
 }

@@ -29,13 +29,14 @@ import { cn } from "@/react/lib/utils";
 import {
   ALERT_DISK_AVAIL_GB_RANGE,
   ALERT_PERCENT_RANGE,
-  updateSettings,
+  setAppSubscription,
+  setResourceSubscription,
+  patchHostBands,
   selectAlertBands,
   useSettings,
-  type HostResourceAlertBands,
 } from "@/react/state/settings";
 import { UNGROUPED_ID, useSession } from "@/react/state/session";
-import { ALERT_RULES, type ResourceAlertKind } from "@/utils/alerts";
+import { ALERT_RULES } from "@/utils/alerts";
 import { globalAlertBands, resolveAlertBands } from "@/utils/alert-bands";
 import {
   WATCH_SERVICE_META,
@@ -45,12 +46,10 @@ import {
 
 export function NotifyPage() {
   const session = useSession();
-  const [focusAlertId, setFocusAlertId] = useState("");
   const client = useQueryClient();
   const target = useAlertFocus(state => state.target);
   const focusMessage = useEffectEvent((id: string, kind: string) => {
-    session.setNotifySection(messageSectionOf(kind));
-    setFocusAlertId(id);
+    session.setNotifySection(messageSectionOf(kind), id);
   });
 
   useEffect(() => {
@@ -65,12 +64,12 @@ export function NotifyPage() {
   }, []);
 
   useEffect(() => {
-    if (!target) return;
+    if (!target || target.isLocatingRow) return;
     let isCancelled = false;
     void resolveAlertFocus(client, target).then(event => {
       if (isCancelled || useAlertFocus.getState().target !== target) return;
-      useAlertFocus.setState({ target: undefined });
       if (event?.id) focusMessage(event.id, event.kind);
+      else useAlertFocus.setState({ target: undefined });
     });
     return () => { isCancelled = true; };
   }, [client, target]);
@@ -101,8 +100,10 @@ export function NotifyPage() {
     <MessagesPage
       key={session.notifySection}
       kind={session.notifySection}
-      focusAlertId={focusAlertId}
-      onFocusConsumed={() => setFocusAlertId("")}
+      focusAlertId={target?.isLocatingRow ? target.eventId ?? "" : ""}
+      onFocusConsumed={() => {
+        if (useAlertFocus.getState().target === target) useAlertFocus.setState({ target: undefined });
+      }}
     />
   );
 }
@@ -398,14 +399,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                   checked={(
                                     settings.hostResourceNotifySubs[host] || []
                                   ).includes(rule.kind)}
-                                  onChange={(checked) =>
-                                    toggleResource(
-                                      host,
-                                      rule.kind,
-                                      checked,
-                                      settings.hostResourceNotifySubs,
-                                    )
-                                  }
+                                  onChange={(checked) => setResourceSubscription(host, rule.kind, checked)}
                                 />
                               </TableCell>
                             ))}
@@ -444,14 +438,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                                 checked={(
                                   settings.hostAppNotifySubs[host] || []
                                 ).includes(svc)}
-                                onChange={(checked) =>
-                                  toggleAppService(
-                                    host,
-                                    svc,
-                                    checked,
-                                    settings.hostAppNotifySubs,
-                                  )
-                                }
+                                onChange={(checked) => setAppSubscription(host, svc, checked)}
                               />
                             </TableCell>
                           ))}
@@ -500,26 +487,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                     <Switch
                       checked={!hostHasCustomBands}
                       aria-label={`${activeBandsHost} 使用全局默认`}
-                      onChange={(useGlobal) => {
-                        if (useGlobal) {
-                          const next = { ...settings.hostResourceAlertBands };
-                          delete next[activeBandsHost];
-                          updateSettings({ hostResourceAlertBands: next });
-                          return;
-                        }
-                        const g = globalAlertBands(settings);
-                        updateSettings({
-                          hostResourceAlertBands: {
-                            ...settings.hostResourceAlertBands,
-                            [activeBandsHost]: {
-                              warn: g.warn,
-                              danger: g.danger,
-                              diskAvailWarnGb: g.warnGb,
-                              diskAvailDangerGb: g.dangerGb,
-                            },
-                          },
-                        });
-                      }}
+                      onCheckedChange={isGlobal => patchHostBands(activeBandsHost, isGlobal ? null : {})}
                     />
                   </section>
                   <section className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 text-[14px] text-ink">
@@ -529,13 +497,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         min={ALERT_PERCENT_RANGE.min}
                         max={ALERT_PERCENT_RANGE.max}
                         disabled={!hostHasCustomBands}
-                        onCommit={(warn) =>
-                          patchHostBands(
-                            activeBandsHost,
-                            settings.hostResourceAlertBands,
-                            { warn },
-                          )
-                        }
+                        onCommit={warn => patchHostBands(activeBandsHost, { warn })}
                         aria-label={`${activeBandsHost} 警告档占比`}
                         className="w-full"
                       />
@@ -546,13 +508,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         min={ALERT_PERCENT_RANGE.min}
                         max={ALERT_PERCENT_RANGE.max}
                         disabled={!hostHasCustomBands}
-                        onCommit={(danger) =>
-                          patchHostBands(
-                            activeBandsHost,
-                            settings.hostResourceAlertBands,
-                            { danger },
-                          )
-                        }
+                        onCommit={danger => patchHostBands(activeBandsHost, { danger })}
                         aria-label={`${activeBandsHost} 危险档占比`}
                         className="w-full"
                       />
@@ -563,13 +519,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         min={ALERT_DISK_AVAIL_GB_RANGE.min}
                         max={ALERT_DISK_AVAIL_GB_RANGE.max}
                         disabled={!hostHasCustomBands}
-                        onCommit={(diskAvailWarnGb) =>
-                          patchHostBands(
-                            activeBandsHost,
-                            settings.hostResourceAlertBands,
-                            { diskAvailWarnGb },
-                          )
-                        }
+                        onCommit={diskAvailWarnGb => patchHostBands(activeBandsHost, { diskAvailWarnGb })}
                         aria-label={`${activeBandsHost} 磁盘可用警告 GB`}
                         className="w-full"
                       />
@@ -580,13 +530,7 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
                         min={ALERT_DISK_AVAIL_GB_RANGE.min}
                         max={ALERT_DISK_AVAIL_GB_RANGE.max}
                         disabled={!hostHasCustomBands}
-                        onCommit={(diskAvailDangerGb) =>
-                          patchHostBands(
-                            activeBandsHost,
-                            settings.hostResourceAlertBands,
-                            { diskAvailDangerGb },
-                          )
-                        }
+                        onCommit={diskAvailDangerGb => patchHostBands(activeBandsHost, { diskAvailDangerGb })}
                         aria-label={`${activeBandsHost} 磁盘可用危险 GB`}
                         className="w-full"
                       />
@@ -600,47 +544,4 @@ function SubsPage({ kind }: { kind: "metricSubs" | "appSubs" }) {
       </NotifyWorkspace>
     </Page>
   );
-}
-
-function patchHostBands(
-  host: string,
-  current: Record<string, HostResourceAlertBands>,
-  patch: Partial<HostResourceAlertBands>,
-) {
-  const base = current[host] || {
-    warn: globalAlertBands().warn,
-    danger: globalAlertBands().danger,
-    diskAvailWarnGb: globalAlertBands().warnGb,
-    diskAvailDangerGb: globalAlertBands().dangerGb,
-  };
-  updateSettings({
-    hostResourceAlertBands: {
-      ...current,
-      [host]: { ...base, ...patch },
-    },
-  });
-}
-
-function toggleResource(
-  host: string,
-  kind: ResourceAlertKind,
-  on: boolean,
-  current: Record<string, ResourceAlertKind[]>,
-) {
-  const list = new Set(current[host] || []);
-  if (on) list.add(kind);
-  else list.delete(kind);
-  updateSettings({ hostResourceNotifySubs: { ...current, [host]: [...list] } });
-}
-
-function toggleAppService(
-  host: string,
-  service: string,
-  on: boolean,
-  current: Record<string, string[]>,
-) {
-  const list = new Set(current[host] || []);
-  if (on) list.add(service);
-  else list.delete(service);
-  updateSettings({ hostAppNotifySubs: { ...current, [host]: [...list] } });
 }

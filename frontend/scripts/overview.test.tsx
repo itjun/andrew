@@ -40,7 +40,7 @@ test.each([
   ["", ""],
 ])("远程概览的设备详情入口按系统显示图标：%s", (osRelease, distro) => {
   const data = { osRelease, cpuCount: 8, memTotal: 16 * 1024 ** 3, uptime: 120 } as monitor.Overview;
-  const html = renderToStaticMarkup(<HostWorkbenchHeader host="test-host" data={data} isUnavailable={false} status="运行正常" />);
+  const html = renderToStaticMarkup(<HostWorkbenchHeader host="test-host" data={data} isUnavailable={false} status="运行正常" onOpenMenu={() => {}} />);
   const trigger = html.match(/<button[^>]*aria-label="主机设备详情"[\s\S]*?<\/button>/)?.[0] || "";
   expect(trigger).toContain('aria-haspopup="dialog"');
   expect(html).not.toContain("打开终端");

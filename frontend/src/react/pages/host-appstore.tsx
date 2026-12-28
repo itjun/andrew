@@ -12,7 +12,8 @@ import { useSettings } from "@/react/state/settings";
 import { AppLogDialog } from "@/react/components/app-log-dialog";
 import { TextCopy } from "@/react/components/text-reader";
 import { AppStoreIcon } from "@/react/components/appstore-icon";
-import { Button } from "@/react/components/ui/button";
+import { RadioGroup } from "@/react/components/ui/radio-group";
+import { Button, buttonVariants } from "@/react/components/ui/button";
 import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
 import { Dialog, DialogContent, DialogTitle } from "@/react/components/ui/dialog";
@@ -82,7 +83,7 @@ function InstanceRow({ host, row, onLog }: {
   const session = useSession();
   const isInspectable = row.pid > 0 && !!row.start;
   const detail = useQuery({
-    queryKey: ["component-detail", host, row.pid, row.start],
+    queryKey: ["component-detail", host, session.hostsByName.get(host)?.connectionId, row.pid, row.start],
     enabled: isInspectable,
     queryFn: () => api.componentDetail(host, { pid: row.pid, start: row.start }),
     retry: false,
@@ -311,14 +312,14 @@ function HostComponents({ host }: { host: string }) {
     if (!isDetail && content) content.scrollTop = scrollTop.current;
   }, [isDetail]);
   const query = useQuery({
-    queryKey: ["appstore", host],
+    queryKey: ["appstore", host, connectionId],
     queryFn: () => api.listAppStoreItems(host),
     refetchInterval: 60000,
     retry: false,
   });
   const data = query.data;
   const snapshot = useQuery({
-    queryKey: ["component-snapshot", host],
+    queryKey: ["component-snapshot", host, connectionId],
     queryFn: () => api.componentSnapshot(host),
     enabled: !!data?.supported,
     refetchInterval: 10000,
@@ -413,13 +414,9 @@ function HostComponents({ host }: { host: string }) {
       }
       toolbar={
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {[{ id: "all", label: "全部" }, ...categories].map((c) => (
-              <Button key={c.id} variant="secondary" aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>
-                {c.label}
-              </Button>
-            ))}
-          </div>
+          <RadioGroup variant="plain" aria-label="组件分类" value={category} onChange={setCategory}
+            className="flex flex-wrap items-center gap-1" itemClassName={buttonVariants()}
+            options={[{ value: "all", label: "全部" }, ...categories.map(({ id, label }) => ({ value: id, label }))]} />
           <Input className="h-8 min-w-[160px] flex-1 rounded-control px-3 text-sm"
             placeholder="搜索组件" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>

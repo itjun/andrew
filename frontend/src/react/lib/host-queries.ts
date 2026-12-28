@@ -3,6 +3,8 @@ import { useId, useLayoutEffect, useRef, useState } from "react";
 import { api, type sshconfig } from "@/api";
 import { isSameConnection } from "@/utils/hostCardPoller";
 
+export type HostQueryTarget = { host: string; connectionId: string };
+
 export const CONNECTION_CHANGED = "主机连接已变化，请重新确认操作。";
 
 // 随应用发布的内置版本，无需联网。

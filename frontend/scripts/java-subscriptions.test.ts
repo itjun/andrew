@@ -11,6 +11,7 @@ Object.assign(globalThis, {
 const saved: unknown[] = [];
 let isFailing = false;
 let isReadUnavailable = false;
+let listed: { name: string; hostName: string; user: string; port: string; connectionId: string }[] = [];
 let writing: Promise<void> | undefined;
 let frame: Frame;
 const notices: { state: string; incidentId?: string; stage?: string }[] = [];
@@ -20,6 +21,7 @@ const service: JavaRule = {
 };
 mock.module("@/api", () => ({ api: {
   setThemeAppearance: async () => {},
+  listHosts: async () => listed,
   getNotifySubs: async () => {
     if (isReadUnavailable) throw new Error("回读失败");
     return saved.at(-1) ?? { fromDisk: false };
@@ -158,4 +160,128 @@ test("Java 迁移响应和回读丢失，后续开关不恢复旧服务或丢失
   expect(settings.readSettings()).toMatchObject(expected);
   expect(saved.at(-1)).toMatchObject(expected);
   await settings.saveJavaSubscription(service, true);
+});
+
+test("改名与整份通知保存排队，后续编辑不会把旧别名写回", async () => {
+  settings.updateSettings({
+    hostAppNotifySubs: { demo: ["nginx"], other: ["cache"] }, hostResourceNotifySubs: { demo: ["cpu"] },
+    javaSubscriptions: [service], hostResourceAlertBands: { demo: { warn: 70, danger: 90, diskAvailWarnGb: 10, diskAvailDangerGb: 5 } },
+  });
+  await Bun.sleep(0);
+  const count = saved.length;
+  const gate = Promise.withResolvers<void>();
+  const source = { name: "demo", hostName: "demo.invalid", user: "qa", port: "22", connectionId: "initial" };
+  const fresh = { ...source, name: "fresh", port: "022" };
+  const rename = settings.saveHostRename(source, fresh, () => gate.promise);
+  settings.updateSettings({ alertRepeatMinutes: 13 });
+  expect(saved).toHaveLength(count);
+  gate.resolve();
+  await rename;
+  await Bun.sleep(0);
+  const next = {
+    hostResourceNotifySubs: { fresh: ["cpu"] }, hostAppNotifySubs: { fresh: ["nginx"], other: ["cache"] },
+    javaSubscriptions: [{ ...service, host: "fresh" }], alertRepeatMinutes: 13,
+  };
+  expect(settings.readSettings()).toMatchObject(next);
+  expect(settings.readSettings().hostAppNotifySubs.demo).toBeUndefined();
+  expect(settings.readSettings().hostResourceAlertBands.fresh.warn).toBe(70);
+  expect(saved).toHaveLength(count + 1);
+  expect(saved.at(-1)).toMatchObject(next);
+  await expect(settings.saveHostRename(fresh, { ...fresh, name: "after" }, async () => { throw new Error("保存失败"); })).rejects.toThrow("保存失败");
+  await settings.saveHostRename(fresh, { ...fresh, name: "different", hostName: "other.invalid" }, async () => {});
+  expect(settings.readSettings()).toMatchObject(next);
+  // 端口输入框允许空白，提交给 SSH 的值此时为默认端口 22。
+  await settings.saveHostRename(fresh, { ...fresh, name: "blank", port: "   " }, async () => {});
+  settings.updateSettings({ alertRepeatMinutes: 14 });
+  await Bun.sleep(0);
+  expect(saved.at(-1)).toMatchObject({ hostResourceNotifySubs: { blank: ["cpu"] } });
+  expect(settings.readSettings().hostResourceNotifySubs.fresh).toBeUndefined();
+});
+
+test("改名响应丢失时先核对两边，保存队列只合并后续编辑，不重新提交改名", async () => {
+  const source = { name: "demo", hostName: "same.invalid", port: "22", user: "qa", connectionId: "original" };
+  const next = { ...source, name: "after", connectionId: "renamed" };
+  const bands = { warn: 60, danger: 90, diskAvailWarnGb: 30, diskAvailDangerGb: 12 };
+  settings.updateSettings({
+    hostResourceNotifySubs: { demo: ["cpu"] }, hostAppNotifySubs: { demo: ["nginx"] },
+    hostResourceAlertBands: { demo: bands }, javaSubscriptions: [service],
+  });
+  await Bun.sleep(0);
+  const current = saved.at(-1) as object;
+  let writes = 0;
+  const commit = async () => { writes++; throw new Error("request timeout"); };
+  listed = [next];
+  isReadUnavailable = true;
+  await expect(settings.saveHostRename(source, next, commit)).rejects.toThrow("未能核实");
+  const count = saved.length;
+  settings.updateSettings({ alertRepeatMinutes: 19 });
+  await Bun.sleep(0);
+  expect(saved).toHaveLength(count);
+  isReadUnavailable = false;
+  await expect(settings.saveHostRename(source, next, commit)).rejects.toThrow("未能核实");
+  expect(writes).toBe(1);
+  const moved = {
+    hostResourceNotifySubs: { after: ["cpu"] }, hostAppNotifySubs: { after: ["nginx"] },
+    hostResourceAlertBands: { after: bands }, javaSubscriptions: [{ ...service, host: "after" }],
+  };
+  saved.push({ ...current, ...moved });
+  expect(await settings.saveHostRename(source, next, commit)).toBe(next.connectionId);
+  expect(writes).toBe(1);
+  settings.updateSettings({ alertSustain: 3 });
+  await Bun.sleep(0);
+  expect(saved.at(-1)).toMatchObject({ ...moved, alertRepeatMinutes: 19 });
+  expect(settings.readSettings().hostResourceNotifySubs.demo).toBeUndefined();
+  expect(settings.readSettings().hostAppNotifySubs.demo).toBeUndefined();
+  expect(settings.readSettings().hostResourceAlertBands.demo).toBeUndefined();
+});
+
+test("改名后订阅只迁了一部分时保持待核对，其他保存完成核对后原窗口不重复改名", async () => {
+  const source = { name: "first", hostName: "same.invalid", port: "22", user: "qa", connectionId: "id-first" };
+  const next = { ...source, name: "second", connectionId: "id-second" };
+  const bands = { warn: 70, danger: 94, diskAvailWarnGb: 21, diskAvailDangerGb: 9 };
+  settings.updateSettings({
+    hostResourceNotifySubs: { first: ["cpu"] }, hostAppNotifySubs: { first: ["nginx"] },
+    hostResourceAlertBands: { first: bands }, javaSubscriptions: [{ ...service, host: "first" }],
+  });
+  await Bun.sleep(0);
+  const current = saved.at(-1) as object;
+  const complete = {
+    ...current, hostResourceNotifySubs: { second: ["cpu"] }, hostAppNotifySubs: { second: ["nginx"] },
+    hostResourceAlertBands: { second: bands }, javaSubscriptions: [{ ...service, host: "second" }],
+  };
+  let writes = 0;
+  const commit = async () => { writes++; throw new Error("请求超时"); };
+  listed = [next];
+  saved.push({ ...complete, javaSubscriptions: [] });
+  await expect(settings.saveHostRename(source, next, commit)).rejects.toThrow("未能核实");
+  const count = saved.length;
+  settings.updateSettings({ alertRepeatMinutes: 25 });
+  await Bun.sleep(0);
+  expect(saved).toHaveLength(count);
+  saved.push(complete);
+  settings.updateSettings({ alertRepeatMinutes: 26 });
+  await Bun.sleep(0);
+  expect(saved.at(-1)).toMatchObject({ ...complete, alertRepeatMinutes: 26 });
+  expect(await settings.saveHostRename(source, next, commit)).toBe("id-second");
+  expect(writes).toBe(1);
+});
+
+test("应用和通知两个入口连续编辑，只合并对应服务和资源的增删", async () => {
+  settings.updateSettings({ hostAppNotifySubs: { a: ["db"], b: ["web"] }, hostResourceNotifySubs: {} });
+  await Bun.sleep(0);
+  settings.setAppSubscription("a", "cache", true);
+  settings.setAppSubscription("a", "mail", true);
+  settings.setAppSubscription("a", "db", false);
+  settings.setResourceSubscription("b", "mem", true);
+  settings.setResourceSubscription("b", "cpu", true);
+  settings.setResourceSubscription("b", "mem", false);
+  await Bun.sleep(0);
+  const expected = { hostAppNotifySubs: { a: ["cache", "mail"], b: ["web"] }, hostResourceNotifySubs: { b: ["cpu"] } };
+  expect(settings.readSettings()).toMatchObject(expected);
+  expect(saved.at(-1)).toMatchObject(expected);
+  const count = saved.length;
+  settings.setAppSubscription("a", "cache", true);
+  settings.setResourceSubscription("b", "mem", false);
+  await Bun.sleep(0);
+  expect(saved).toHaveLength(count);
 });

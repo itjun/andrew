@@ -21,15 +21,15 @@ import * as $models from "./models.js";
 /**
  * AddHost 验证登录凭据，检查或安装登录公钥，然后写入 SSH 配置和主机指纹。
  */
-export function AddHost(input: $models.AddHostInput): $CancellablePromise<string> {
+export function AddHost(input: $models.AddHostInput): $CancellablePromise<$models.HostSaveResult> {
     return $Call.ByID(144338330, input);
 }
 
 /**
  * DeleteHost 删除主机别名、本机 OpenSSH 配置和主机指纹，并清理分组引用与连接池。
  */
-export function DeleteHost(name: string): $CancellablePromise<void> {
-    return $Call.ByID(4011793680, name);
+export function DeleteHost(name: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(4011793680, name, connectionID);
 }
 
 /**
@@ -42,8 +42,8 @@ export function FormatHostInfo(name: string): $CancellablePromise<string> {
 /**
  * GetHostPassword 读取本机已保存的主机密码（供编辑弹窗预填；未保存则空串）
  */
-export function GetHostPassword(name: string): $CancellablePromise<string> {
-    return $Call.ByID(3865253328, name);
+export function GetHostPassword(name: string, connectionID: string): $CancellablePromise<string> {
+    return $Call.ByID(3865253328, name, connectionID);
 }
 
 /**
@@ -56,25 +56,17 @@ export function ListHosts(): $CancellablePromise<sshconfig$0.HostConfig[] | null
 }
 
 /**
- * ListHostsAll 返回所有 Host 条目（包括 Git 服务）
- * 供前端「显示 Git 服务」开关使用
- */
-export function ListHostsAll(): $CancellablePromise<sshconfig$0.HostConfig[] | null> {
-    return $Call.ByID(2628660583);
-}
-
-/**
  * RenameHost 修改 ~/.ssh/config 里 Host 的别名
  * 同时同步 groups.json 里的引用，并关闭旧名的 SSH 连接（避免连接池残留）
  */
-export function RenameHost(oldName: string, newName: string): $CancellablePromise<void> {
-    return $Call.ByID(301432793, oldName, newName);
+export function RenameHost(oldName: string, newName: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(301432793, oldName, newName, connectionID);
 }
 
 /**
  * UpdateHost verifies SSH on the edited endpoint and repairs the OpenSSH host
  * key if necessary before committing the new configuration.
  */
-export function UpdateHost(input: $models.UpdateHostInput): $CancellablePromise<string> {
+export function UpdateHost(input: $models.UpdateHostInput): $CancellablePromise<$models.HostSaveResult> {
     return $Call.ByID(1708066018, input);
 }

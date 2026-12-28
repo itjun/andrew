@@ -4,7 +4,7 @@ import { z } from "zod";
 import { useSession } from "@/react/state/session";
 import { CONNECTION_CHANGED, useHostConnections, watchInstancesQuery } from "@/react/lib/host-queries";
 import { isConnectionLost, isTimeout } from "@/react/lib/host-connection-error";
-import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery } from "@/react/lib/process-queries";
+import { isSameProcess, processIdentityHint, refreshProcesses } from "@/react/lib/process-queries";
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
@@ -38,7 +38,7 @@ import { ChartHost } from "@/react/components/monitor/charts";
 import { chartPalette, TREND_DOT, trendLineStyle, trendTooltip } from "@/react/lib/chart-style";
 import { useThemeKey } from "@/react/lib/use-theme-mode";
 import { readThemeColor } from "@/react/lib/utils";
-import { updateSettings, useSettings } from "@/react/state/settings";
+import { setAppSubscription, useSettings } from "@/react/state/settings";
 import { ActionMenu, MenuItem, rowMenu, type MenuPosition } from "@/react/components/ui/action-menu";
 import {
   formatBytes,
@@ -58,6 +58,7 @@ import { patchWatchNotify } from "@/utils/watchYaml";
 type InstRow = agentapi.JavaAppInstance;
 type AppProcessCard = {
   host: string;
+  connectionId: string;
   proc: monitor.RuntimeProc;
   detail?: monitor.JavaProcDetail;
   detailError?: string;
@@ -680,14 +681,16 @@ export function AppsPage({ host }: { host: string }) {
   const isShuttingDown = useIsSubmitting(shutdownKeys);
 
   const [chartMenu, setChartMenu] = useState<AppMenuTarget | null>(null);
-  const [logTarget, setLogTarget] = useState<{ host: string; row: InstRow } | null>(null);
+  const [detail, setDetail] = useState<{ kind: "logs" | "charts"; row: InstRow; revision: number } | null>(null);
+  // 换机这一帧就丢弃原实例，不能等 effect 关窗后才停掉日志和曲线查询。
+  const activeDetail = detail?.revision === revision ? detail : null;
   const [processCard, setProcessCard] = useState<AppProcessCard | null>(null);
   const [isConfirmingKill, setConfirmingKill] = useState(false);
   const [killError, setKillError] = useState("");
   const processLock = useRef(false);
   const killKeys = processKeys(host, processCard?.proc.pid);
   const isKilling = useIsSubmitting(killKeys);
-  const [selectedService, setSelectedService] = useState("");
+  const selectedService = activeDetail?.kind === "charts" ? activeDetail.row.service : "";
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   const instances = useQuery({
@@ -758,9 +761,10 @@ export function AppsPage({ host }: { host: string }) {
     flash.clearError();
     try {
       const runtime = appRuntimeKey(row);
+      // 两份数据只属于这次打开的卡片。即便主机和 PID 相同，也不能接上次未完成的查询。
       const [procs, result] = await Promise.all([
-        client.fetchQuery(runtimeProcessesQuery(host, runtime)),
-        client.fetchQuery(processDetailQuery(host, row.pid)).then(
+        api.collectRuntimeProcs(host, runtime, connectionId),
+        api.collectJavaDetail(host, row.pid, connectionId).then(
           detail => ({ detail }),
           error => ({ detailError: formatErr(error) }),
         ),
@@ -771,20 +775,22 @@ export function AppsPage({ host }: { host: string }) {
         flash.showError("未找到对应进程，可能已退出");
         return;
       }
-      setProcessCard({ host, proc, runtime, ...result });
+      setProcessCard({ host, connectionId, proc, runtime, ...result });
     } catch (e) {
       if (!request.aborted) flash.showError(formatErr(e));
     }
   });
 
   const killProcessFromCard = submitOnce(processLock, async () => {
-    if (!isConfirmingKill || processCard?.host !== host) return;
+    const request = signal.current;
+    if (!isConfirmingKill || !request || request.aborted || processCard?.host !== host || processCard.connectionId !== connectionId) return;
     const { proc, runtime } = processCard;
     if (!proc.identity) return;
     setKillError("");
     // 卡片可以长时间停留。发送信号前重新核对身份，读取失败时不提交。
     try {
-      const current = await client.fetchQuery(runtimeProcessesQuery(host, runtime));
+      const current = await api.collectRuntimeProcs(host, runtime, connectionId);
+      if (request.aborted) return;
       if (!isSameProcess(proc, current.find(item => item.pid === proc.pid))) {
         setConfirmingKill(false);
         setProcessCard(null);
@@ -793,17 +799,19 @@ export function AppsPage({ host }: { host: string }) {
         return;
       }
     } catch (error) {
-      setKillError(formatErr(error));
+      if (!request.aborted) setKillError(formatErr(error));
       return;
     }
     try {
-      await api.killProcess(host, proc.pid, false, proc.identity);
+      await api.killProcess(host, proc.pid, false, proc.identity, connectionId);
+      if (request.aborted) return;
       setConfirmingKill(false);
       setProcessCard(null);
       flash.showToast("已发送信号");
       setRefreshVersion(version => version + 1);
     } catch (e) {
       const message = formatErr(e);
+      if (request.aborted) return;
       if (!isTimeout(message)) return setKillError(message);
       setConfirmingKill(false);
       setProcessCard(null);
@@ -900,7 +908,8 @@ export function AppsPage({ host }: { host: string }) {
   }, (errors) => flash.showError(errors.yaml?.message || "请检查监视配置")), configKeys);
 
   const confirmShutdown = submitOnce(shutdownLock, async () => {
-    if (!shutdownTarget) return;
+    const request = signal.current;
+    if (!shutdownTarget || !request || request.aborted) return;
     if (!connectionId || shutdownTarget.connectionId !== connectionId) {
       setShutdownTarget(null);
       flash.showError(CONNECTION_CHANGED);
@@ -914,6 +923,7 @@ export function AppsPage({ host }: { host: string }) {
         screen: shutdownTarget.screen,
       };
       const r = await api.agentAppShutdown(host, req, shutdownTarget.connectionId);
+      if (request.aborted) return;
       if (r.ok) {
         flash.showToast(r.msg || "已发起下架");
         setRefreshVersion(version => version + 1);
@@ -922,6 +932,7 @@ export function AppsPage({ host }: { host: string }) {
       }
       setShutdownTarget(null);
     } catch (e) {
+      if (request.aborted) return;
       const message = formatErr(e);
       flash.showError(message);
       if (isTimeout(message)) {
@@ -935,22 +946,12 @@ export function AppsPage({ host }: { host: string }) {
     return (settings.hostAppNotifySubs[host] || []).includes(service);
   }
 
-  function toggleSubscribe(service: string, on: boolean) {
-    const current = settings.hostAppNotifySubs;
-    const list = new Set(current[host] || []);
-    if (on) list.add(service);
-    else list.delete(service);
-    // 与「通知 → 订阅」同一套 hostAppNotifySubs / setNotifySubs
-    updateSettings({ hostAppNotifySubs: { ...current, [host]: [...list] } });
-  }
-
   useEffect(() => {
-    setSelectedService("");
     setChartMenu(null);
-    setLogTarget(null);
+    setDetail(null);
     setProcessCard(null);
     setConfirmingKill(false);
-  }, [host]);
+  }, [host, revision]);
 
   return (
     <Page
@@ -982,7 +983,7 @@ export function AppsPage({ host }: { host: string }) {
             nameColors={nameColors}
             subscribed={isSubscribed}
             migrated={(name) => settings.javaSubscriptions.some((r) => r.host === host && r.legacy === name)}
-            onToggleSubscribe={toggleSubscribe}
+            onToggleSubscribe={(service, isEnabled) => setAppSubscription(host, service, isEnabled)}
             onRowContextMenu={(row, position) => setChartMenu({ row, ...position })}
             onShutdown={row => setShutdownTarget({ ...row, connectionId })}
           />
@@ -995,22 +996,22 @@ export function AppsPage({ host }: { host: string }) {
           target={chartMenu}
           onClose={() => setChartMenu(null)}
           name={chartMenu.row.service}
-          onOpen={canOpenCharts(chartMenu.row) ? () => setSelectedService(chartMenu.row.service) : undefined}
+          onOpen={canOpenCharts(chartMenu.row) ? () => setDetail({ kind: "charts", row: chartMenu.row, revision }) : undefined}
           onOpenProcess={canOpenProcess(chartMenu.row) ? openProcess(chartMenu.row) : undefined}
-          onOpenLogs={canOpenLogs(chartMenu.row) ? () => setLogTarget({ host, row: chartMenu.row }) : undefined}
+          onOpenLogs={canOpenLogs(chartMenu.row) ? () => setDetail({ kind: "logs", row: chartMenu.row, revision }) : undefined}
         />
       ) : null}
 
-      {logTarget?.host === host ? (
+      {activeDetail?.kind === "logs" ? (
         <AppLogDialog
-          key={`${host}-${logTarget.row.pid}-${logTarget.row.jarPath}`}
+          key={`${host}-${activeDetail.row.pid}-${activeDetail.row.jarPath}`}
           host={host}
-          row={logTarget.row}
-          onClose={() => setLogTarget(null)}
+          row={activeDetail.row}
+          onClose={() => setDetail(null)}
         />
       ) : null}
 
-      {processCard?.host === host ? (
+      {processCard?.host === host && processCard.connectionId === connectionId ? (
         <DetailPanel
           title={`进程 PID ${processCard.proc.pid}`}
           isBusy={isKilling}
@@ -1044,7 +1045,7 @@ export function AppsPage({ host }: { host: string }) {
       </ConfirmDialog>
 
       {selectedService && (
-        <AppChartsDialog host={host} selectedService={selectedService} isBun={isBun} onClose={() => setSelectedService("")} />
+        <AppChartsDialog host={host} selectedService={selectedService} isBun={isBun} onClose={() => setDetail(null)} />
       )}
 
       <Dialog open={!!draft} onOpenChange={(v) => !v && !configLock.current && setDraft(null)}>
@@ -1119,8 +1120,9 @@ export function AppChartsDialog({ host, selectedService, isBun, onClose, onClose
   onClose: () => void;
 }) {
   usePrefetchQuery(chartEngineQuery);
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
   const query = useQuery({
-    queryKey: ["app-charts", host, selectedService, endAt],
+    queryKey: ["app-charts", host, connectionId, selectedService, endAt],
     queryFn: async () => {
       const to = endAt ?? Math.floor(Date.now() / 1000);
       const from = to - 3600;

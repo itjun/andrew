@@ -1,3 +1,4 @@
+import { useSession } from "@/react/state/session";
 import { usePrefetchQuery, useQuery } from "@tanstack/react-query";
 import { chartEngineQuery } from "@/react/lib/chart-query";
 import { useState } from "react";
@@ -27,6 +28,7 @@ type Props = {
 };
 
 export function JavaHistory({ group, child, host, history, onClose, onCloseAutoFocus }: Props) {
+  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
   const themeKey = useThemeKey();
   const colorMode = themeKey.startsWith("dark") ? "dark" : "light";
   const isApp = !!group.rule || group.key.startsWith("spring:");
@@ -35,7 +37,7 @@ export function JavaHistory({ group, child, host, history, onClose, onCloseAutoF
   const [legacy, setLegacy] = useState(false);
   usePrefetchQuery(chartEngineQuery);
   const query = useQuery({
-    queryKey: ["java-history", host, group.key],
+    queryKey: ["java-history", host, connectionId, group.key],
     queryFn: () => api.javaFrames(host, group.key, 3600),
     retry: false, refetchInterval: 15000, gcTime: 0,
   });

@@ -27,6 +27,6 @@ export function CheckCertPair(localPaths: string[] | null): $CancellablePromise<
 /**
  * UploadCertPair 把已校验配对的证书+私钥上传到远程 /etc/nginx/cert
  */
-export function UploadCertPair(host: string, certPath: string, keyPath: string): $CancellablePromise<void> {
-    return $Call.ByID(3557116970, host, certPath, keyPath);
+export function UploadCertPair(host: string, certPath: string, keyPath: string, revision: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3557116970, host, certPath, keyPath, revision, connectionID);
 }

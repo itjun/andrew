@@ -7,7 +7,8 @@ import { buildIncidents, type AlertEvent } from "@/react/lib/alert-incidents";
 import { unreadIncidents } from "@/react/lib/notify-model";
 
 export type AlertFocus = { host?: string; eventId?: string };
-export const useAlertFocus = create<{ target?: AlertFocus }>(() => ({}));
+// 指定 ID 首次加载失败时仍保留定位。列表重试可以重新归类，手动切页或选行统一取消。
+export const useAlertFocus = create<{ target?: AlertFocus & { isLocatingRow?: boolean } }>(() => ({}));
 
 const alertHistoryQuery = queryOptions({
   queryKey: ["alerts"],
@@ -36,6 +37,8 @@ export async function resolveAlertFocus(client: QueryClient, target: AlertFocus)
     } catch (error) {
       // 连续通知会用新查询接替前一次刷新。接着等新请求，不让旧缓存抢先改变选中项。
       if (error instanceof CancelledError && client.getQueryState(options.queryKey)?.fetchStatus === "fetching") continue;
+      // 只给出主机名时，旧缓存里的同名未读事件可能属于另一次告警。
+      if (!id) return;
       history = client.getQueryData(options.queryKey);
       break;
     }

@@ -1,3 +1,4 @@
+import type { HostQueryTarget } from "@/react/lib/host-queries";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { SimpleRows } from "@/react/components/data-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
@@ -56,7 +57,7 @@ function pkgRDeps(
   return [...(reverse.lists.get(pkg.name) ?? [])];
 }
 
-export function PackagesPage({ host }: { host: string }) {
+export function PackagesPage({ host, connectionId }: HostQueryTarget) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("");
   const copyFlash = useFlashMessage();
@@ -65,7 +66,7 @@ export function PackagesPage({ host }: { host: string }) {
   const [depPkg, setDepPkg] = useState<AptPackage | null>(null);
 
   const query = useQuery({
-    queryKey: ["pkgs", host],
+    queryKey: ["pkgs", host, connectionId],
     queryFn: () => api.collectPackages(host),
   });
 
@@ -112,13 +113,13 @@ export function PackagesPage({ host }: { host: string }) {
 
   // 旧版本有时只返回依赖数。补查按包名和版本隔离，合入最新列表，保留其他包已补齐的反向索引。
   const dependency = useQuery({
-    queryKey: ["package-depends", host, depPkg?.name, depPkg?.version],
+    queryKey: ["package-depends", host, connectionId, depPkg?.name, depPkg?.version],
     enabled: depOpen && !!depPkg && !depPkg.depList?.length && depPkg.depends > 0,
     gcTime: 0, retry: false, refetchOnWindowFocus: false,
     queryFn: async () => {
       const { name, version } = depPkg!;
       const fetched = await api.collectPackageDepends(host, name);
-      queryClient.setQueryData<AptPackage[]>(["pkgs", host], current => {
+      queryClient.setQueryData<AptPackage[]>(["pkgs", host, connectionId], current => {
         if (!current) return;
         const index = current.findIndex(pkg => pkg.name === name && pkg.version === version);
         if (index < 0 || current[index]!.depList?.length) return;

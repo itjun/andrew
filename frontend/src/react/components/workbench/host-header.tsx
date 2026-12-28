@@ -1,5 +1,6 @@
 import { overviewLayout } from "@/react/components/overview/overview-layout";
-import type { MouseEventHandler, ReactNode } from "react";
+import type { ReactNode } from "react";
+import { handleMenuKey, type MenuPosition } from "@/react/components/ui/action-menu";
 import { Server } from "lucide-react";
 import type { monitor } from "@/api";
 import { DistroBadge } from "@/react/components/distro-badge";
@@ -7,15 +8,21 @@ import { formatDurationLong } from "@/utils/format";
 import { overviewMemory } from "@/react/components/overview/overview-identity";
 import { DetailFact, OverviewDetails } from "@/react/components/local/overview-details";
 
-export function HostWorkbenchHeader({ host, data, isUnavailable, status, onContextMenu }: {
+export function HostWorkbenchHeader({ host, data, isUnavailable, status, onOpenMenu }: {
   host: string;
   data?: monitor.Overview;
   isUnavailable: boolean;
   status: ReactNode;
-  onContextMenu?: MouseEventHandler<HTMLElement>;
+  onOpenMenu: (position: MenuPosition) => void;
 }) {
   return (
-    <header className={overviewLayout.identity} onContextMenu={onContextMenu}>
+    <header className={overviewLayout.identity}
+      onContextMenu={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        event.preventDefault();
+        onOpenMenu({ x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={(event) => handleMenuKey(event, (anchor) => onOpenMenu({ anchor }))}>
       <OverviewDetails label="主机设备详情" className="size-[37px]" trigger={
         <DistroBadge osRelease={data?.osRelease} boxSize={37} fallback={<Server size={36} strokeWidth={1.7} aria-hidden />} />
       }>

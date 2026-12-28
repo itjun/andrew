@@ -6,6 +6,7 @@
  * PartialDate 有值表示这一天还有频道没送完，AppliedDate 先不动。
  */
 export interface Cursor {
+    "target"?: string;
     "appliedDate": string;
     "nagging": string[] | null;
     "partialDate": string;

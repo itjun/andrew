@@ -14,7 +14,8 @@ test("本机与远端定时任务分别展示各自的来源、计划和命令",
   client.setQueryData(["cron", undefined], [
     { source: "launchd", path: "/Library/LaunchDaemons/demo.plist", user: "root", schedule: "5 3 * * *", line: "/bin/demo --local" },
   ]);
-  client.setQueryData(["cron", "remote"], [
+  client.setQueryData(["cron", "remote", "old"], [{ line: "@daily /bin/previous" }]);
+  client.setQueryData(["cron", "remote", "current"], [
     { source: "user", path: "/var/spool/cron/crontabs/debian", user: "debian", line: "@daily /bin/remote" },
   ]);
   function render(page: React.ReactElement) {
@@ -26,10 +27,11 @@ test("本机与远端定时任务分别展示各自的来源、计划和命令",
     expect(local).toContain("每天 03:05 执行");
     expect(local).toContain("/bin/demo --local");
     expect(local).not.toContain("debian");
-    const remote = render(createElement(CronPage, { host: "remote" }));
+    const remote = render(createElement(CronPage, { host: "remote", connectionId: "current" }));
     expect(remote).toContain("/var/spool/cron/crontabs/debian");
     expect(remote).toContain("/bin/remote");
     expect(remote).not.toContain("demo.plist");
+    expect(remote).not.toContain("/bin/previous");
   } finally {
     client.clear();
   }

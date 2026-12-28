@@ -17,15 +17,15 @@ import * as groups$0 from "../groups/models.js";
 /**
  * AssignHost 把主机分配到分组；groupID 为空表示移出所有分组（未分组）
  */
-export function AssignHost(host: string, groupID: string): $CancellablePromise<void> {
-    return $Call.ByID(1799241399, host, groupID);
+export function AssignHost(host: string, groupID: string, connectionID: string): $CancellablePromise<void> {
+    return $Call.ByID(1799241399, host, groupID, connectionID);
 }
 
 /**
  * DeleteGroup 级联删除分组及其子孙
  */
-export function DeleteGroup(id: string): $CancellablePromise<void> {
-    return $Call.ByID(3718546574, id);
+export function DeleteGroup(id: string, revision: string): $CancellablePromise<void> {
+    return $Call.ByID(3718546574, id, revision);
 }
 
 /**
@@ -33,13 +33,6 @@ export function DeleteGroup(id: string): $CancellablePromise<void> {
  */
 export function ListGroups(): $CancellablePromise<groups$0.Group[] | null> {
     return $Call.ByID(2847757884);
-}
-
-/**
- * MoveGroup 将分组移到新父级；parentID 空表示升为顶层
- */
-export function MoveGroup(id: string, parentID: string): $CancellablePromise<void> {
-    return $Call.ByID(1645340144, id, parentID);
 }
 
 /**
@@ -68,13 +61,6 @@ export function ReorderGroups(parentID: string, orderedIDs: string[] | null): $C
  */
 export function ReorderHosts(groupID: string, orderedNames: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3940002830, groupID, orderedNames);
-}
-
-/**
- * SubtreeHostNames 返回分组子树内主机名
- */
-export function SubtreeHostNames(id: string): $CancellablePromise<string[] | null> {
-    return $Call.ByID(3674226108, id);
 }
 
 /**

@@ -44,6 +44,7 @@ let disk: {
   notifyContentFields: string[];
   hostResourceNotifySubs: Record<string, string[]>;
   hostAppNotifySubs: Record<string, string[]>;
+  hostResourceAlertBands?: Record<string, import("../src/react/state/settings").HostResourceAlertBands>;
   certKindMigrated: boolean;
 } = {
   fromDisk: false,
@@ -268,5 +269,62 @@ test("同一地址测试成功但写入结果未知，再次保存只核对或�
     expect(tested.filter(item => item === latest)).toHaveLength(1);
     expect(writes).toHaveLength(count + (isSaved ? 0 : 1));
     expect(settings.readSettings().wecomWebhook).toBe(latest);
+  }
+});
+
+test("首次读取失败后先回读再合并提醒间隔和订阅，不用旧缓存覆盖磁盘", async () => {
+  const stored = {
+    notifyEnabled: true, wecomWebhook: "https://example.invalid/saved",
+    hostResourceNotifySubs: { server: ["cpu"] }, hostAppNotifySubs: { server: ["old"], other: ["db"] },
+  };
+  disk = { ...disk, fromDisk: true, ...stored };
+  isReadUnavailable = true;
+  await settings.hydrateNotifySettings();
+  settings.updateSettings({ alertRepeatMinutes: 23 });
+  await Bun.sleep(0);
+  expect(writes).toHaveLength(0);
+  expect(settings.useNotifySave.getState().writeError?.message).toContain("通知设置未能写入");
+
+  isReadUnavailable = false;
+  settings.updateSettings({ hostAppNotifySubs: { ...settings.readSettings().hostAppNotifySubs, server: ["new"] } });
+  await Bun.sleep(0);
+  const merged = { ...stored, alertRepeatMinutes: 23, hostAppNotifySubs: { server: ["old", "new"], other: ["db"] } };
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject(merged);
+  expect(settings.readSettings()).toMatchObject(merged);
+  expect(settings.useNotifySave.getState().writeError).toBeUndefined();
+});
+
+test("首次读取失败后直接编辑单个字段也保留磁盘上的通道和其他主机", async () => {
+  disk = {
+    ...disk, fromDisk: true, notifyEnabled: true, wecomWebhook: "https://example.invalid/another",
+    hostResourceNotifySubs: { db: ["mem"] }, hostAppNotifySubs: { web: ["nginx"] },
+  };
+  isReadUnavailable = true;
+  await settings.hydrateNotifySettings();
+  isReadUnavailable = false;
+  settings.updateSettings({ alertRepeatMinutes: 7 });
+  await Bun.sleep(0);
+  expect(writes.at(-1)).toMatchObject({
+    wecomWebhook: disk.wecomWebhook, hostResourceNotifySubs: disk.hostResourceNotifySubs,
+    hostAppNotifySubs: disk.hostAppNotifySubs, alertRepeatMinutes: 7,
+  });
+});
+
+test("首次回读只合并实际编辑的阈值，分别保留同一主机的其余字段和其他主机", async () => {
+  const cached = { warn: 85, danger: 95, diskAvailWarnGb: 10, diskAvailDangerGb: 5 };
+  const saved = { warn: 65, danger: 90, diskAvailWarnGb: 20, diskAvailDangerGb: 8 };
+  for (const patch of [{ warn: 80 }, { danger: 98 }, { diskAvailWarnGb: 17 }, { diskAvailDangerGb: 6 }]) {
+    disk = { ...disk, fromDisk: true, hostResourceAlertBands: { web: cached, remove: cached } };
+    await settings.hydrateNotifySettings();
+    disk.hostResourceAlertBands = { web: saved, other: saved, remove: saved };
+    isReadUnavailable = true;
+    await settings.hydrateNotifySettings();
+    isReadUnavailable = false;
+    settings.updateSettings({ hostResourceAlertBands: { web: { ...cached, ...patch } } });
+    await Bun.sleep(0);
+    const expected = { web: { ...saved, ...patch }, other: saved };
+    expect(settings.readSettings().hostResourceAlertBands).toEqual(expected);
+    expect(writes.at(-1)).toMatchObject({ hostResourceAlertBands: expected });
   }
 });

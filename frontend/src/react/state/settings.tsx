@@ -1,7 +1,8 @@
 import { create, createStore, useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
-import { api, type notifysubs } from "@/api";
+import { isConnectionLost, isTimeout } from "@/react/lib/host-connection-error";
+import { api, type notifysubs, type sshconfig } from "@/api";
 import { applyColorPalette, type ColorTheme } from "@/react/lib/color-palettes";
 import { USAGE_DANGER, USAGE_WARN } from "@/react/lib/usage-tone";
 import {
@@ -470,8 +471,8 @@ function storeSettings(next: AppSettings) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
 }
 
-function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySubs>>) {
-  storeSettings({
+function settingsFromDisk(disk: notifysubs.Data): AppSettings {
+  return {
     ...readSettings(),
     notifyEnabled: !!disk.notifyEnabled,
     wecomWebhook: typeof disk.wecomWebhook === "string" ? disk.wecomWebhook : "",
@@ -504,7 +505,85 @@ function applyNotifySubsFromDisk(disk: Awaited<ReturnType<typeof api.getNotifySu
     javaSubscriptions: disk.javaSubscriptions || [],
     hostAppNotifySubs: hostStringMap(disk.hostAppNotifySubs),
     hostResourceAlertBands: parseHostResourceAlertBands(disk.hostResourceAlertBands),
-  });
+  };
+}
+
+// 启动时没读到通知文件，下一次写入前只把用户实际改动的开关合到磁盘值里。
+let unreadNotifyBase: AppSettings | undefined;
+
+function mergeChoices<T>(saved: T[], before: T[], now: T[]) {
+  const result = new Set(saved);
+  for (const item of before) if (!now.includes(item)) result.delete(item);
+  for (const item of now) if (!before.includes(item)) result.add(item);
+  return [...result];
+}
+
+function hostBandsBase(state: AppSettings, host: string): HostResourceAlertBands {
+  return state.hostResourceAlertBands[host] ?? {
+    warn: state.alertWarnPercent,
+    danger: state.alertDangerPercent,
+    diskAvailWarnGb: state.alertDiskAvailWarnGb,
+    diskAvailDangerGb: state.alertDiskAvailDangerGb,
+  };
+}
+
+export function patchHostBands(host: string, patch: Partial<HostResourceAlertBands> | null) {
+  const current = readSettings();
+  const next = { ...current.hostResourceAlertBands };
+  if (patch) next[host] = { ...hostBandsBase(current, host), ...patch };
+  else delete next[host];
+  updateSettings({ hostResourceAlertBands: next });
+}
+
+function mergeNotifyEdits(saved: AppSettings, before: AppSettings) {
+  const now = readSettings();
+  if (now === before) return saved;
+  for (const key of Object.keys(notifySubsPayload()) as (keyof AppSettings)[]) {
+    if (before[key] === now[key]) continue;
+    if (key === "hostAppNotifySubs" || key === "hostResourceNotifySubs" || key === "alertLevels") {
+      const target: Record<string, string[]> = saved[key];
+      const old: Record<string, string[]> = before[key];
+      const current: Record<string, string[]> = now[key];
+      for (const name of new Set([...Object.keys(old), ...Object.keys(current)])) {
+        if (old[name] !== current[name]) target[name] = mergeChoices(target[name] || [], old[name] || [], current[name] || []);
+      }
+    } else if (key === "hostResourceAlertBands") {
+      for (const host of new Set([...Object.keys(before[key]), ...Object.keys(now[key])])) {
+        if (shallow(before[key][host], now[key][host])) continue;
+        const changed = now[key][host];
+        if (!changed) {
+          delete saved[key][host];
+          continue;
+        }
+        const base = hostBandsBase(before, host);
+        const merged = { ...hostBandsBase(saved, host) };
+        for (const field of Object.keys(changed) as (keyof HostResourceAlertBands)[]) {
+          if (base[field] !== changed[field]) merged[field] = changed[field];
+        }
+        if (merged.warn >= merged.danger || merged.diskAvailWarnGb <= merged.diskAvailDangerGb) {
+          throw new Error("主机阈值已变化，请重新核对");
+        }
+        saved[key][host] = merged;
+      }
+    } else if (key === "alertContentKinds") {
+      saved[key] = mergeChoices(saved[key], before[key], now[key]);
+    } else if (key === "notifyContentFields") {
+      saved[key] = mergeChoices(saved[key], before[key], now[key]);
+    } else {
+      Object.assign(saved, { [key]: now[key] });
+    }
+  }
+  return saved;
+}
+
+async function readNotifySettings() {
+  const disk = await api.getNotifySubs();
+  if (disk.fromDisk) {
+    const saved = settingsFromDisk(disk);
+    storeSettings(unreadNotifyBase ? mergeNotifyEdits(saved, unreadNotifyBase) : saved);
+  }
+  unreadNotifyBase = undefined;
+  return disk.fromDisk;
 }
 
 // 切换页面也要保留测试中的状态和保存结果。
@@ -520,13 +599,15 @@ export const useNotifySave = create<NotifySaveState>(() => ({ isSavingWebhook: f
 let notifyWrite: Promise<void> | undefined;
 // 地址与 Java 规则只有确认落盘才进本地状态。两次桥接都失败时，下一次整份写入必须先补查。
 let unconfirmed: { webhook?: string; reconcile: (disk: notifysubs.Data) => void } | undefined;
-function enqueueNotifyWrite(write: () => Promise<void>) {
+function enqueueNotifyWrite(write: () => Promise<void>, isSavingSettings = true) {
   const run = async () => {
+    if (unreadNotifyBase) await readNotifySettings();
     if (unconfirmed) {
       const disk = await api.getNotifySubs();
       unconfirmed.reconcile(disk);
       unconfirmed = undefined;
     }
+    if (pendingRename) recoveredRename = await checkHostRename(pendingRename);
     await write();
   };
   const pending = notifyWrite ? notifyWrite.then(run, run) : run();
@@ -536,22 +617,122 @@ function enqueueNotifyWrite(write: () => Promise<void>) {
   };
   void pending.then(() => {
     release();
-    if (useNotifySave.getState().writeError) useNotifySave.setState({ writeError: undefined });
+    if (isSavingSettings && useNotifySave.getState().writeError) useNotifySave.setState({ writeError: undefined });
   }, release);
   return pending;
 }
 
-/** 启动时从本机 notify_subs.json 回灌；尚未落盘则把 localStorage 迁过去。 */
-export async function hydrateNotifySettings() {
-  try {
-    const disk = await api.getNotifySubs();
-    if (disk.fromDisk) {
-      applyNotifySubsFromDisk(disk);
+type RenameHost = Pick<sshconfig.HostConfig, "name" | "hostName" | "port" | "user" | "connectionId">;
+type HostRename = { source: RenameHost; target: RenameHost; before: AppSettings };
+const RENAME_UNCONFIRMED = "未能核实主机改名结果，请刷新主机和通知设置后重试。";
+let pendingRename: HostRename | undefined;
+// 其他设置的写入也会触发回读。原窗口重试时仍需拿到已核实的新连接版本。
+let recoveredRename: { sourceId: string; target: RenameHost; connectionId: string } | undefined;
+
+// 表单提交、通知迁移和超时回读共用 SSH 的默认端口规则。
+export function normalizeHostPort(port?: string) {
+  return port?.trim() || "22";
+}
+
+function isSameTarget(a: RenameHost, b: RenameHost) {
+  return a.hostName === b.hostName && Number(normalizeHostPort(a.port)) === Number(normalizeHostPort(b.port));
+}
+
+function renamedSettings(current: AppSettings, from: string, to: string): AppSettings {
+  function move<T>(values: Record<string, T>) {
+    if (!Object.prototype.hasOwnProperty.call(values, from)) return values;
+    const { [from]: value, ...rest } = values;
+    return { ...rest, [to]: value };
+  }
+  return {
+    ...current,
+    hostResourceNotifySubs: move(current.hostResourceNotifySubs),
+    hostAppNotifySubs: move(current.hostAppNotifySubs),
+    hostResourceAlertBands: move(current.hostResourceAlertBands),
+    javaSubscriptions: current.javaSubscriptions.map(rule => rule.host === from ? { ...rule, host: to } : rule),
+  };
+}
+
+function hasHostSettings(data: AppSettings, name: string) {
+  return !!data.hostResourceNotifySubs[name]?.length || Object.prototype.hasOwnProperty.call(data.hostAppNotifySubs, name) ||
+    Object.prototype.hasOwnProperty.call(data.hostResourceAlertBands, name) || data.javaSubscriptions.some(rule => rule.host === name);
+}
+
+function includesHostSettings(saved: AppSettings, name: string, before: AppSettings, from: string) {
+  const resources = before.hostResourceNotifySubs[from] ?? [];
+  const services = before.hostAppNotifySubs[from];
+  if (!resources.every(item => saved.hostResourceNotifySubs[name]?.includes(item))) return false;
+  if (services && (!saved.hostAppNotifySubs[name] || !services.every(item => saved.hostAppNotifySubs[name].includes(item)))) return false;
+  if (before.hostResourceAlertBands[from] && !saved.hostResourceAlertBands[name]) return false;
+  return before.javaSubscriptions.every(rule => rule.host !== from ||
+    saved.javaSubscriptions.some(item => item.host === name && item.key === rule.key));
+}
+
+// 响应丢失后先核对主机与订阅。任一侧无法证明结果时保留待核对状态，阻止后续整份写回。
+async function checkHostRename({ source, target, before }: HostRename) {
+  if (!source.connectionId) throw new Error(RENAME_UNCONFIRMED);
+  const [hosts, disk] = await Promise.all([api.listHosts(), api.getNotifySubs()])
+    .catch(() => { throw new Error(RENAME_UNCONFIRMED); });
+  const old = hosts.find(host => host.name === source.name);
+  const next = hosts.find(host => host.name === target.name);
+  const saved = settingsFromDisk(disk);
+  if (old && old.connectionId === source.connectionId && !next && !hasHostSettings(saved, target.name) &&
+      includesHostSettings(saved, source.name, before, source.name)) {
+    pendingRename = undefined;
+    return;
+  }
+  if (old || !next?.connectionId || !isSameTarget(next, target) || next.user !== target.user ||
+      hasHostSettings(saved, source.name) || !includesHostSettings(saved, target.name, before, source.name)) {
+    throw new Error(RENAME_UNCONFIRMED);
+  }
+  // 排队期间用户可能继续改其他字段。先合并编辑，再把这份变更移到新别名。
+  const original = renamedSettings(saved, target.name, source.name);
+  const merged = mergeNotifyEdits(original, before);
+  storeSettings(renamedSettings(merged, source.name, target.name));
+  pendingRename = undefined;
+  return { sourceId: source.connectionId, target, connectionId: next.connectionId };
+}
+
+// 后端改名时已迁移磁盘记录。与通知写入共用队列，随后只更新内存与本机缓存。
+export async function saveHostRename(source: RenameHost, target: RenameHost, commit: () => Promise<void>) {
+  if (source.name === target.name || !isSameTarget(source, target)) {
+    await commit();
+    return;
+  }
+  let recoveredId: string | undefined;
+  await enqueueNotifyWrite(async () => {
+    if (recoveredRename && recoveredRename.sourceId === source.connectionId) {
+      const previous = recoveredRename.target;
+      if (previous.name !== target.name || previous.user !== target.user || !isSameTarget(previous, target)) {
+        throw new Error(RENAME_UNCONFIRMED);
+      }
+      recoveredId = recoveredRename.connectionId;
+      recoveredRename = undefined;
       return;
     }
+    const change = { source, target, before: readSettings() };
+    try {
+      await commit();
+    } catch (error) {
+      if (!isTimeout(formatErr(error)) && !isConnectionLost(error)) throw error;
+      pendingRename = change;
+      recoveredId = (await checkHostRename(change))?.connectionId;
+      if (!recoveredId) throw error;
+      return;
+    }
+    storeSettings(renamedSettings(readSettings(), source.name, target.name));
+  }, false);
+  return recoveredId;
+}
+
+/** 启动时从本机 notify_subs.json 回灌；尚未落盘则把 localStorage 迁过去。 */
+export async function hydrateNotifySettings() {
+  unreadNotifyBase ??= readSettings();
+  try {
+    if (await readNotifySettings()) return;
     await enqueueNotifyWrite(() => api.setNotifySubs(notifySubsPayload()));
   } catch {
-    // 桥未就绪或读盘失败时沿用 localStorage，不阻断启动
+    // 先沿用缓存。未读到配置时保留修改前的值，等下次保存再核对。
   }
 }
 
@@ -672,6 +853,23 @@ function commitSettings(next: AppSettings, patch: Partial<AppSettings>) {
       useNotifySave.setState({ writeError: { message: "通知设置未能写入本机文件，请检查后重试" } });
     });
   }
+}
+
+function changeHostList<T extends string>(current: Record<string, T[]>, host: string, item: T, isEnabled: boolean) {
+  const list = current[host] || [];
+  if (list.includes(item) === isEnabled) return;
+  return { ...current, [host]: isEnabled ? [...list, item] : list.filter(value => value !== item) };
+}
+
+// 统一从最新设置计算增删。两个页面在同一轮渲染中连续操作时，不能用旧快照覆盖前一次勾选。
+export function setAppSubscription(host: string, service: string, isEnabled: boolean) {
+  const next = changeHostList(readSettings().hostAppNotifySubs, host, service, isEnabled);
+  if (next) updateSettings({ hostAppNotifySubs: next });
+}
+
+export function setResourceSubscription(host: string, kind: ResourceAlertKind, isEnabled: boolean) {
+  const next = changeHostList(readSettings().hostResourceNotifySubs, host, kind, isEnabled);
+  if (next) updateSettings({ hostResourceNotifySubs: next });
 }
 
 export function updateSettings(patch: Partial<AppSettings>) {

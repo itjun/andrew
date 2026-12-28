@@ -1,5 +1,5 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { useEffectEvent, useLayoutEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type ComponentProps, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "./button";
 import { cn } from "@/react/lib/utils";
 
@@ -20,6 +20,17 @@ export function menuNavigation(trigger: RefObject<HTMLButtonElement | null>, set
 
 export type MenuPosition = { x?: number; y?: number; anchor?: HTMLElement };
 
+/** 只处理当前区域的按键，弹层内的事件仍由弹层处理。 */
+export function handleMenuKey(event: KeyboardEvent<HTMLElement>, open: (anchor: HTMLElement) => void, isRowAction = false) {
+  const isMenuKey = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+  const isRowKey = isRowAction && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ");
+  if (event.defaultPrevented || event.repeat || !(isMenuKey || isRowKey)) return;
+  if (!(event.target instanceof HTMLElement) || !event.currentTarget.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  open(event.target);
+}
+
 // 已有主操作按钮的行复用按钮焦点。只有右键操作的行本身也要能从键盘进入。
 export function rowMenu(
   open: (position: MenuPosition, row: HTMLTableRowElement) => void,
@@ -34,12 +45,7 @@ export function rowMenu(
       open({ x: event.clientX, y: event.clientY }, event.currentTarget);
     },
     onKeyDown(event) {
-      const isMenuKey = event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
-      const isRowKey = trigger === "row" && event.target === event.currentTarget && (event.key === "Enter" || event.key === " ");
-      if (event.defaultPrevented || event.repeat || !(isMenuKey || isRowKey)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      open({ anchor: event.target as HTMLElement }, event.currentTarget);
+      handleMenuKey(event, (anchor) => open({ anchor }, event.currentTarget), trigger === "row");
     },
   } satisfies ComponentProps<"tr">;
 }

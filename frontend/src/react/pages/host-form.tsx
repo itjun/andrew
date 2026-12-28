@@ -8,12 +8,14 @@ import { Button } from "@/react/components/ui/button";
 import { Input } from "@/react/components/ui/input";
 import { Textarea } from "@/react/components/ui/textarea";
 import { useEffect, useState } from "react";
-import { api, type sshconfig } from "@/api";
+import { api } from "@/api";
 import { DistroBadge } from "@/react/components/distro-badge";
 import { Notice } from "@/react/components/page";
 import { SheetLayer, SheetOverlay, SheetPanel } from "@/react/components/ui/sheet";
 import { Select } from "@/react/components/ui/select";
-import { UNGROUPED_ID, useSession, type CreateTarget } from "@/react/state/session";
+import { UNGROUPED_ID, useSession, type HostFormTarget } from "@/react/state/session";
+import { CONNECTION_CHANGED } from "@/react/lib/host-queries";
+import { normalizeHostPort, saveHostRename } from "@/react/state/settings";
 import { formatErr } from "@/utils/format";
 
 const EDIT_INPUT =
@@ -40,12 +42,6 @@ type HostFields = z.infer<typeof fields>;
 
 /** 保存成功后验证结果（密码验证/公钥状态）在抽屉内联展示的时长 */
 const SUCCESS_PAUSE_MS = 1100;
-
-/** 把端口规范成可写入 Panel 的字符串；空则 22 */
-function normalizePort(raw: string): string {
-  const trimmed = raw.trim();
-  return trimmed || "22";
-}
 
 /** 分组下拉：空字符串表示未分组 */
 function GroupSelect({
@@ -78,25 +74,25 @@ function GroupSelect({
   );
 }
 
-type FormTarget = CreateTarget | { kind: "edit"; host: sshconfig.HostConfig };
-
-function useHostForm(target: FormTarget, onClose: () => void) {
+function useHostForm(target: HostFormTarget, onClose: () => void) {
   const session = useSession();
   const { hostFormSaving } = session;
   const host = target.kind === "edit" ? target.host : null;
+  const connectionId = host?.connectionId ?? "";
   const preferred = session.activeGroupId === UNGROUPED_ID ? "" : session.activeGroupId;
   const groupId = target.kind === "edit" ? session.groupIdOf(target.host.name) : target.groupId ?? preferred;
   const form = useForm<HostFields>({
     defaultValues: {
       name: host?.name ?? "", hostName: host?.hostName ?? "", user: host?.user ?? "root",
-      password: "", note: host?.note ?? "", groupId, port: normalizePort(host?.port ?? ""),
+      password: "", note: host?.note ?? "", groupId, port: normalizeHostPort(host?.port),
     },
     resolver: zodResolver(target.kind === "group" ? groupSchema : hostSchema),
   });
   const { errors, isSubmitting } = form.formState;
   const { getFieldState, setValue } = form;
   const [success, setSuccess] = useState("");
-  const [failedStep, setRetry] = useState<"assign" | "refresh" | null>(null);
+  const [failure, setFailure] = useState<{ step: "assign" | "refresh"; connectionId: string } | null>(null);
+  const failedStep = failure?.step ?? null;
   // 同步旧存储报错时，主存储可能已经成功。只以回读确认的分组为准。
   const fields = form.watch();
   const name = fields.name.trim();
@@ -104,46 +100,55 @@ function useHostForm(target: FormTarget, onClose: () => void) {
   const retry = isAssigned ? "refresh" : failedStep;
   const isRechecking = retry === "assign" && session.rackOrder === "unknown" && !session.loading;
   const isMembershipChange = !host || name !== host.name || fields.groupId !== groupId;
-  const isBlocked = session.isOrderLocked && !isRechecking && retry !== "refresh" && (isMembershipChange || retry === "assign");
+  const currentId = session.hostsByName.get(name)?.connectionId;
+  const isStale = failedStep
+    ? retry === "assign" && !isRechecking && !!currentId && currentId !== connectionId && currentId !== failure?.connectionId
+    : !!host && (!connectionId || session.hostsByName.get(host.name)?.connectionId !== connectionId);
+  const isBlocked = isStale || (session.isOrderLocked && !isRechecking && retry !== "refresh" && (isMembershipChange || retry === "assign"));
 
   useEffect(() => {
-    if (host && !failedStep && !getFieldState("groupId").isDirty) setValue("groupId", groupId);
-  }, [host?.name, failedStep, groupId, getFieldState, setValue]);
+    if (host && !isStale && !failedStep && !getFieldState("groupId").isDirty) setValue("groupId", groupId);
+  }, [host?.name, isStale, failedStep, groupId, getFieldState, setValue]);
 
   useEffect(() => {
-    if (!host) return;
+    if (!host || isStale || failedStep) return;
     let isCancelled = false;
-    void api.getHostPassword(host.name).then(password => {
+    void api.getHostPassword(host.name, connectionId).then(password => {
       if (!isCancelled && !getFieldState("password").isDirty) setValue("password", password || "");
     }).catch(() => {
       // 预填失败不影响用户手动输入。
     });
     return () => { isCancelled = true; };
-  }, [host?.name, getFieldState, setValue]);
+  }, [host?.name, connectionId, isStale, failedStep, getFieldState, setValue]);
 
   // 主机写入、分组归属和列表刷新分别完成。后一步失败时只重试未完成的部分。
   const handleSave = submitOnce(hostFormSaving, form.handleSubmit(async values => {
     if (isBlocked) return;
     const { name, hostName, user, password, note, port, groupId: nextGroup } = values;
     let step = retry;
+    let savedId = failure?.connectionId ?? "";
     let message = "";
     setSuccess("");
     try {
       const saveHost = async () => {
         if (host) {
-          message = await api.updateHost({ name: host.name, newName: name, hostName, port: normalizePort(port), user, password, note });
+          const recoveredId = await saveHostRename(host, { name, hostName, port, user }, async () => {
+            ({ message, connectionId: savedId } = await api.updateHost({ name: host.name, newName: name, hostName, port: normalizeHostPort(port), user, password, note, connectionId }));
+          });
+          if (recoveredId) savedId = recoveredId;
           session.renameHostRefs(host.name, name);
         } else {
-          message = await api.addHost({ name, hostName, user, password, note });
+          ({ message, connectionId: savedId } = await api.addHost({ name, hostName, user, password, note }));
         }
         step = "assign";
+        return savedId;
       };
 
       if (step !== "refresh") {
         if (target.kind === "group") {
           await api.upsertGroup({ id: "", name, parentId: "", order: 0, hosts: [] });
         } else if (step === "assign" || (host ? nextGroup !== groupId : !!nextGroup)) {
-          await session.saveRackOrder({ kind: "move", host: name, groupId: nextGroup }, step ? undefined : saveHost);
+          await session.saveRackOrder({ kind: "move", host: name, groupId: nextGroup, connectionId: savedId }, step ? undefined : saveHost);
         } else {
           await saveHost();
         }
@@ -157,7 +162,7 @@ function useHostForm(target: FormTarget, onClose: () => void) {
       onClose();
     } catch (error) {
       setSuccess("");
-      setRetry(step);
+      setFailure(step ? { step, connectionId: savedId } : null);
       let prefix = "";
       if (step === "assign") prefix = "主机已保存，";
       if (step === "refresh") prefix = "已保存，刷新失败，";
@@ -170,11 +175,11 @@ function useHostForm(target: FormTarget, onClose: () => void) {
     onClose();
   }
 
-  return { form, fields, handleSave, close, success, retry, isSubmitting, isRechecking, isBlocked, error: errors.name?.message ?? errors.root?.message };
+  return { form, fields, handleSave, close, success, retry, isSubmitting, isRechecking, isBlocked, error: isStale && !isSubmitting ? CONNECTION_CHANGED : errors.name?.message ?? errors.root?.message };
 }
 
 export function HostFormSheet({ target, onClose }: {
-  target: FormTarget;
+  target: HostFormTarget;
   onClose: () => void;
 }) {
   const session = useSession();
