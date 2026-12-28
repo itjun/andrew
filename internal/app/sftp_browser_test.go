@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"andrew/internal/monitor"
 
 	"github.com/pkg/sftp"
 )
@@ -34,6 +37,11 @@ func sftpTestClient(t *testing.T) *sftp.Client {
 	return sc
 }
 
+func deleteSingleTestPath(sc *sftp.Client, p, revision string) error {
+	entry := monitor.FileEntry{Path: p, Name: filepath.Base(p), Revision: revision}
+	return deleteSftpEntries(sc, []monitor.FileEntry{entry}, func() error { return nil })
+}
+
 func TestSFTPDeleteLinkOnly(t *testing.T) {
 	sc := sftpTestClient(t)
 	root := t.TempDir()
@@ -50,7 +58,7 @@ func TestSFTPDeleteLinkOnly(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatal(entries, err)
 	}
-	if err := deleteOneSftp(sc, link, entries[0].Revision); err != nil {
+	if err := deleteSingleTestPath(sc, link, entries[0].Revision); err != nil {
 		t.Error(err)
 	}
 	if _, err := os.Stat(file); err != nil {
@@ -85,14 +93,14 @@ func TestSFTPDeleteChecksRevisionAndExactPath(t *testing.T) {
 	if err := os.Chtimes(other, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteOneSftp(sc, other, entries[0].Revision); err == nil {
+	if err := deleteSingleTestPath(sc, other, entries[0].Revision); err == nil {
 		t.Fatal("同名、同属性的另一目录不能复用删除确认")
 	}
 	if data, err := os.ReadFile(other); err != nil || string(data) != "old" {
 		t.Fatal("影响了未确认的同名文件", err)
 	}
 	put(file, "replacement")
-	if err := deleteOneSftp(sc, file, entries[0].Revision); err == nil {
+	if err := deleteSingleTestPath(sc, file, entries[0].Revision); err == nil {
 		t.Fatal("不能删除同名新文件")
 	}
 	put(file+" ", "old")
@@ -100,7 +108,7 @@ func TestSFTPDeleteChecksRevisionAndExactPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := deleteOneSftp(sc, file+" ", sftpEntryRevision(file+" ", info)); err != nil {
+	if err := deleteSingleTestPath(sc, file+" ", sftpEntryRevision(file+" ", info)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(file + " "); !os.IsNotExist(err) {
@@ -351,5 +359,48 @@ func TestSFTPTransferBytesAndProgress(t *testing.T) {
 	}
 	if err := writeSftpToLocal(sc, dir, download, true); err == nil {
 		t.Fatal("不得合并写入已有的下载目录")
+	}
+}
+
+func TestDeleteSFTPTreeRequiresCurrentPreview(t *testing.T) {
+	files, id := newTestFileService(t)
+	const host = "isolated"
+	sc, err := files.openTarget(host, id)
+	requireFileSuccess(t, err)
+	defer sc.Close()
+	const root = "/data/reports"
+	const nested = root + "/project"
+	const first, later = nested + "/first.txt", nested + "/later.txt"
+	const other = "/data/other.txt"
+	requireFileSuccess(t, sc.MkdirAll(nested))
+	putTestFile(t, sc, first, "initial")
+	putTestFile(t, sc, other, "other")
+	entries, err := files.ListSftp(host, "/data", id)
+	requireFileSuccess(t, err)
+	if len(entries) != 2 || entries[0].Path != root {
+		t.Fatal(entries)
+	}
+	entries[0], entries[1] = entries[1], entries[0]
+	reviewed, err := files.PreviewSftpDelete(context.Background(), host, entries, id)
+	requireFileSuccess(t, err)
+	putTestFile(t, sc, later, "new")
+	if err := files.DeleteSftpPaths(host, reviewed, id); err == nil {
+		t.Fatal("不允许删除确认后新增的深层文件")
+	}
+	for _, file := range []string{first, later, other} {
+		if _, err := sc.Lstat(file); err != nil {
+			t.Fatalf("核对完成前不应删除 %q: %v", file, err)
+		}
+	}
+	if err := files.DeleteSftpPaths(host, entries, id); err == nil {
+		t.Fatal("目录列表不能替代删除预览")
+	}
+	reviewed, err = files.PreviewSftpDelete(context.Background(), host, entries, id)
+	requireFileSuccess(t, err)
+	requireFileSuccess(t, files.DeleteSftpPaths(host, reviewed, id))
+	remaining, err := files.ListSftp(host, "/data", id)
+	requireFileSuccess(t, err)
+	if len(remaining) != 0 {
+		t.Fatal(remaining)
 	}
 }

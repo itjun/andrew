@@ -255,25 +255,52 @@ func (s *Files) SftpCreateFile(host, file, connectionID string) error {
 	return f.Close()
 }
 
+// PreviewSftpDelete 只在选中目录并准备删除时检查子项，普通浏览不进入子目录。
+func (s *Files) PreviewSftpDelete(ctx context.Context, host string, entries []monitor.FileEntry, connectionID string) ([]monitor.FileEntry, error) {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return nil, err
+	}
+	var reviewed []monitor.FileEntry
+	err = s.readSFTP(host, opt, func(sc *sftp.Client) error {
+		reviewed = append([]monitor.FileEntry(nil), entries...)
+		for i, entry := range entries {
+			if !entry.IsDir {
+				continue
+			}
+			info, err := checkDeleteEntry(sc, entry)
+			if err != nil {
+				return err
+			}
+			if sftpEntryRevision(entry.Path, info) != entry.Revision {
+				return fmt.Errorf("%s 已变化，请重新选择", entry.Path)
+			}
+			revision, _, err := remoteTarget(sc, path.Dir(entry.Path)).snapshot(ctx, entry.Path, info, false)
+			if err != nil {
+				return fmt.Errorf("检查目录 %s 失败: %w", entry.Path, err)
+			}
+			reviewed[i].Revision = revision
+		}
+		return nil
+	})
+	return reviewed, err
+}
+
 // DeleteSftpPaths 用 SFTP 删除远程文件或目录（递归，不走 agent）。
 func (s *Files) DeleteSftpPaths(host string, entries []monitor.FileEntry, connectionID string) error {
 	if len(entries) == 0 {
 		return fmt.Errorf("没有要删除的路径")
 	}
-	sc, err := s.openTarget(host, connectionID)
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return err
+	}
+	sc, err := openSFTP(s.sshMgr, host, opt)
 	if err != nil {
 		return err
 	}
 	defer sc.Close()
-	for _, entry := range entries {
-		if entry.Revision == "" || entry.Name != path.Base(entry.Path) {
-			return fmt.Errorf("文件信息不完整，请刷新后重试")
-		}
-		if err := deleteOneSftp(sc, entry.Path, entry.Revision); err != nil {
-			return err
-		}
-	}
-	return nil
+	return deleteSftpEntries(sc, entries, opt.CheckCurrent)
 }
 
 func prepareLocalDownloadDir(localDir string) (string, error) {
@@ -386,28 +413,59 @@ func sftpEntryRevision(p string, info os.FileInfo) string {
 	return fileRevision(info) + ":" + p
 }
 
-func deleteOneSftp(sc *sftp.Client, p, revision string) error {
+func checkDeleteEntry(sc *sftp.Client, entry monitor.FileEntry) (os.FileInfo, error) {
+	p := entry.Path
 	if !path.IsAbs(p) || path.Clean(p) != p {
-		return fmt.Errorf("无效的删除路径: %s", p)
+		return nil, fmt.Errorf("无效的删除路径: %s", p)
 	}
 	if err := rejectRemoteDelete(p); err != nil {
-		return err
+		return nil, err
 	}
-	// 删除链接本身，不能进入它指向的目录。文件名结尾的空格也必须原样保留。
+	if entry.Revision == "" || entry.Name != path.Base(p) {
+		return nil, fmt.Errorf("文件信息不完整，请刷新后重试")
+	}
+	// 只删链接本身。文件名结尾的空格也必须原样保留。
 	info, err := sc.Lstat(p)
 	if err != nil {
-		return fmt.Errorf("找不到 %s: %w", p, err)
+		return nil, fmt.Errorf("找不到 %s: %w", p, err)
 	}
-	if sftpEntryRevision(p, info) != revision {
-		return fmt.Errorf("%s 已变化，请重新选择", p)
+	if info.IsDir() != entry.IsDir {
+		return nil, fmt.Errorf("%s 已变化，请重新选择", p)
 	}
-	if !info.IsDir() {
-		if err := sc.Remove(p); err != nil {
-			return fmt.Errorf("删除失败: %w", err)
+	return info, nil
+}
+
+// 先核对全部目标，再按清单删除。核对后新建的文件也不会被递归删除。
+func deleteSftpEntries(sc *sftp.Client, entries []monitor.FileEntry, checkCurrent func() error) error {
+	target := remoteTarget(sc, "/")
+	approved := make([]transferEntry, len(entries))
+	for i, entry := range entries {
+		info, err := checkDeleteEntry(sc, entry)
+		if err != nil {
+			return err
 		}
-		return nil
+		revision := sftpEntryRevision(entry.Path, info)
+		if info.IsDir() {
+			revision, approved[i], err = target.snapshot(context.Background(), entry.Path, info, true)
+			if err != nil {
+				return fmt.Errorf("核对目录 %s 失败: %w", entry.Path, err)
+			}
+		} else {
+			approved[i] = transferEntry{name: entry.Name, revision: fileRevision(info)}
+		}
+		if revision != entry.Revision {
+			return fmt.Errorf("%s 已变化，请重新选择", entry.Path)
+		}
 	}
-	return remoteTarget(sc, path.Dir(p)).removeTree(p)
+	for i, entry := range entries {
+		if err := checkCurrent(); err != nil {
+			return err
+		}
+		if err := target.removeReviewed(entry.Path, approved[i]); err != nil {
+			return fmt.Errorf("删除 %s 失败: %w", entry.Path, err)
+		}
+	}
+	return nil
 }
 
 func rejectRemoteDelete(p string) error {

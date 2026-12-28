@@ -230,7 +230,7 @@ func (t transferTarget) write(name, revision string, copyTo func(string) error) 
 	return nil
 }
 
-// 仅用于用户主动删除的目录或传输失败留下的新内容。遇到链接只删链接。
+// 只用于清理传输失败留下的新内容。遇到链接只删链接。
 func (t transferTarget) removeTree(p string) error {
 	info, err := t.lstat(p)
 	if err != nil {
