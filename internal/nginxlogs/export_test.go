@@ -92,8 +92,15 @@ func TestExportVerifiesBeforeReplacingDestination(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			client := testSSH(t, func(channel ssh.Channel) {
-				go io.Copy(io.Discard, channel)
 				json.NewEncoder(channel.Stderr()).Encode(Progress{Phase: "checked", Required: uint64(len(payload))})
+				// 和导出端的实际握手一致。忽略心跳，等本机确认空间足够后才传输。
+				var ack [1]byte
+				for ack[0] != 'A' {
+					if _, err := io.ReadFull(channel, ack[:]); err != nil {
+						return
+					}
+				}
+				go io.Copy(io.Discard, channel)
 				channel.Write(payload)
 				json.NewEncoder(channel.Stderr()).Encode(Progress{Phase: "complete", Total: uint64(len(payload)), SHA256: test.checksum})
 				finish(channel, test.code)
@@ -101,7 +108,9 @@ func TestExportVerifiesBeforeReplacingDestination(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "logs.tar.zst")
 			os.WriteFile(path, []byte("existing"), 0600)
-			err := Export(context.Background(), client, "/var/log/nginx", "/var/tmp", path, nil)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			err := Export(ctx, client, "/var/log/nginx", "/var/tmp", path, nil)
 			if (err == nil) != test.ok {
 				t.Fatalf("result: %v", err)
 			}

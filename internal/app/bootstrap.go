@@ -51,11 +51,7 @@ func zshInstallationScript(resources Resources) []byte {
 }
 
 // bootstrapZsh 把内置的 zsh 初始化脚本上传到远程主机 /tmp，返回远程路径。
-func (s *System) bootstrapZsh(host string) (string, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
-	if err != nil {
-		return "", err
-	}
+func (s *System) bootstrapZsh(host string, opt sshd.ConnectOption) (string, error) {
 	client, err := s.sshMgr.GetClient(host, opt)
 	if err != nil {
 		return "", fmt.Errorf("连接失败: %w", err)
@@ -89,6 +85,9 @@ func (s *System) bootstrapZsh(host string) (string, error) {
 	}
 	if err := f.Close(); err != nil {
 		return "", fmt.Errorf("关闭脚本失败: %w", err)
+	}
+	if err := opt.CheckCurrent(); err != nil {
+		return "", err
 	}
 	success = true
 	return remotePath, nil
@@ -159,11 +158,15 @@ func parseZshEnvironment(out string) ZshEnvironment {
 	return env
 }
 
-func (s *System) InspectZsh(host string) (ZshEnvironment, error) {
-	opt, err := (*App)(s).connectOptionFor(host)
+func (s *System) InspectZsh(host, connectionID string) (ZshEnvironment, error) {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
 	if err != nil {
 		return ZshEnvironment{}, err
 	}
+	return s.inspectZsh(host, opt)
+}
+
+func (s *System) inspectZsh(host string, opt sshd.ConnectOption) (ZshEnvironment, error) {
 	out, err := s.sshMgr.Run(host, opt, "sh -s -- --inspect", sshd.RunOptions{Stdin: string(s.resources.BootstrapZsh), Timeout: 20 * time.Second})
 	if err != nil {
 		return ZshEnvironment{}, fmt.Errorf("检测 Shell 环境失败: %w", err)
@@ -172,17 +175,18 @@ func (s *System) InspectZsh(host string) (ZshEnvironment, error) {
 	if env.OS == "" || env.User == "" {
 		return env, fmt.Errorf("远程主机未返回有效的 Shell 环境")
 	}
-	return env, nil
+	return env, opt.CheckCurrent()
 }
 
 type ZshSetupTask struct {
-	Host       string          `json:"host"`
-	State      string          `json:"state"` // idle / running / success / error
-	Options    ZshSetupOptions `json:"options"`
-	Logs       []string        `json:"logs"`
-	Error      string          `json:"error"`
-	StartedAt  int64           `json:"startedAt"`
-	FinishedAt int64           `json:"finishedAt"`
+	connectionID string
+	Host         string          `json:"host"`
+	State        string          `json:"state"` // idle / running / success / error
+	Options      ZshSetupOptions `json:"options"`
+	Logs         []string        `json:"logs"`
+	Error        string          `json:"error"`
+	StartedAt    int64           `json:"startedAt"`
+	FinishedAt   int64           `json:"finishedAt"`
 }
 
 func zshShellQuote(value string) string {
@@ -265,8 +269,12 @@ sh "$2"` + zshSetupArgs(hostSetupOptions) + ` --interactive-sudo && rm -f -- "$2
 
 // PrepareHostSetupCommand stages the bundled script without running it. The
 // login user runs the returned command from a terminal that can prompt for sudo.
-func (s *System) PrepareHostSetupCommand(host string) (string, error) {
-	env, err := s.InspectZsh(host)
+func (s *System) PrepareHostSetupCommand(host, connectionID string) (string, error) {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return "", err
+	}
+	env, err := s.inspectZsh(host, opt)
 	if err != nil {
 		return "", err
 	}
@@ -276,10 +284,10 @@ func (s *System) PrepareHostSetupCommand(host string) (string, error) {
 	if env.AptSourceIssue != "" {
 		return "", errors.New(env.AptSourceIssue)
 	}
-	if s.GetZshSetup(host).State == "running" {
+	if s.GetZshSetup(host, connectionID).State == "running" {
 		return "", fmt.Errorf("该主机已有初始化任务正在运行")
 	}
-	path, err := s.bootstrapZsh(host)
+	path, err := s.bootstrapZsh(host, opt)
 	if err != nil {
 		return "", err
 	}
@@ -288,15 +296,19 @@ func (s *System) PrepareHostSetupCommand(host string) (string, error) {
 
 // StartHostSetup 安装 itjun-tools 基础软件，并打开全部 Shell 增强。
 // 目标是 SSH 登录用户；个人配置先备份再保留。
-func (s *System) StartHostSetup(host string) (ZshSetupTask, error) {
-	return s.StartZshSetup(host, hostSetupOptions)
+func (s *System) StartHostSetup(host, connectionID string) (ZshSetupTask, error) {
+	return s.startZshSetup(host, connectionID, hostSetupOptions)
 }
 
 const zshSetupTimeout = 30 * time.Minute
 
-// StartZshSetup 关窗后继续跑。每台主机同时只有一个任务。
-func (s *System) StartZshSetup(host string, options ZshSetupOptions) (ZshSetupTask, error) {
-	env, err := s.InspectZsh(host)
+// 关窗后继续执行。检查、上传及执行共用同一份连接配置。
+func (s *System) startZshSetup(host, connectionID string, options ZshSetupOptions) (ZshSetupTask, error) {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
+		return ZshSetupTask{}, err
+	}
+	env, err := s.inspectZsh(host, opt)
 	if err != nil {
 		return ZshSetupTask{}, err
 	}
@@ -310,11 +322,11 @@ func (s *System) StartZshSetup(host string, options ZshSetupOptions) (ZshSetupTa
 	if !env.Privileged && (needsPackages || options.DefaultShell) {
 		return ZshSetupTask{}, fmt.Errorf("安装依赖或切换默认 Shell 需要 root 或免密 sudo")
 	}
-	opt, err := (*App)(s).connectOptionFor(host)
-	if err != nil {
+	s.zshSetupMu.Lock()
+	if err := opt.CheckCurrent(); err != nil {
+		s.zshSetupMu.Unlock()
 		return ZshSetupTask{}, err
 	}
-	s.zshSetupMu.Lock()
 	if s.zshSetups == nil {
 		s.zshSetups = make(map[string]*ZshSetupTask)
 	}
@@ -322,7 +334,7 @@ func (s *System) StartZshSetup(host string, options ZshSetupOptions) (ZshSetupTa
 		s.zshSetupMu.Unlock()
 		return ZshSetupTask{}, fmt.Errorf("该主机已有初始化任务正在运行")
 	}
-	task := &ZshSetupTask{Host: host, State: "running", Options: options, Logs: []string{"[准备] 连接主机并上传初始化脚本"}, StartedAt: time.Now().UnixMilli()}
+	task := &ZshSetupTask{connectionID: connectionID, Host: host, State: "running", Options: options, Logs: []string{"[准备] 连接主机并上传初始化脚本"}, StartedAt: time.Now().UnixMilli()}
 	s.zshSetups[host] = task
 	initial := *task
 	initial.Logs = append([]string{}, task.Logs...)
@@ -333,7 +345,7 @@ func (s *System) StartZshSetup(host string, options ZshSetupOptions) (ZshSetupTa
 			defer s.zshSetupMu.Unlock()
 			appendZshSetupLog(task, line)
 		}
-		path, runErr := s.bootstrapZsh(host)
+		path, runErr := s.bootstrapZsh(host, opt)
 		if runErr == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), zshSetupTimeout)
 			runErr = s.sshMgr.RunStream(ctx, host, opt, zshSetupCommand(path, options), appendLog)
@@ -354,10 +366,10 @@ func (s *System) StartZshSetup(host string, options ZshSetupOptions) (ZshSetupTa
 	return initial, nil
 }
 
-func (s *System) GetZshSetup(host string) ZshSetupTask {
+func (s *System) GetZshSetup(host, connectionID string) ZshSetupTask {
 	s.zshSetupMu.Lock()
 	defer s.zshSetupMu.Unlock()
-	if task := s.zshSetups[host]; task != nil {
+	if task := s.zshSetups[host]; task != nil && connectionID != "" && task.connectionID == connectionID {
 		copy := *task
 		copy.Logs = append([]string{}, task.Logs...)
 		return copy

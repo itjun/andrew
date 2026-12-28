@@ -12,8 +12,12 @@ import (
 
 // PickAndDownloadNginxLogs selects a local destination, then checks, compresses and downloads logs.
 // Wails cancellation propagates through ctx without closing the host's shared SSH connection.
-func (s *Files) PickAndDownloadNginxLogs(ctx context.Context, host, logDir, temporaryDir, requestID string) (string, error) {
+func (s *Files) PickAndDownloadNginxLogs(ctx context.Context, host, logDir, temporaryDir, requestID, connectionID string) (string, error) {
 	if _, err := nginxlogs.Command(logDir, temporaryDir); err != nil {
+		return "", err
+	}
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
+	if err != nil {
 		return "", err
 	}
 	if s.app == nil {
@@ -41,12 +45,15 @@ func (s *Files) PickAndDownloadNginxLogs(ctx context.Context, host, logDir, temp
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	opt, err := (*App)(s).connectOptionFor(host)
-	if err != nil {
+	// 系统保存框可能停留很久。沿用打开前的连接，不能按别名重新选主机。
+	if err := opt.CheckCurrent(); err != nil {
 		return "", err
 	}
 	client, err := s.sshMgr.Get(host, opt)
 	if err != nil {
+		return "", err
+	}
+	if err := opt.CheckCurrent(); err != nil {
 		return "", err
 	}
 	err = nginxlogs.Export(ctx, client, logDir, temporaryDir, destination, func(p nginxlogs.Progress) {

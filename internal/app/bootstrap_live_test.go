@@ -66,7 +66,8 @@ func TestZshLiveHost(t *testing.T) {
 	manager := sshd.NewManager()
 	t.Cleanup(manager.CloseAll)
 	system := (*System)(&App{resources: testResources(t), sshMgr: manager, panelStore: store})
-	before, err := system.InspectZsh(host)
+	target, _ := store.ResolveHost(host)
+	before, err := system.InspectZsh(host, target.ConnectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestZshLiveHost(t *testing.T) {
 	desiredShell := before.Shell
 	// Restore the intended login shell even if a later assertion fails.
 	t.Cleanup(func() {
-		env, err := system.InspectZsh(host)
+		env, err := system.InspectZsh(host, target.ConnectionID)
 		if err != nil {
 			t.Errorf("cannot confirm the final login shell: %v", err)
 			return
@@ -107,12 +108,12 @@ func TestZshLiveHost(t *testing.T) {
 		var initial ZshSetupTask
 		var err error
 		if options.BasePackages {
-			initial, err = system.StartHostSetup(host)
+			initial, err = system.StartHostSetup(host, target.ConnectionID)
 			if err == nil && initial.Options != options {
 				t.Fatalf("one-click host setup options mismatch: %+v", initial.Options)
 			}
 		} else {
-			initial, err = system.StartZshSetup(host, options)
+			initial, err = system.startZshSetup(host, target.ConnectionID, options)
 		}
 		if err != nil {
 			t.Fatal(err)
@@ -121,14 +122,14 @@ func TestZshLiveHost(t *testing.T) {
 			t.Fatalf("invalid initial task: %+v", initial)
 		}
 		if checkConcurrent {
-			if _, err := system.StartZshSetup(host, options); err == nil || !strings.Contains(err.Error(), "已有初始化任务") {
+			if _, err := system.startZshSetup(host, target.ConnectionID, options); err == nil || !strings.Contains(err.Error(), "已有初始化任务") {
 				t.Fatalf("concurrent setup not blocked: %v", err)
 			}
 		}
 		deadline := time.Now().Add(zshSetupTimeout + time.Minute)
 		printed := 0
 		for time.Now().Before(deadline) {
-			task := system.GetZshSetup(host)
+			task := system.GetZshSetup(host, target.ConnectionID)
 			for _, line := range task.Logs[printed:] {
 				t.Log(line)
 			}
@@ -149,7 +150,7 @@ func TestZshLiveHost(t *testing.T) {
 	}
 	options := ZshSetupOptions{Highlighting: true, Suggestions: true, Correction: false}
 	startAndWait(options, true)
-	installed, err := system.InspectZsh(host)
+	installed, err := system.InspectZsh(host, target.ConnectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +174,7 @@ func TestZshLiveHost(t *testing.T) {
 	// original login shell. This restores the initialized rc from the prior run.
 	options.DefaultShell = true
 	startAndWait(options, false)
-	changed, err := system.InspectZsh(host)
+	changed, err := system.InspectZsh(host, target.ConnectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +186,7 @@ func TestZshLiveHost(t *testing.T) {
 	}
 	t.Log(run(changed.RestoreCommand))
 	manager.Close(host)
-	restored, err := system.InspectZsh(host)
+	restored, err := system.InspectZsh(host, target.ConnectionID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +205,7 @@ func TestZshLiveHost(t *testing.T) {
 	sourcesBefore := run(`find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) -exec sha256sum {} \; | sort`)
 	full := ZshSetupOptions{BasePackages: true, Highlighting: true, Suggestions: true, Correction: false, DefaultShell: true}
 	startAndWait(full, true)
-	complete, err := system.InspectZsh(host)
+	complete, err := system.InspectZsh(host, target.ConnectionID)
 	if err != nil || !complete.OhMyZsh || complete.Theme != "ys" || !strings.HasSuffix(complete.Shell, "/zsh") || !complete.HighlightingEnabled || !complete.SuggestionsEnabled || complete.CorrectionEnabled {
 		t.Fatalf("host setup incomplete: %+v (%v)", complete, err)
 	}

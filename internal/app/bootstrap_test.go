@@ -28,13 +28,13 @@ func TestZshEnvironmentParsing(t *testing.T) {
 }
 
 func TestZshTaskSnapshotIsIndependent(t *testing.T) {
-	s := &System{zshSetups: map[string]*ZshSetupTask{"alpha": {Host: "alpha", State: "running", Logs: []string{"original"}}}}
-	snapshot := s.GetZshSetup("alpha")
+	s := &System{zshSetups: map[string]*ZshSetupTask{"alpha": {Host: "alpha", connectionID: "first", State: "running", Logs: []string{"original"}}}}
+	snapshot := s.GetZshSetup("alpha", "first")
 	snapshot.Logs[0] = "changed"
-	if s.GetZshSetup("alpha").Logs[0] != "original" {
+	if s.GetZshSetup("alpha", "first").Logs[0] != "original" {
 		t.Fatal("caller can mutate task logs")
 	}
-	if s.GetZshSetup("beta").State != "idle" {
+	if s.GetZshSetup("beta", "first").State != "idle" || s.GetZshSetup("alpha", "new").State != "idle" {
 		t.Fatal("task leaked across hosts")
 	}
 }
