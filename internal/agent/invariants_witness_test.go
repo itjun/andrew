@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path"
-	"strings"
 	"testing"
 )
 
@@ -19,13 +17,11 @@ func TestInvariantCounterexample_19_NonScreenShutdownBlocked(t *testing.T) {
 	t.Log("COUNTEREXAMPLE #19B CONFIRMED: validScreenName(\"\") == false blocks shutdown of non-screen services")
 }
 
-// PROVEN INVARIANT #30 (internal/agent/api.go:467-495):
-// handleDeletePaths rejects relative paths, single-quote shell injection, option injection (-rf),
-// and canonicalized systemRoots (/etc/, /tmp/../etc, /usr/.).
+// 旧版按路径删除的接口已移除。即使传入合法绝对路径，也不能绕过证书核对。
 func TestInvariantProven_30_HandleDeletePathsSafety(t *testing.T) {
-	s := &Server{}
+	handler := (&Server{certDir: t.TempDir()}).Handler()
 	badInputs := [][]string{
-		{"/"},
+		{"/"}, {"/etc/nginx/cert/example.key"},
 		{"/etc"},
 		{"/etc/"},
 		{"/tmp/../etc"},
@@ -38,16 +34,9 @@ func TestInvariantProven_30_HandleDeletePathsSafety(t *testing.T) {
 		body, _ := json.Marshal(map[string]any{"paths": paths})
 		req := httptest.NewRequest(http.MethodPost, "/op/delete-paths", bytes.NewReader(body))
 		rec := httptest.NewRecorder()
-		s.handleDeletePaths(rec, req)
-		if rec.Code == http.StatusOK {
-			t.Fatalf("PROVEN #30 VIOLATED: handleDeletePaths accepted dangerous paths %v", paths)
-		}
-		// Double-check the canonical path invariant.
-		for _, p := range paths {
-			c := path.Clean(p)
-			if strings.HasPrefix(c, "/") && !strings.Contains(c, "'") && !systemRoots[c] {
-				t.Fatalf("unexpectedly valid test vector %q -> %q", p, c)
-			}
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("旧版路径删除入口未停用 %v: %d", paths, rec.Code)
 		}
 	}
 }

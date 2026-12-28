@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"andrew/internal/monitor"
-	"andrew/internal/sshd"
 )
 
 const certCheckFile = "cert-check.json"
@@ -19,17 +18,15 @@ const certCheckFile = "cert-check.json"
 // 06:00 时进程不在：当天晚些时候起来且今天还没扫过，立刻补扫一次。
 // 06:00 之前启动：等到当天 06:00，不提前扫。同一天多次重启不重复扫。
 type CertChecker struct {
-	path      string
-	collector *monitor.Collector
-	mu        sync.Mutex
-	snap      CertCheckSnapshot
+	path string
+	mu   sync.Mutex
+	snap CertCheckSnapshot
 }
 
 // NewCertChecker dir 是 agent 数据目录（需已存在）。
 func NewCertChecker(dir string) *CertChecker {
 	c := &CertChecker{
-		path:      filepath.Join(dir, certCheckFile),
-		collector: monitor.NewCollector(localRunner{}),
+		path: filepath.Join(dir, certCheckFile),
 	}
 	c.load()
 	return c
@@ -59,7 +56,7 @@ func (c *CertChecker) Run(ctx context.Context) {
 			wait = failUntil.Sub(now)
 		}
 		if scanNow {
-			if err := c.scan(now); err != nil {
+			if err := c.scan(ctx, now); err != nil {
 				log.Printf("[cert-check] %v", err)
 				failUntil = time.Now().Add(time.Minute)
 				continue
@@ -80,8 +77,8 @@ func (c *CertChecker) Run(ctx context.Context) {
 	}
 }
 
-func (c *CertChecker) scan(now time.Time) error {
-	res, err := c.collector.CollectCerts("local", sshd.ConnectOption{})
+func (c *CertChecker) scan(ctx context.Context, now time.Time) error {
+	res, err := monitor.ReadCertificates(ctx, monitor.CertDir)
 	if err != nil {
 		return err
 	}

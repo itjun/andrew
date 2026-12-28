@@ -69,6 +69,9 @@ export interface CertInfo {
      * 匹配到的私钥文件名
      */
     "keyName": string;
+    "revision": string;
+    "keyRevision": string;
+    "isKeyShared": boolean;
 
     /**
      * 证书文件大小（字节）

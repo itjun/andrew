@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -118,6 +117,8 @@ type Server struct {
 	collector *monitor.Collector
 	watcher   *Watcher
 	certs     *CertChecker
+	certDir   string
+	certMu    sync.Mutex
 
 	isScanning atomic.Bool
 }
@@ -132,6 +133,7 @@ func NewServer(store *Store, mc *MetricCollector, retention Retention, version, 
 		startTime: time.Now(),
 		token:     token,
 		collector: monitor.NewCollector(localRunner{}),
+		certDir:   monitor.CertDir,
 		info:      CollectHostInfo(mc.procRoot),
 	}
 }
@@ -242,9 +244,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /collect/logs", s.collect(func(c *monitor.Collector, q url.Values) (any, error) {
 		return c.CollectLog("local", q.Get("type"), local, queryInt(q, "lines", 100))
 	}))
-	mux.HandleFunc("GET /collect/certs", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
-		return c.CollectCerts("local", local)
-	}))
+	mux.HandleFunc("GET /collect/certs", func(w http.ResponseWriter, r *http.Request) {
+		list, err := monitor.ReadCertificates(r.Context(), s.certDir)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, list)
+	})
 	mux.HandleFunc("GET /collect/cert-check", s.handleCertCheck)
 	mux.HandleFunc("GET /collect/hosts", s.collectNoQuery(func(c *monitor.Collector) (any, error) {
 		return c.CollectHosts("local", local)
@@ -267,7 +274,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+agentapi.ProcessSignalPath, s.handleKill)
 	mux.HandleFunc("POST /op/app-shutdown", s.handleAppShutdown)
 	mux.HandleFunc("POST /op/docker", s.handleDockerAction)
-	mux.HandleFunc("POST /op/delete-paths", s.handleDeletePaths)
+	mux.HandleFunc("POST /op/delete-certificate", s.handleDeleteCertificate)
 	mux.HandleFunc("POST /op/apt-probe", s.handleAptProbe)
 	mux.HandleFunc("POST /op/apt-apply", s.handleAptApply)
 
@@ -653,48 +660,25 @@ func (s *Server) handleDockerAction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"output": string(out)})
 }
 
-type deleteReq struct {
-	Paths []string `json:"paths"`
-}
-
-// systemRoots 系统根目录黑名单（与面板时期一致）
-var systemRoots = map[string]bool{
-	"/": true, "/bin": true, "/boot": true, "/dev": true,
-	"/etc": true, "/home": true, "/lib": true, "/lib64": true,
-	"/opt": true, "/proc": true, "/root": true, "/sbin": true,
-	"/sys": true, "/usr": true, "/var": true,
-}
-
-func (s *Server) handleDeletePaths(w http.ResponseWriter, r *http.Request) {
-	var req deleteReq
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Paths) == 0 {
-		writeErr(w, http.StatusBadRequest, "未选择任何文件")
+func (s *Server) handleDeleteCertificate(w http.ResponseWriter, r *http.Request) {
+	var reviewed monitor.CertInfo
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&reviewed); err != nil || !reviewed.CanReviewDeletion() {
+		writeErr(w, http.StatusConflict, monitor.ErrCertificateChanged.Error())
 		return
 	}
-	args := make([]string, 0, len(req.Paths))
-	for _, p := range req.Paths {
-		c := path.Clean(p)
-		if !strings.HasPrefix(c, "/") {
-			writeErr(w, http.StatusBadRequest, "路径必须为绝对路径: "+p)
-			return
-		}
-		if strings.Contains(c, "'") {
-			writeErr(w, http.StatusBadRequest, "路径含非法字符: "+p)
-			return
-		}
-		if systemRoots[c] {
-			writeErr(w, http.StatusBadRequest, "禁止删除系统目录: "+c)
-			return
-		}
-		args = append(args, "'"+c+"'")
+	s.certMu.Lock()
+	defer s.certMu.Unlock()
+	names, err := monitor.RemoveCertificate(r.Context(), s.certDir, reviewed)
+	if errors.Is(err, monitor.ErrCertificateChanged) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
 	}
-	out, err := (localRunner{}).Run("", sshd.ConnectOption{}, "rm -rf "+strings.Join(args, " "))
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "删除失败: "+err.Error())
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.store.WriteEvent("warn", "面板请求删除文件: "+strings.Join(req.Paths, " "))
-	writeJSON(w, http.StatusOK, map[string]string{"output": string(out)})
+	s.store.WriteEvent("warn", "面板请求删除证书: "+strings.Join(names, " "))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // ============ 管理端点 ============

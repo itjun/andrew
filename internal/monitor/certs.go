@@ -1,13 +1,22 @@
 package monitor
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
-	"sort"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
-
-	"andrew/internal/sshd"
 )
 
 // CertDir 统一证书目录：所有主机的证书（证书 + 私钥）都放在这里
@@ -15,18 +24,24 @@ const CertDir = "/etc/nginx/cert"
 
 // CertInfo 单张证书的识别结果（参考 Andrew 证书列表字段）
 type CertInfo struct {
-	subjectCN  string   // 使用者 CN，仅解析过程内部使用，不序列化
-	issuerCN   string   // 颁发者 CN，仅解析过程内部使用，不序列化
-	Name       string   `json:"name"`       // 证书文件名
-	Domains    []string `json:"domains"`    // CN + SAN 域名（去重）
-	Issuer     string   `json:"issuer"`     // 颁发者（CN 优先，回退 O）
-	NotAfter   int64    `json:"notAfter"`   // 到期时间（Unix 秒）
-	DaysLeft   int      `json:"daysLeft"`   // 剩余天数（负数 = 已过期）
-	SelfSigned bool     `json:"selfSigned"` // 颁发者 == 使用者 视为自签名
-	HasKey     bool     `json:"hasKey"`     // 同名 .key 是否存在
-	KeyName    string   `json:"keyName"`    // 匹配到的私钥文件名
-	Size       int64    `json:"size"`       // 证书文件大小（字节）
-	Mtime      int64    `json:"mtime"`      // 文件修改时间（Unix 秒）
+	subjectCN   string   // 使用者 CN，仅解析过程内部使用，不序列化
+	issuerCN    string   // 颁发者 CN，仅解析过程内部使用，不序列化
+	publicKey   string   // 仅在 Agent 内识别不同文件名下的共用私钥
+	isCombined  bool     // 同一份 PEM 内含有私钥
+	isKeyInUse  bool     // 组合 PEM 本身也被其他证书当作私钥使用
+	Name        string   `json:"name"`       // 证书文件名
+	Domains     []string `json:"domains"`    // CN + SAN 域名（去重）
+	Issuer      string   `json:"issuer"`     // 颁发者（CN 优先，回退 O）
+	NotAfter    int64    `json:"notAfter"`   // 到期时间（Unix 秒）
+	DaysLeft    int      `json:"daysLeft"`   // 剩余天数（负数 = 已过期）
+	SelfSigned  bool     `json:"selfSigned"` // 颁发者 == 使用者 视为自签名
+	HasKey      bool     `json:"hasKey"`     // 同名 .key 是否存在
+	KeyName     string   `json:"keyName"`    // 匹配到的私钥文件名
+	Revision    string   `json:"revision"`
+	KeyRevision string   `json:"keyRevision"`
+	IsKeyShared bool     `json:"isKeyShared"`
+	Size        int64    `json:"size"`  // 证书文件大小（字节）
+	Mtime       int64    `json:"mtime"` // 文件修改时间（Unix 秒）
 }
 
 // CertListResult /etc/nginx/cert 的整体识别结果
@@ -38,137 +53,244 @@ type CertListResult struct {
 	UnparsedCerts int `json:"-"`
 }
 
-// CollectCerts 识别远程主机 /etc/nginx/cert 下的全部证书
-// 一次 SSH 脚本完成：目录检测 → 遍历文件 → openssl x509 -text 解析
-func (c *Collector) CollectCerts(host string, opt sshd.ConnectOption) (CertListResult, error) {
-	// -text 一次性拿到 Subject/Issuer/Not After/SAN，兼容 openssl 1.0 ~ 3.x
-	// =FILE= 段是文件元信息；cert=1 时跟一段 =TEXT=（openssl 原始输出）
-	// 遍历用 find 而非 "$D"/* glob：zsh 对空目录 glob 报 no matches found，
-	// for 整段静默跳过；bash 只传字面量再被 [ -f ] 过滤。find 两边行为一致。
-	script := `D='/etc/nginx/cert'
-[ -d "$D" ] || { echo "=NODIR="; exit 0; }
-command -v openssl >/dev/null 2>&1 || { echo "=NOSSL="; exit 0; }
-find "$D" -maxdepth 1 -type f | sort | while IFS= read -r f; do
-  sz=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f" 2>/dev/null)
-  mt=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)
-  echo "=FILE="
-  echo "name=$(basename "$f")"
-  echo "size=$sz"
-  echo "mtime=$mt"
-  txt=$(openssl x509 -in "$f" -noout -text 2>/dev/null)
-  if [ -n "$txt" ]; then
-    echo "cert=1"
-    echo "=TEXT="
-    printf '%s\n' "$txt"
-    echo "=ENDTEXT="
-  else
-    echo "cert=0"
-  fi
-done`
+var ErrCertificateChanged = errors.New("证书或配对信息已变化，请重新确认删除。")
 
-	out, err := c.mgr.Run(host, opt, script)
+// ReadCertificates 与删除操作使用同一套文件读取和配对逻辑，私钥内容不离开 Agent。
+func ReadCertificates(ctx context.Context, dir string) (CertListResult, error) {
+	root, err := os.OpenRoot(dir)
+	if os.IsNotExist(err) {
+		return CertListResult{}, nil
+	}
 	if err != nil {
 		return CertListResult{}, err
 	}
-	result, _ := parseCertsOutput(string(out), time.Now())
+	defer root.Close()
+	return listCertificates(ctx, root)
+}
+
+func certFile(root *os.Root, name string) ([]byte, CertInfo, error) {
+	info, err := root.Lstat(name)
+	const maxSize = 8 << 20
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxSize {
+		return nil, CertInfo{}, ErrCertificateChanged
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return nil, CertInfo{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxSize+1))
+	if err != nil {
+		return nil, CertInfo{}, err
+	}
+	latest, err := f.Stat()
+	if err != nil || !os.SameFile(info, latest) || int64(len(data)) != info.Size() ||
+		!info.ModTime().Equal(latest.ModTime()) || latest.Size() != info.Size() {
+		return nil, CertInfo{}, ErrCertificateChanged
+	}
+	version := fmt.Sprintf("%x:%d", sha256.Sum256(data), info.ModTime().UnixNano())
+	return data, CertInfo{Name: name, Size: info.Size(), Mtime: info.ModTime().Unix(), Revision: version}, nil
+}
+
+func listCertificates(ctx context.Context, root *os.Root) (CertListResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	result := CertListResult{Installed: true}
+	openssl, err := exec.LookPath("openssl")
+	if err != nil {
+		result.NoOpenssl = true
+		return result, nil
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return CertListResult{}, err
+	}
+	now := time.Now()
+	files := make(map[string]string, len(entries))
+	linked := map[string]bool{}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return CertListResult{}, err
+		}
+		name := entry.Name()
+		if !entry.Type().IsRegular() {
+			if entry.Type()&fs.ModeSymlink != 0 {
+				// 只读取链接指向的名字。即使另一张证书尚未写完，也要保留它引用的私钥。
+				files[name] = ""
+				target, err := root.Readlink(name)
+				if err != nil {
+					return CertListResult{}, ErrCertificateChanged
+				}
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(root.Name(), target)
+				}
+				if filepath.Dir(target) == filepath.Clean(root.Name()) {
+					linked[filepath.Base(target)] = true
+				}
+			}
+			continue
+		}
+		data, row, err := certFile(root, name)
+		if err == nil {
+			files[name] = row.Revision
+			// 避免为纯私钥启动 openssl。组合 PEM 中的证书仍应列出。
+			if !certFileIsKey(name) || bytes.Contains(data, []byte("CERTIFICATE-----")) {
+				cmd := exec.CommandContext(ctx, openssl, "x509", "-noout", "-text", "-pubkey")
+				cmd.Stdin = bytes.NewReader(data)
+				if out, err := cmd.Output(); err == nil {
+					row.isCombined = bytes.Contains(data, []byte("PRIVATE KEY-----"))
+					if block, _ := pem.Decode(out); block != nil && block.Type == "PUBLIC KEY" {
+						row.publicKey = string(block.Bytes)
+					}
+					row.parseCertificateText(string(out), now)
+				} else if ctx.Err() != nil {
+					return CertListResult{}, ctx.Err()
+				} else if _, isUnparsed := err.(*exec.ExitError); !isUnparsed {
+					return CertListResult{}, fmt.Errorf("读取证书 %s 失败: %w", name, err)
+				}
+			}
+		} else {
+			// 不能读取的文件也可能是配对私钥，缺少版本时不能确认删除。
+			files[name] = ""
+		}
+		if row.NotAfter > 0 {
+			result.Certs = append(result.Certs, row)
+		} else if !certFileIsKey(name) {
+			result.UnparsedCerts++
+		}
+	}
+	pairCertificates(result.Certs, files, linked)
 	return result, nil
 }
 
-// certExt 取文件扩展名（含点），无扩展名返回空
-func certExt(name string) string {
-	idx := strings.LastIndex(name, ".")
-	if idx <= 0 {
-		return ""
+func pairCertificates(certs []CertInfo, files map[string]string, linked map[string]bool) {
+	// 按目录中的候选文件计数。另一份证书暂时不完整时也保留共用的私钥。
+	refs := map[string]int{}
+	pairs := make(map[string]string)
+	for name := range files {
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		if stem == "" {
+			stem = name
+		}
+		key := stem + ".key"
+		if _, ok := files[key]; !ok && (stem == "fullchain" || stem == "cert") {
+			key = "privkey.pem"
+		}
+		if _, ok := files[key]; ok && key != name {
+			pairs[name] = key
+			refs[key]++
+		}
 	}
-	return name[idx:]
+	// 另一张证书可能使用不同文件名。它没有自己的私钥时，保留公钥相同的配对文件。
+	unpaired := make(map[string]bool)
+	for i := range certs {
+		row := &certs[i]
+		if refs[row.Name] > 0 {
+			row.isKeyInUse = true
+			refs[row.Name]++
+		}
+		if key, ok := pairs[row.Name]; ok {
+			row.HasKey, row.KeyName, row.KeyRevision = true, key, files[key]
+		}
+		if row.KeyRevision == "" && !row.isCombined && row.publicKey != "" {
+			unpaired[row.publicKey] = true
+		}
+	}
+	for i := range certs {
+		row := &certs[i]
+		row.IsKeyShared = row.HasKey && (refs[row.KeyName] > 1 || linked[row.KeyName] || unpaired[row.publicKey])
+		if row.isCombined && (linked[row.Name] || unpaired[row.publicKey]) {
+			row.isKeyInUse = true
+		}
+	}
 }
 
-// parseCertsOutput 解析脚本输出，返回证书结果和目录下全部文件名集合（now 传入便于测试）
-func parseCertsOutput(s string, now time.Time) (CertListResult, map[string]bool) {
-	allFiles := map[string]bool{}
-	if strings.Contains(s, "=NODIR=") {
-		return CertListResult{Installed: false}, allFiles
+func (ci *CertInfo) parseCertificateText(text string, now time.Time) {
+	for line := range strings.SplitSeq(text, "\n") {
+		ci.parseTextLine(line)
 	}
-	result := CertListResult{Installed: true}
-	if strings.Contains(s, "=NOSSL=") {
-		result.NoOpenssl = true
-		return result, allFiles
-	}
+	ci.SelfSigned = ci.issuerCN != "" && ci.issuerCN == ci.subjectCN
+	ci.DaysLeft = int(time.Unix(ci.NotAfter, 0).Sub(now).Hours() / 24)
+}
 
-	var cur *CertInfo
-	lines := strings.Split(s, "\n")
-	inText := false
-	flush := func() {
-		if cur == nil {
-			return
-		}
-		// NotAfter > 0 说明 openssl 成功解析出了证书；cert=0 的文件（私钥等）不进证书列表
-		if cur.NotAfter > 0 {
-			// openssl 输出中 Issuer 在 Subject 之前，自签名判定须等两者都解析完
-			cur.SelfSigned = cur.issuerCN != "" && cur.issuerCN == cur.subjectCN
-			result.Certs = append(result.Certs, *cur)
-		}
-		if cur.Name != "" {
-			allFiles[cur.Name] = true
-		}
-		cur = nil
+func (ci CertInfo) CanReviewDeletion() bool {
+	return ci.Revision != "" && (!ci.HasKey || ci.KeyRevision != "")
+}
+
+func certificateDeleteNames(reviewed CertInfo, current []CertInfo) ([]string, error) {
+	if !reviewed.CanReviewDeletion() {
+		return nil, ErrCertificateChanged
 	}
-	for _, line := range lines {
-		l := strings.TrimSpace(line)
-		switch l {
-		case "=FILE=":
-			flush()
-			cur = &CertInfo{}
-			inText = false
-		case "=TEXT=":
-			inText = true
-		case "=ENDTEXT=":
-			inText = false
-		}
-		if cur == nil || inText {
-			if cur != nil && inText {
-				cur.parseTextLine(line)
-			}
+	for _, cert := range current {
+		if cert.Name != reviewed.Name {
 			continue
 		}
-		switch {
-		case strings.HasPrefix(l, "name="):
-			cur.Name = strings.TrimPrefix(l, "name=")
-		case strings.HasPrefix(l, "size="):
-			cur.Size, _ = strconv.ParseInt(strings.TrimPrefix(l, "size="), 10, 64)
-		case strings.HasPrefix(l, "mtime="):
-			cur.Mtime, _ = strconv.ParseInt(strings.TrimPrefix(l, "mtime="), 10, 64)
+		// 剩余天数随时钟变化，核对实际到期时间、文件版本及配对信息。
+		if cert.isKeyInUse || !filepath.IsLocal(cert.Name) || filepath.Base(cert.Name) != cert.Name || cert.Name == "." ||
+			cert.Revision != reviewed.Revision || cert.Mtime != reviewed.Mtime || cert.Size != reviewed.Size ||
+			cert.NotAfter != reviewed.NotAfter || cert.Issuer != reviewed.Issuer || cert.SelfSigned != reviewed.SelfSigned ||
+			!slices.Equal(cert.Domains, reviewed.Domains) || cert.HasKey != reviewed.HasKey || cert.KeyName != reviewed.KeyName ||
+			cert.KeyRevision != reviewed.KeyRevision || cert.IsKeyShared != reviewed.IsKeyShared {
+			break
 		}
+		if !cert.HasKey || cert.IsKeyShared {
+			return []string{cert.Name}, nil
+		}
+		if !filepath.IsLocal(cert.KeyName) || filepath.Base(cert.KeyName) != cert.KeyName || cert.KeyName == "." || cert.KeyName == cert.Name {
+			break
+		}
+		return []string{cert.Name, cert.KeyName}, nil
 	}
-	flush()
+	return nil, ErrCertificateChanged
+}
 
-	sort.Slice(result.Certs, func(i, j int) bool { return result.Certs[i].Name < result.Certs[j].Name })
-	// 私钥匹配：按去扩展名的同名 .key 找；fullchain/cert 特例配 privkey.pem
-	for i := range result.Certs {
-		ci := &result.Certs[i]
-		if ci.NotAfter > 0 {
-			ci.DaysLeft = int(time.Unix(ci.NotAfter, 0).Sub(now).Hours() / 24)
+// RemoveCertificate 只接受已查阅的证书记录。扫描期间目录有增删，或任一文件发生变化，均要求重新确认。
+func RemoveCertificate(ctx context.Context, dir string, reviewed CertInfo) ([]string, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, ErrCertificateChanged
+	}
+	defer root.Close()
+	before, err := root.Stat(".")
+	if err != nil {
+		return nil, err
+	}
+	current, err := listCertificates(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	names, err := certificateDeleteNames(reviewed, current.Certs)
+	if err != nil {
+		return nil, err
+	}
+	certData, cert, err := certFile(root, reviewed.Name)
+	if err != nil || cert.Revision != reviewed.Revision {
+		return nil, ErrCertificateChanged
+	}
+	if reviewed.HasKey {
+		keyData, key, err := certFile(root, reviewed.KeyName)
+		if err != nil || key.Revision != reviewed.KeyRevision {
+			return nil, ErrCertificateChanged
 		}
-		stem := strings.TrimSuffix(ci.Name, certExt(ci.Name))
-		for _, key := range []string{stem + ".key", "privkey.pem"} {
-			if allFiles[key] && (key != "privkey.pem" || stem == "fullchain" || stem == "cert") {
-				ci.HasKey = true
-				ci.KeyName = key
-				break
+		if !reviewed.IsKeyShared {
+			if _, err := tls.X509KeyPair(certData, keyData); err != nil {
+				return nil, ErrCertificateChanged
 			}
 		}
 	}
-	parsed := map[string]bool{}
-	for _, c := range result.Certs {
-		parsed[c.Name] = true
+	after, err := os.Lstat(dir)
+	if err != nil || !os.SameFile(before, after) || !after.ModTime().Equal(before.ModTime()) {
+		return nil, ErrCertificateChanged
 	}
-	for name := range allFiles {
-		if parsed[name] || certFileIsKey(name) {
-			continue
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if err := root.Remove(name); err != nil {
+			return nil, fmt.Errorf("删除 %s 失败: %w", name, err)
 		}
-		result.UnparsedCerts++
 	}
-	return result, allFiles
+	return names, nil
 }
 
 // certFileIsKey 私钥文件。解析失败的证书不能算成私钥，否则会把「解析不出」当成证书已删除。
@@ -177,19 +299,25 @@ func certFileIsKey(name string) bool {
 	return strings.HasSuffix(n, ".key") || n == "privkey.pem"
 }
 
+var (
+	certDomainPattern = regexp.MustCompile(`DNS:([^,\s]+)`)
+	certCNPattern     = regexp.MustCompile(`(?:^|[/,\s])CN\s*=\s*("[^"]*"|[^,/]+)`)
+	certOrgPattern    = regexp.MustCompile(`(?:^|[/,\s])O\s*=\s*("[^"]*"|[^,/]+)`)
+)
+
 // parseTextLine 从 openssl x509 -text 的输出行中提取证书字段
 func (ci *CertInfo) parseTextLine(line string) {
 	l := strings.TrimSpace(line)
 	switch {
 	case strings.HasPrefix(l, "Subject:"):
-		ci.subjectCN = dnValue(strings.TrimPrefix(l, "Subject:"), "CN")
+		ci.subjectCN = dnValue(strings.TrimPrefix(l, "Subject:"), certCNPattern)
 		ci.Domains = appendUnique(ci.Domains, ci.subjectCN)
 	case strings.HasPrefix(l, "Issuer:"):
 		issuer := strings.TrimPrefix(l, "Issuer:")
-		ci.issuerCN = dnValue(issuer, "CN")
+		ci.issuerCN = dnValue(issuer, certCNPattern)
 		ci.Issuer = ci.issuerCN
 		if ci.Issuer == "" {
-			ci.Issuer = dnValue(issuer, "O")
+			ci.Issuer = dnValue(issuer, certOrgPattern)
 		}
 	case strings.HasPrefix(l, "Not After :"):
 		if t, err := time.Parse("Jan 2 15:04:05 2006 MST", strings.TrimSpace(strings.TrimPrefix(l, "Not After :"))); err == nil {
@@ -198,8 +326,7 @@ func (ci *CertInfo) parseTextLine(line string) {
 	}
 	// SAN 行形如 "DNS:example.com, DNS:*.example.com"（可能带 IP Address 等其他条目）
 	if strings.Contains(l, "DNS:") {
-		re := regexp.MustCompile(`DNS:([^,\s]+)`)
-		for _, m := range re.FindAllStringSubmatch(l, -1) {
+		for _, m := range certDomainPattern.FindAllStringSubmatch(l, -1) {
 			ci.Domains = appendUnique(ci.Domains, m[1])
 		}
 	}
@@ -207,9 +334,8 @@ func (ci *CertInfo) parseTextLine(line string) {
 
 // dnValue 从 DN 串中取指定键的值
 // 兼容三种 openssl 格式：/C=US/CN=foo（1.0）、C = US, CN = foo（1.1+）、C=US, CN=foo（3.x）
-func dnValue(dn, key string) string {
-	re := regexp.MustCompile(`(?:^|[/,\s])` + key + `\s*=\s*("[^"]*"|[^,/]+)`)
-	m := re.FindStringSubmatch(dn)
+func dnValue(dn string, pattern *regexp.Regexp) string {
+	m := pattern.FindStringSubmatch(dn)
 	if m == nil {
 		return ""
 	}
