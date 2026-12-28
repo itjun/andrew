@@ -2,6 +2,7 @@ package filetext
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"unicode/utf8"
 
@@ -11,15 +12,19 @@ import (
 	"golang.org/x/text/transform"
 )
 
+const MaxPreviewBytes = 512 * 1024
+
 // Preview 文本文件预览结果（展示用 Content 恒为 UTF-8）
 type Preview struct {
-	Path        string `json:"path"`
-	Name        string `json:"name"`
-	Content     string `json:"content"`     // UTF-8 文本（已去掉 BOM 以便编辑/展示）
-	Encoding    string `json:"encoding"`    // 检测标签：UTF-8 / UTF-8 BOM / GBK / GB18030 / UTF-16LE …
-	LineEnding  string `json:"lineEnding"`  // LF / CRLF / CR / Mixed / —
-	NeedsNormalize bool `json:"needsNormalize"` // 非 Linux 标准（非纯 UTF-8 无 BOM + LF）
-	Size        int    `json:"size"`        // 原始字节数
+	IsTruncated    bool   `json:"isTruncated"`
+	Revision       string `json:"revision"`
+	Path           string `json:"path"`
+	Name           string `json:"name"`
+	Content        string `json:"content"`        // UTF-8 文本（已去掉 BOM 以便编辑/展示）
+	Encoding       string `json:"encoding"`       // 检测标签：UTF-8 / UTF-8 BOM / GBK / GB18030 / UTF-16LE …
+	LineEnding     string `json:"lineEnding"`     // LF / CRLF / CR / Mixed / —
+	NeedsNormalize bool   `json:"needsNormalize"` // 非 Linux 标准（非纯 UTF-8 无 BOM + LF）
+	Size           int    `json:"size"`           // 原始字节数
 }
 
 // DetectLineEnding 根据原始字节判断换行风格
@@ -164,12 +169,37 @@ func NeedsNormalize(enc, lineEnding string) bool {
 
 // BuildPreview 从原始字节构建预览
 func BuildPreview(path, name string, raw []byte) (Preview, error) {
+	isTruncated := len(raw) > MaxPreviewBytes
+	if isTruncated {
+		end := MaxPreviewBytes
+		// 多读到的一个字节能识别跨界的 UTF-8 字符。只省略末尾半个字符，避免整篇被当成其他编码。
+		if !utf8.RuneStart(raw[end]) {
+			start := end - 1
+			for start > end-utf8.UTFMax && !utf8.RuneStart(raw[start]) {
+				start--
+			}
+			if !utf8.FullRune(raw[start:end]) && utf8.Valid(raw[:start]) {
+				end = start
+			}
+		}
+		raw = raw[:end]
+	}
 	text, enc, err := DecodeToUTF8(raw)
 	if err != nil {
 		return Preview{}, fmt.Errorf("解码失败: %w", err)
 	}
 	le := DetectLineEnding(raw)
+	// 截断预览不能用于写入，即使文件随后缩短到了完全相同的前缀。
+	var revision string
+	if !isTruncated {
+		digest := sha256.New()
+		fmt.Fprintf(digest, "%q\n", path)
+		digest.Write(raw)
+		revision = fmt.Sprintf("%x", digest.Sum(nil))
+	}
 	return Preview{
+		IsTruncated:    isTruncated,
+		Revision:       revision,
 		Path:           path,
 		Name:           name,
 		Content:        text,

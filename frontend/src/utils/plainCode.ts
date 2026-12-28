@@ -1,20 +1,32 @@
+export const HIGHLIGHT_MAX_CHARS = 512 * 1024;
+
 /** HTML 转义：纯文本内容只需这三个字符 */
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 }
 
-/**
- * 纯文本（无语法高亮配置）→ 每行一段 HTML（不含 .ng-line 包装）：
- * 每行转义，# 开头的注释行整行再包 .raw-comment 弱化显示。
- * 空文本返回空数组，面板显示「暂无内容」。
- */
-export function plainCodeLines(text: string): string[] {
-  if (!text) return [];
-  return text.split("\n").map((line) => {
-    const escaped = escapeHtml(line);
-    return escaped.trimStart().startsWith("#") ? `<span class="raw-comment">${escaped}</span>` : escaped;
-  });
+export function codeSpan(cls: string, text: string): string {
+  return `<span class="${cls}">${escapeHtml(text)}</span>`;
+}
+
+/** 主机和软件源配置都按行解析，先分出缩进、空行和整行注释。 */
+export function configLineHighlighter(body: (entry: string) => string) {
+  return (raw: string) => {
+    const entry = raw.trimStart();
+    if (!entry) return raw;
+    const indent = raw.slice(0, raw.length - entry.length);
+    return indent + (entry.startsWith("#") ? codeSpan("hljs-comment", entry) : body(entry));
+  };
+}
+
+export function plainCodeLine(line: string): string {
+  return line.trimStart().startsWith("#") ? codeSpan("raw-comment", line) : escapeHtml(line);
+}
+
+/** 行本身是块元素，之间留换行会让 pre 多出空行。 */
+export function codeLinesHtml(lines: string[], render?: (line: string) => string): string {
+  return lines.map((line) => `<span class="ng-line">${render ? render(line) : line}</span>`).join("");
 }

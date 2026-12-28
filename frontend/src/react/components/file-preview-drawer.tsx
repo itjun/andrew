@@ -34,34 +34,34 @@ export function FilePreviewDrawer({
   target,
   onClose,
 }: Props) {
-  const [confirmNormalize, setConfirmNormalize] = useState(false);
+  const [reviewedRevision, setReviewedRevision] = useState("");
   const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null);
-  const open = !!target;
+  const isOpen = !!target;
   const path = target?.path || "";
   const isImage = isImageFileName(target?.name || "");
   const source = target?.source;
-  const local = source === "local";
+  const isLocal = source === "local";
   const client = useQueryClient();
-  const queryKey = ["file-preview", source, local ? "" : host, path, local ? "" : connectionId];
+  const queryKey = ["file-preview", source, isLocal ? "" : host, path, isLocal ? "" : connectionId];
   const file = useQuery({
-    queryKey, enabled: open, gcTime: 0, retry: false, networkMode: "always",
+    queryKey, enabled: isOpen, gcTime: 0, retry: false, networkMode: "always",
     refetchOnWindowFocus: false, refetchOnReconnect: false,
     queryFn: async () => {
       if (isImage) {
-        const image = local ? await api.readLocalFileImage(path) : await api.readFileImage(host, path, connectionId);
+        const image = isLocal ? await api.readLocalFileImage(path) : await api.readFileImage(host, path, connectionId);
         return { image };
       }
-      const preview = local ? await api.readLocalFilePreview(path) : await api.readFilePreview(host, path, connectionId);
+      const preview = isLocal ? await api.readLocalFilePreview(path) : await api.readFilePreview(host, path, connectionId);
       return { preview };
     },
   });
 
   // 关闭抽屉不代表写入取消。重开同一文件仍要防重，迟到的结果只更新对应文件。
-  const converting = useIsMutating({ mutationKey: queryKey }) > 0;
+  const isConverting = useIsMutating({ mutationKey: queryKey }) > 0;
   const normalize = useMutation({
     mutationKey: queryKey, gcTime: 0, retry: false, networkMode: "always",
-    mutationFn: async () => {
-      const preview = local ? await api.normalizeLocalFileToLinux(path) : await api.normalizeFileToLinux(host, path, connectionId);
+    mutationFn: async (revision: string) => {
+      const preview = isLocal ? await api.normalizeLocalFileToLinux(path, revision) : await api.normalizeFileToLinux(host, path, connectionId, revision);
       await client.cancelQueries({ queryKey });
       client.setQueriesData({ queryKey }, { preview });
     },
@@ -73,43 +73,46 @@ export function FilePreviewDrawer({
   });
 
   useEffect(() => {
-    setConfirmNormalize(false);
+    setReviewedRevision("");
     setImageSize(null);
-  }, [host, source, path]);
+  }, [host, source, path, connectionId]);
 
-  const loading = file.isFetching;
-  const data = !loading && !file.isError ? file.data : undefined;
+  const isLoading = file.isFetching;
+  const data = !isLoading && !file.isError ? file.data : undefined;
   const preview = data?.preview;
   const image = data?.image;
-  const needsNormalize = !!preview?.needsNormalize && !!path;
+  const isNormalizationNeeded = !!preview?.needsNormalize && !!path;
+  const normalizeError = normalize.isError && isNormalizationNeeded ? formatErr(normalize.error) : "";
+  const isConversionDisabled = isConverting || preview?.isTruncated || !preview?.revision || normalizeError.includes("请重新预览");
+  const isNormalizeConfirmed = !!reviewedRevision && reviewedRevision === preview?.revision;
   const readError = file.isError ? formatErr(file.error) : "";
   const text = readError ? `读取失败: ${readError}` : preview?.content ?? "";
-  const lineCount = useMemo(() => splitTextLines(text).length, [text]);
+  const lines = useMemo(() => splitTextLines(text), [text]);
   let error = isImage && readError ? text : readError;
-  if (normalize.isError && needsNormalize) error = `转换失败: ${formatErr(normalize.error)}`;
+  if (normalizeError) error = `转换失败: ${normalizeError}`;
 
   function refresh() {
-    setConfirmNormalize(false);
+    setReviewedRevision("");
     setImageSize(null);
     normalize.reset();
     void file.refetch();
   }
 
   function normalizeToLinux() {
-    if (!needsNormalize || client.isMutating({ mutationKey: queryKey })) return;
-    if (!confirmNormalize) {
-      setConfirmNormalize(true);
+    if (!isNormalizationNeeded || isConversionDisabled || client.isMutating({ mutationKey: queryKey })) return;
+    if (!isNormalizeConfirmed) {
+      setReviewedRevision(preview.revision);
       return;
     }
-    normalize.mutate(undefined, {
-      onSuccess: () => setConfirmNormalize(false),
-      onError: (err) => { if (isTimeout(formatErr(err))) setConfirmNormalize(false); },
+    normalize.mutate(reviewedRevision, {
+      onSuccess: () => setReviewedRevision(""),
+      onError: (err) => { if (isTimeout(formatErr(err)) || formatErr(err).includes("请重新预览")) setReviewedRevision(""); },
     });
   }
 
   // 挂到 body，避免页面动效的堆叠上下文让顶栏浮在蒙层上方。
   return (
-    <Sheet open={open} onClose={onClose} returnFocus={target?.pane} label={preview?.name || target?.name || "预览"} closeLabel="关闭预览">
+    <Sheet open={isOpen} onClose={onClose} returnFocus={target?.pane} label={preview?.name || target?.name || "预览"} closeLabel="关闭预览">
       <SheetPanel
         className="h-full w-1/2 min-w-[320px] border-l border-line bg-surface"
       >
@@ -119,30 +122,32 @@ export function FilePreviewDrawer({
           </SheetTitle>
           <CurrentTextRefresh
             onRefresh={refresh}
-            refreshing={loading}
-            disabled={!target || converting}
+            refreshing={isLoading}
+            disabled={!target || isConverting}
           />
           <Button size="sm" onClick={onClose}>
             关闭
           </Button>
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-3">
-          {needsNormalize ? (
+          {preview?.isTruncated || isNormalizationNeeded ? (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-surface bg-warn-soft px-3 py-2 text-sm text-warn">
-              <span>
-                当前不是 Linux 标准格式（期望 UTF-8 + LF）：编码{" "}
-                <strong>{preview?.encoding || "—"}</strong>，换行{" "}
-                <strong>{preview?.lineEnding || "—"}</strong>。
-                {confirmNormalize
-                  ? " 写前会备份为「原文件名.bak.时间戳」。确认转换？"
-                  : ""}
-              </span>
+              {preview?.isTruncated ? <span>文件超过 512 KiB，仅预览前 512 KiB，不能转换。</span> : (
+                <span>
+                  当前不是 Linux 标准格式（期望 UTF-8 + LF）：编码{" "}
+                  <strong>{preview?.encoding || "—"}</strong>，换行{" "}
+                  <strong>{preview?.lineEnding || "—"}</strong>。
+                  {isNormalizeConfirmed
+                    ? " 写前会备份为「原文件名.bak.时间戳」。确认转换？"
+                    : ""}
+                </span>
+              )}
               <div className="flex gap-2">
-                {confirmNormalize ? (
+                {isNormalizeConfirmed ? (
                   <Button
                     size="sm"
                     onClick={() => {
-                      setConfirmNormalize(false);
+                      setReviewedRevision("");
                     }}
                   >
                     取消
@@ -152,12 +157,12 @@ export function FilePreviewDrawer({
                   size="sm"
                   variant="primary"
                   {...confirmationGuard}
-                  disabled={converting}
+                  disabled={isConversionDisabled}
                   onClick={normalizeToLinux}
                 >
-                  {converting
+                  {isConverting
                     ? "转换中"
-                    : confirmNormalize
+                    : isNormalizeConfirmed
                       ? "转换并保存"
                       : "转换为 UTF-8 / LF"}
                 </Button>
@@ -166,7 +171,7 @@ export function FilePreviewDrawer({
           ) : null}
           {error ? <p className="mb-2 text-sm text-danger">{error}</p> : null}
           <div className="min-h-0 flex-1 overflow-hidden bg-graphite">
-            {loading ? (
+            {isLoading ? (
               <pre className="p-4 font-mono text-sm text-graphite-text">
                 加载中…
               </pre>
@@ -189,6 +194,7 @@ export function FilePreviewDrawer({
             ) : (
               <VirtualCodePane
                 text={text}
+                lines={lines}
                 path={path || preview?.name || ""}
               />
             )}
@@ -204,11 +210,11 @@ export function FilePreviewDrawer({
             </div>
           ) : (
             <div className="mt-2 flex shrink-0 items-center justify-between gap-4 text-xs text-muted">
-              <span>{lineCount} 行</span>
+              <span>{lines.length} 行</span>
               <span className="inline-flex items-center gap-2 tabular-nums">
                 <span
                   className={
-                    needsNormalize ? "font-semibold text-danger" : "text-ink"
+                    isNormalizationNeeded ? "font-semibold text-danger" : "text-ink"
                   }
                 >
                   {preview?.encoding || "—"}
@@ -216,7 +222,7 @@ export function FilePreviewDrawer({
                 <span>|</span>
                 <span
                   className={
-                    needsNormalize ? "font-semibold text-danger" : "text-ink"
+                    isNormalizationNeeded ? "font-semibold text-danger" : "text-ink"
                   }
                 >
                   {preview?.lineEnding || "—"}

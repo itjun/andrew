@@ -5,6 +5,8 @@
  * Preview 文本文件预览结果（展示用 Content 恒为 UTF-8）
  */
 export interface Preview {
+    "isTruncated": boolean;
+    "revision": string;
     "path": string;
     "name": string;
 

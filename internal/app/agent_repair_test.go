@@ -75,7 +75,7 @@ func TestHostActionsRejectReplacedConnection(t *testing.T) {
 	rejected("新建", files.SftpCreateFile("web", "/test", first))
 	_, err = files.SftpConflicts(t.Context(), "web", "/demo", []string{"test"}, first)
 	rejected("检查覆盖", err)
-	_, err = files.NormalizeFileToLinux("web", "/test", first)
+	_, err = files.NormalizeFileToLinux("web", "/test", first, "reviewed")
 	rejected("转换", err)
 	_, err = files.ListSftp("web", "/", "")
 	rejected("连接版本缺失", err)

@@ -1,20 +1,10 @@
-/** 日志原文 → 高亮 HTML（.ng-line 行号）。级别、时间、地址、引号、key= 上色。 */
+import { splitTextLines } from "@/utils/format";
+import { codeLinesHtml, codeSpan, escapeHtml, HIGHLIGHT_MAX_CHARS } from "@/utils/plainCode";
 
-const MAX_CHARS = 512 * 1024;
+/** 日志原文 → 高亮 HTML（.ng-line 行号）。级别、时间、地址、引号、key= 上色。 */
 
 const TOKEN =
   /(\[[0-9]+(?:\.[0-9]+)?\])|(\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\b)|(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)|(\b(?:EMERG|ALERT|CRIT|CRITICAL|FATAL|ERROR|ERR|WARN|WARNING|NOTICE|INFO|DEBUG|TRACE)\b)|(\b(?:\d{1,3}\.){3}\d{1,3}\b)|("[^"\n]*"|'[^'\n]*')|(\b[\w.-]+=)/g;
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function span(cls: string, raw: string): string {
-  return `<span class="${cls}">${escapeHtml(raw)}</span>`;
-}
 
 function levelClass(word: string): string {
   const upper = word.toUpperCase();
@@ -43,11 +33,11 @@ function highlightLine(raw: string): string {
     const start = match.index;
     if (start > cursor) out += escapeHtml(raw.slice(cursor, start));
     const piece = match[0];
-    if (match[4]) out += span(levelClass(piece), piece);
-    else if (match[6]) out += span("hljs-string", piece);
-    else if (match[7]) out += span("hljs-attribute", piece);
-    else if (match[5]) out += span("hljs-number", piece);
-    else out += span("hljs-meta", piece);
+    if (match[4]) out += codeSpan(levelClass(piece), piece);
+    else if (match[6]) out += codeSpan("hljs-string", piece);
+    else if (match[7]) out += codeSpan("hljs-attribute", piece);
+    else if (match[5]) out += codeSpan("hljs-number", piece);
+    else out += codeSpan("hljs-meta", piece);
     cursor = start + piece.length;
     match = TOKEN.exec(raw);
   }
@@ -57,9 +47,6 @@ function highlightLine(raw: string): string {
 
 export function logHighlightHtml(text: string): string {
   if (!text) return "";
-  const source = text.length > MAX_CHARS ? text.slice(text.length - MAX_CHARS) : text;
-  return source
-    .split("\n")
-    .map((line) => `<span class="ng-line">${highlightLine(line)}</span>`)
-    .join("");
+  const source = text.length > HIGHLIGHT_MAX_CHARS ? text.slice(text.length - HIGHLIGHT_MAX_CHARS) : text;
+  return codeLinesHtml(splitTextLines(source), highlightLine);
 }

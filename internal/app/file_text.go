@@ -17,7 +17,7 @@ import (
 
 // ============ 远程文本预览 / 规范化 / 本地编码检测 ============
 
-const maxTextPreviewBytes = 512 * 1024
+const maxTextPreviewBytes = filetext.MaxPreviewBytes
 
 // ReadFilePreview 读取远程文本、编码和换行格式，供预览抽屉使用。
 func (s *Files) ReadFilePreview(host, file, connectionID string) (filetext.Preview, error) {
@@ -26,7 +26,7 @@ func (s *Files) ReadFilePreview(host, file, connectionID string) (filetext.Previ
 		return filetext.Preview{}, err
 	}
 	defer sc.Close()
-	raw, name, err := readRemoteFileBytes(sc, file, maxTextPreviewBytes)
+	raw, name, err := readRemoteFileBytes(sc, file, maxTextPreviewBytes+1)
 	if err != nil {
 		return filetext.Preview{}, err
 	}
@@ -36,7 +36,7 @@ func (s *Files) ReadFilePreview(host, file, connectionID string) (filetext.Previ
 // NormalizeFileToLinux 将远程文本文件规范为 UTF-8（无 BOM）+ LF
 // 写前自动备份为 <file>.bak.YYYYMMDD-HHMMSS
 // 成功后返回新的预览结果（needsNormalize=false）
-func (s *Files) NormalizeFileToLinux(host, file, connectionID string) (filetext.Preview, error) {
+func (s *Files) NormalizeFileToLinux(host, file, connectionID, revision string) (filetext.Preview, error) {
 	if !path.IsAbs(file) {
 		return filetext.Preview{}, fmt.Errorf("无效路径: %s", file)
 	}
@@ -49,7 +49,7 @@ func (s *Files) NormalizeFileToLinux(host, file, connectionID string) (filetext.
 		return filetext.Preview{}, err
 	}
 	defer sc.Close()
-	return normalizeTextFile(file, path.Base(file), false, func(name string, flags int) (textFile, error) {
+	return normalizeTextFile(file, path.Base(file), revision, false, func(name string, flags int) (textFile, error) {
 		if err := opt.CheckCurrent(); err != nil {
 			return nil, err
 		}
@@ -83,20 +83,20 @@ func readRemoteFileBytes(sc *sftp.Client, file string, maxSize int) ([]byte, str
 
 // ReadLocalFilePreview 读取本机文本文件，供 SFTP 左栏双击预览。
 func (s *Files) ReadLocalFilePreview(file string) (filetext.Preview, error) {
-	raw, name, err := readLocalFileBytes(file, maxTextPreviewBytes)
+	raw, name, err := readLocalFileBytes(file, maxTextPreviewBytes+1)
 	if err != nil {
 		return filetext.Preview{}, err
 	}
 	if !filetext.IsLikelyText(raw) {
 		return filetext.Preview{}, fmt.Errorf("不是文本文件")
 	}
-	return filetext.BuildPreview(file, name, raw)
+	return filetext.BuildPreview(filepath.Clean(file), name, raw)
 }
 
 // NormalizeLocalFileToLinux 将本机文本规范为 UTF-8（无 BOM）+ LF，写前备份。
-func (s *Files) NormalizeLocalFileToLinux(file string) (filetext.Preview, error) {
+func (s *Files) NormalizeLocalFileToLinux(file, revision string) (filetext.Preview, error) {
 	file = filepath.Clean(file)
-	return normalizeTextFile(file, filepath.Base(file), true, func(name string, flags int) (textFile, error) {
+	return normalizeTextFile(file, filepath.Base(file), revision, true, func(name string, flags int) (textFile, error) {
 		return os.OpenFile(name, flags, 0600)
 	}, nil)
 }
@@ -134,7 +134,10 @@ type textFile interface {
 	Truncate(int64) error
 }
 
-func normalizeTextFile(file, name string, isLocal bool, open func(string, int) (textFile, error), checkCurrent func() error) (preview filetext.Preview, err error) {
+func normalizeTextFile(file, name, revision string, isLocal bool, open func(string, int) (textFile, error), checkCurrent func() error) (preview filetext.Preview, err error) {
+	if revision == "" {
+		return preview, fmt.Errorf("文件已变化，请重新预览")
+	}
 	src, err := open(file, os.O_RDWR)
 	if err != nil {
 		return preview, fmt.Errorf("打开源文件失败: %w", err)
@@ -162,8 +165,14 @@ func normalizeTextFile(file, name string, isLocal bool, open func(string, int) (
 		return preview, fmt.Errorf("不是文本文件")
 	}
 	preview, err = filetext.BuildPreview(file, name, raw)
-	if err != nil || !preview.NeedsNormalize {
+	if err != nil {
 		return preview, err
+	}
+	if preview.Revision != revision {
+		return preview, fmt.Errorf("文件已变化，请重新预览")
+	}
+	if !preview.NeedsNormalize {
+		return preview, nil
 	}
 	normalized := []byte(filetext.NormalizeLinux(preview.Content))
 	bak := file + ".bak." + time.Now().Format("20060102-150405")

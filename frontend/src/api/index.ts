@@ -240,14 +240,14 @@ const apiImpl = {
   readFilePreview: (host: string, file: string, connectionId: string): Promise<filetext.Preview> =>
     must(Files.ReadFilePreview(host, file, connectionId)),
   /** 远程文本 → UTF-8 + LF（写前自动备份） */
-  normalizeFileToLinux: (host: string, file: string, connectionId: string): Promise<filetext.Preview> =>
-    must(Files.NormalizeFileToLinux(host, file, connectionId)),
+  normalizeFileToLinux: (host: string, file: string, connectionId: string, revision: string): Promise<filetext.Preview> =>
+    must(Files.NormalizeFileToLinux(host, file, connectionId, revision)),
   /** 本机文本预览（XFPT 左栏） */
   readLocalFilePreview: (file: string): Promise<filetext.Preview> =>
     must(Files.ReadLocalFilePreview(file)),
   /** 本机文本 → UTF-8 + LF（写前自动备份） */
-  normalizeLocalFileToLinux: (file: string): Promise<filetext.Preview> =>
-    must(Files.NormalizeLocalFileToLinux(file)),
+  normalizeLocalFileToLinux: (file: string, revision: string): Promise<filetext.Preview> =>
+    must(Files.NormalizeLocalFileToLinux(file, revision)),
   /** 远程图片预览（data URL） */
   readFileImage: (host: string, file: string, connectionId: string): Promise<main.ImagePreview> =>
     must(Files.ReadFileImage(host, file, connectionId)),

@@ -134,11 +134,14 @@ export function formatRateKBps(kbps: number): string {
   return `${(kbps * 1024).toFixed(2)} B/s`;
 }
 
-/** 按行拆分，保留空行；兼容 CRLF / LF / CR */
+/** 只用于展示，复制和写回仍用原文。 */
+export function normalizeLineEndings(text: string): string {
+  return text.includes("\r") ? text.replace(/\r\n?/g, "\n") : text;
+}
+
+/** 保留空行，包括末尾换行后的空行。 */
 export function splitTextLines(text: string): string[] {
-  if (text == null || text === "") return [""];
-  // 统一切分，不丢最后一行空串语义：split 后若以换行结尾会多一个空串
-  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  return normalizeLineEndings(text ?? "").split("\n");
 }
 
 // 曲线每次渲染会格式化大量采样点。统一以毫秒传入，沿用系统本地时间。

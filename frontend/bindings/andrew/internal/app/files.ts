@@ -72,15 +72,15 @@ export function LocalHomeDir(): $CancellablePromise<string> {
  * 写前自动备份为 <file>.bak.YYYYMMDD-HHMMSS
  * 成功后返回新的预览结果（needsNormalize=false）
  */
-export function NormalizeFileToLinux(host: string, file: string, connectionID: string): $CancellablePromise<filetext$0.Preview> {
-    return $Call.ByID(3497941195, host, file, connectionID);
+export function NormalizeFileToLinux(host: string, file: string, connectionID: string, revision: string): $CancellablePromise<filetext$0.Preview> {
+    return $Call.ByID(3497941195, host, file, connectionID, revision);
 }
 
 /**
  * NormalizeLocalFileToLinux 将本机文本规范为 UTF-8（无 BOM）+ LF，写前备份。
  */
-export function NormalizeLocalFileToLinux(file: string): $CancellablePromise<filetext$0.Preview> {
-    return $Call.ByID(2077792298, file);
+export function NormalizeLocalFileToLinux(file: string, revision: string): $CancellablePromise<filetext$0.Preview> {
+    return $Call.ByID(2077792298, file, revision);
 }
 
 /**
