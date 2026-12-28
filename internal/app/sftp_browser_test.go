@@ -344,7 +344,7 @@ func TestSFTPTransferBytesAndProgress(t *testing.T) {
 		}
 	}
 	remote := filepath.Join(dir, name)
-	if err := uploadFile(sc, local, remote, os.O_EXCL, nil); err == nil {
+	if err := uploadFile(sc, local, remote, nil); err == nil {
 		t.Fatal("不得覆盖新出现的同名文件")
 	}
 	if err := uploadDirAs(sc, src, dir, nil); err == nil {

@@ -69,7 +69,7 @@ func (s *AppStore) Snapshot(host string) (ComponentSnapshot, error) {
 		return ComponentSnapshot{}, err
 	}
 	// 复用 Agent 已缓存的 ELF buildinfo 检测结果，绝不触发安装或升级。
-	goRows, goErr := (*Monitor)(s).CollectRuntimeProcs(host, "go")
+	goRows, goErr := (*Monitor)(s).CollectRuntimeProcs(host, "go", opt.ConnectionID)
 	goPaths := map[int]string{}
 	var ids []string
 	for _, p := range goRows {

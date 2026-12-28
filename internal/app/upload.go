@@ -102,7 +102,7 @@ func (s *Files) UploadPathsAs(host string, localPaths []string, remoteDir, mode 
 				return uploadDirAs(sc, p, dest, prog)
 			}
 			prog.Current = destName
-			return uploadFile(sc, p, dest, os.O_EXCL, prog)
+			return uploadFile(sc, p, dest, prog)
 		}); err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func uploadDirAs(sc *sftp.Client, localDir, dest string, prog *progressTracker) 
 		if prog != nil {
 			prog.Current = fi.Name()
 		}
-		return uploadFile(sc, fp, target, os.O_EXCL, prog)
+		return uploadFile(sc, fp, target, prog)
 	})
 }
 
@@ -188,14 +188,14 @@ func sshConnDead(err error) bool {
 	return false
 }
 
-// 文件传输必须独占新建。证书配对上传是独立的原位更新，沿用原权限。
-func uploadFile(sc *sftp.Client, localPath, remotePath string, flags int, prog *progressTracker) error {
+// 文件传输必须独占新建。
+func uploadFile(sc *sftp.Client, localPath, remotePath string, prog *progressTracker) error {
 	localFile, err := os.Open(localPath)
 	if err != nil {
 		return fmt.Errorf("打开本地文件失败: %w", err)
 	}
 	defer localFile.Close()
-	remoteFile, err := sc.OpenFile(remotePath, os.O_WRONLY|os.O_CREATE|flags)
+	remoteFile, err := sc.OpenFile(remotePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return fmt.Errorf("创建远程文件失败: %w", err)
 	}

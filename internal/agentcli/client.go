@@ -220,7 +220,34 @@ func sameConnectOpt(a, b sshd.ConnectOption) bool {
 // Status 探测（或读缓存）agent 状态；force 时跳过缓存。
 // 未安装一旦确认，除非 force / InvalidateStatus，不再 SSH 探活。
 func (p *Pool) Status(host string, force bool) Status {
+	return p.status(host, force, nil)
+}
+
+// MonitorClient 复用普通监控的状态缓存和自动拉起。先核对连接，探测也只能使用这次核对过的客户端。
+func (p *Pool) MonitorClient(host, connectionID string) (*Client, error) {
+	c, opt, err := p.Resolve(host)
+	if err != nil {
+		return nil, err
+	}
+	if err := opt.RequireConnection(connectionID); err != nil {
+		return nil, err
+	}
+	st := p.status(host, false, c)
+	if err := opt.CheckCurrent(); err != nil {
+		return nil, err
+	}
+	if st.NotInstalled {
+		return nil, ErrNotInstalled
+	}
+	return c, nil
+}
+
+func (p *Pool) status(host string, force bool, checked *Client) Status {
 	p.mu.Lock()
+	if checked != nil && p.clients[host] != checked {
+		p.mu.Unlock()
+		return Status{}
+	}
 	if !force {
 		if st, ok := p.statuses[host]; ok {
 			if st.NotInstalled {
@@ -238,7 +265,12 @@ func (p *Pool) Status(host string, force bool) Status {
 	p.probing[host] = seq
 	p.mu.Unlock()
 
-	st := p.probe(host)
+	var st Status
+	if checked != nil {
+		st = p.ProbeClient(checked)
+	} else {
+		st = p.probe(host)
+	}
 	p.mu.Lock()
 	if p.probing[host] == seq {
 		p.statuses[host] = st

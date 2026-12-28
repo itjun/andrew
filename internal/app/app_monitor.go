@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"andrew/internal/agentapi"
 	"andrew/internal/agentcli"
@@ -11,7 +12,7 @@ import (
 	"andrew/internal/monitor"
 )
 
-// Monitor 监控采集服务（只读）。
+// Monitor 监控采集与操作服务。
 // 全部数据经 SSH 隧道读取目标主机上的 spanel-agent（HTTP over direct-tcpip）。
 type Monitor App
 
@@ -34,16 +35,15 @@ func monitorGet[T any](s *Monitor, ctx context.Context, host, path string, heavy
 	return out, err
 }
 
-func monitorPostOutput(s *Monitor, host, path string, body any) (string, error) {
-	cli, err := s.agentClient(host)
+// 列表与基于它发起的操作必须使用同一个已核对的连接。
+func monitorTargetGet[T any](s *Monitor, host, connectionID, path string) (T, error) {
+	var out T
+	cli, err := s.agentPool.MonitorClient(host, connectionID)
 	if err != nil {
-		return "", err
+		return out, err
 	}
-	var r struct {
-		Output string `json:"output"`
-	}
-	err = cli.PostJSON(context.Background(), path, body, &r)
-	return r.Output, err
+	err = cli.GetJSON(context.Background(), path, &out, true)
+	return out, err
 }
 
 // q 拼 /collect 查询串（路径/容器名等含特殊字符时正确编码）
@@ -126,20 +126,20 @@ func (s *Monitor) CollectDiskTree(ctx context.Context, host, root string, maxDep
 	})
 }
 
-func (s *Monitor) CollectProcesses(host string, limit int) ([]monitor.ProcInfo, error) {
-	return monitorGet[[]monitor.ProcInfo](s, context.Background(), host, "/collect/processes?limit="+fmt.Sprint(limit), true)
+func (s *Monitor) CollectProcesses(host string, limit int, connectionID string) ([]monitor.ProcInfo, error) {
+	return monitorTargetGet[[]monitor.ProcInfo](s, host, connectionID, "/collect/processes?limit="+fmt.Sprint(limit))
 }
 
-func (s *Monitor) CollectRuntimeProcs(host, runtime string) ([]monitor.RuntimeProc, error) {
-	return monitorGet[[]monitor.RuntimeProc](s, context.Background(), host, "/collect/runtime-procs?runtime="+runtime, true)
+func (s *Monitor) CollectRuntimeProcs(host, runtime, connectionID string) ([]monitor.RuntimeProc, error) {
+	return monitorTargetGet[[]monitor.RuntimeProc](s, host, connectionID, "/collect/runtime-procs?runtime="+runtime)
 }
 
-func (s *Monitor) CollectRuntimeCounts(host string) (monitor.RuntimeCounts, error) {
-	return monitorGet[monitor.RuntimeCounts](s, context.Background(), host, "/collect/runtime-counts", true)
+func (s *Monitor) CollectRuntimeCounts(host, connectionID string) (monitor.RuntimeCounts, error) {
+	return monitorTargetGet[monitor.RuntimeCounts](s, host, connectionID, "/collect/runtime-counts")
 }
 
-func (s *Monitor) CollectJavaProcDetail(host string, pid uint32) (monitor.JavaProcDetail, error) {
-	return monitorGet[monitor.JavaProcDetail](s, context.Background(), host, "/collect/java-proc-detail?pid="+fmt.Sprint(pid), true)
+func (s *Monitor) CollectJavaProcDetail(host string, pid uint32, connectionID string) (monitor.JavaProcDetail, error) {
+	return monitorTargetGet[monitor.JavaProcDetail](s, host, connectionID, "/collect/java-proc-detail?pid="+fmt.Sprint(pid))
 }
 
 func (s *Monitor) CollectNetwork(host string) (monitor.NetworkSnapshot, error) {
@@ -150,8 +150,8 @@ func (s *Monitor) CollectHosts(host string) (monitor.HostsInfo, error) {
 	return monitorGet[monitor.HostsInfo](s, context.Background(), host, "/collect/hosts", true)
 }
 
-func (s *Monitor) CollectDocker(host string) (monitor.DockerInfo, error) {
-	return monitorGet[monitor.DockerInfo](s, context.Background(), host, "/collect/docker", true)
+func (s *Monitor) CollectDocker(host, connectionID string) (monitor.DockerInfo, error) {
+	return monitorTargetGet[monitor.DockerInfo](s, host, connectionID, "/collect/docker")
 }
 
 func (s *Monitor) CollectServices(host string) ([]monitor.Service, error) {
@@ -182,35 +182,59 @@ func (s *Monitor) CollectLog(host, logType string, lines int) (monitor.LogResult
 	return monitorGet[monitor.LogResult](s, context.Background(), host, "/collect/logs?type="+logType+"&lines="+fmt.Sprint(lines), true)
 }
 
-func (s *Monitor) CollectCertCheck(host string) (agentcli.CertCheckSnapshot, error) {
-	return monitorGet[agentcli.CertCheckSnapshot](s, context.Background(), host, "/collect/cert-check", false)
+func (s *Monitor) CollectCertCheck(host, connectionID string) (agentcli.CertCheckSnapshot, error) {
+	var snapshot agentcli.CertCheckSnapshot
+	cli, err := s.agentPool.MonitorClient(host, connectionID)
+	if err != nil {
+		return snapshot, err
+	}
+	err = cli.GetJSON(context.Background(), "/collect/cert-check", &snapshot)
+	return snapshot, err
 }
 
-func (s *Monitor) CollectCerts(host string) (monitor.CertListResult, error) {
-	return monitorGet[monitor.CertListResult](s, context.Background(), host, "/collect/certs", true)
+func (s *Monitor) CollectCerts(host, connectionID string) (monitor.CertListResult, error) {
+	return monitorTargetGet[monitor.CertListResult](s, host, connectionID, "/collect/certs")
 }
 
 func (s *Monitor) CollectServiceDetail(host, name string) (monitor.ServiceDetail, error) {
 	return monitorGet[monitor.ServiceDetail](s, context.Background(), host, "/collect/service-detail?name="+name, true)
 }
 
-func (s *Monitor) DeletePaths(host string, paths []string) (string, error) {
-	return monitorPostOutput(s, host, "/op/delete-paths", map[string]any{"paths": paths})
+// DeleteCertificate 只接受证书页已确认的记录。由目标 Agent 在执行端核对文件和共用情况。
+func (s *Monitor) DeleteCertificate(host string, reviewed monitor.CertInfo, connectionID string) error {
+	host = strings.TrimSpace(host)
+	cli, err := s.agentPool.MonitorClient(host, connectionID)
+	if err != nil {
+		return err
+	}
+	if _, isBusy := s.certWrites.LoadOrStore(host, true); isBusy {
+		return fmt.Errorf("这台主机正在更新证书，请稍后再试。")
+	}
+	defer s.certWrites.Delete(host)
+
+	if !reviewed.CanReviewDeletion() {
+		return fmt.Errorf("当前 Agent 无法核对证书文件，请升级 Agent 后再删除。")
+	}
+	return cli.PostJSON(context.Background(), "/op/delete-certificate", reviewed, nil)
 }
 
-func (s *Monitor) KillProcess(host string, pid uint32, force bool, identity string) error {
+func (s *Monitor) KillProcess(host string, pid uint32, force bool, identity, connectionID string) error {
 	if pid == 0 || identity == "" {
 		return fmt.Errorf("无法核对进程身份，请确认 Agent 已更新后重试")
 	}
-	cli, err := s.agentClient(host)
+	cli, err := s.agentPool.MonitorClient(host, connectionID)
 	if err != nil {
 		return err
 	}
 	return cli.PostJSON(context.Background(), agentapi.ProcessSignalPath, agentapi.ProcessSignal{PID: pid, Force: force, Identity: identity}, nil)
 }
 
-func (s *Monitor) DockerAction(host string, action string, container string) (string, error) {
-	return monitorPostOutput(s, host, "/op/docker", map[string]any{"action": action, "container": container})
+func (s *Monitor) DockerAction(host, action, container, connectionID string) error {
+	cli, err := s.agentPool.MonitorClient(host, connectionID)
+	if err != nil {
+		return err
+	}
+	return cli.PostJSON(context.Background(), "/op/docker", map[string]any{"action": action, "container": container}, nil)
 }
 
 func (s *Monitor) CollectAptSources(host string) (aptsource.Snapshot, error) {

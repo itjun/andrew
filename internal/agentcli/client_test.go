@@ -82,6 +82,40 @@ func TestLateProbeCannotRestoreStaleStatus(t *testing.T) {
 	}
 }
 
+func TestMonitorClientReusesProbeForCheckedConnection(t *testing.T) {
+	pool := NewPool(nil, func(host string) (sshd.ConnectOption, error) {
+		return sshd.ConnectOption{Host: host, HostName: "local.invalid", ConnectionID: "current"}, nil
+	})
+	client, _, err := pool.Resolve("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := 0
+	client.token = "fixture"
+	client.client = &http.Client{Transport: scanTransport(func(r *http.Request) (*http.Response, error) {
+		probes++
+		if r.URL.Path != "/health" {
+			t.Fatalf("非预期的请求 %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})}
+	if _, err := pool.MonitorClient("demo", "stale"); err == nil || probes != 0 {
+		t.Fatal("版本不符时不能探测或尝试启动同名主机上的 Agent")
+	}
+	for range 2 {
+		if got, err := pool.MonitorClient("demo", "current"); err != nil || got != client {
+			t.Fatalf("监控没有复用已核对的连接: %v", err)
+		}
+	}
+	if probes != 1 || !pool.Status("demo", false).OK {
+		t.Fatalf("同一连接应共用一次健康检查，实际 %d", probes)
+	}
+	pool.statuses["demo"] = Status{NotInstalled: true}
+	if _, err := pool.MonitorClient("demo", "current"); !errors.Is(err, ErrNotInstalled) || probes != 1 {
+		t.Fatalf("应保留未安装状态的快速返回: %v", err)
+	}
+}
+
 func TestConnectionChangeDuringLookup(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
 	pool := NewPool(nil, func(host string) (sshd.ConnectOption, error) {

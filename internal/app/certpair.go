@@ -5,16 +5,14 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"time"
-
-	"andrew/internal/monitor"
 )
 
 // Certs 证书服务：本地证书/私钥配对校验与上传
@@ -22,6 +20,7 @@ type Certs App
 
 // CertPairCheck 本地「证书 + 私钥」配对校验结果（不上传、不触网）
 type CertPairCheck struct {
+	Revision   string   `json:"revision"`
 	CertPath   string   `json:"certPath"` // 识别出的证书文件路径
 	KeyPath    string   `json:"keyPath"`  // 识别出的私钥文件路径
 	Domains    []string `json:"domains"`  // CN + SAN 域名（去重）
@@ -36,16 +35,25 @@ type CertPairCheck struct {
 // 也支持单个文件里同时包含证书和私钥两个 PEM 块）
 // 只有两者公钥完全一致才返回结果，否则返回错误
 func (s *Certs) CheckCertPair(localPaths []string) (CertPairCheck, error) {
+	return readCertPair(localPaths, make(map[string][]byte))
+}
+
+// 上传时只使用当次读入并核对过的字节，不再按路径重新打开文件。
+func readCertPair(localPaths []string, files map[string][]byte) (CertPairCheck, error) {
 	var cert *x509.Certificate
 	var certPath string
 	var key any
 	var keyPath string
 
 	for _, p := range localPaths {
+		if _, isRead := files[p]; isRead {
+			continue
+		}
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return CertPairCheck{}, fmt.Errorf("读取文件失败: %w", err)
 		}
+		files[p] = data
 		rest := data
 		for {
 			var block *pem.Block
@@ -80,6 +88,10 @@ func (s *Certs) CheckCertPair(localPaths []string) (CertPairCheck, error) {
 		return CertPairCheck{}, errors.New("未识别到私钥（需要 PEM 格式的私钥块）")
 	}
 
+	if certPath != keyPath && filepath.Base(certPath) == filepath.Base(keyPath) {
+		return CertPairCheck{}, errors.New("证书和私钥的文件名相同，请改名后重新校验。")
+	}
+
 	// 公钥比对：PKIX DER 完全一致才算配对
 	certPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
 	if err != nil {
@@ -93,7 +105,12 @@ func (s *Certs) CheckCertPair(localPaths []string) (CertPairCheck, error) {
 		return CertPairCheck{}, errors.New("私钥与证书不匹配，请确认是同一张证书的密钥对")
 	}
 
+	revision := sha256.New()
+	for _, p := range []string{certPath, keyPath} {
+		fmt.Fprintf(revision, "%q %x\n", p, sha256.Sum256(files[p]))
+	}
 	return CertPairCheck{
+		Revision:   fmt.Sprintf("%x", revision.Sum(nil)),
 		CertPath:   certPath,
 		KeyPath:    keyPath,
 		Domains:    certDomains(cert),
@@ -105,32 +122,31 @@ func (s *Certs) CheckCertPair(localPaths []string) (CertPairCheck, error) {
 }
 
 // UploadCertPair 把已校验配对的证书+私钥上传到远程 /etc/nginx/cert
-func (s *Certs) UploadCertPair(host, certPath, keyPath string) error {
-	for _, p := range []string{certPath, keyPath} {
-		if _, err := os.Stat(p); err != nil {
-			return fmt.Errorf("本地文件不存在: %w", err)
-		}
-	}
-
-	opt, err := (*App)(s).connectOptionFor(host)
+func (s *Certs) UploadCertPair(host, certPath, keyPath, revision, connectionID string) error {
+	opt, err := (*App)(s).checkedConnection(host, connectionID)
 	if err != nil {
 		return err
 	}
+	if _, isBusy := s.certWrites.LoadOrStore(opt.Host, true); isBusy {
+		return errors.New("这台主机正在更新证书，请稍后再试。")
+	}
+	defer s.certWrites.Delete(opt.Host)
+
+	files := make(map[string][]byte, 2)
+	pair, err := readCertPair([]string{certPath, keyPath}, files)
+	if err != nil {
+		return fmt.Errorf("本地证书或私钥无法读取或配对，请重新校验。%w", err)
+	}
+	if pair.Revision != revision || pair.CertPath != certPath || pair.KeyPath != keyPath {
+		return errors.New("本地证书或私钥已变化，请重新校验。")
+	}
+
 	sc, err := openSFTP(s.sshMgr, host, opt)
 	if err != nil {
 		return err
 	}
 	defer sc.Close()
-
-	if err := sc.MkdirAll(monitor.CertDir); err != nil {
-		return fmt.Errorf("创建远程目录失败: %w", err)
-	}
-	for _, p := range []string{certPath, keyPath} {
-		if err := uploadFile(sc, p, path.Join(monitor.CertDir, filepath.Base(p)), os.O_TRUNC, nil); err != nil {
-			return fmt.Errorf("上传 %s 失败: %w", p, err)
-		}
-	}
-	return nil
+	return publishCertPair(sc, pair, files, opt.CheckCurrent)
 }
 
 func isPrivateKeyBlock(blockType string) bool {
