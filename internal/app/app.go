@@ -61,6 +61,7 @@ type App struct {
 	appSessions             *appsession.Store
 	appSessionStop          chan struct{}
 	appSessionOnce          sync.Once
+	notifyHostMu            sync.RWMutex // 改名期间，通知设置与去重记录一起迁移
 	notifySubs              *notifysubs.Store
 	certNotify              *certnotify.Store
 	updates                 *updateController
@@ -71,6 +72,7 @@ type App struct {
 	applicationDataMu       sync.Mutex
 	zshSetupMu              sync.Mutex
 	zshSetups               map[string]*ZshSetupTask
+	certWrites              sync.Map // 同一台主机的证书上传和删除互斥
 	agentOperationMu        sync.Mutex
 	agentOperations         map[string]bool
 
@@ -358,6 +360,9 @@ func NewApp(resources Resources) *application.App {
 		app.Logger.Error("初始化证书通知状态失败", "error", err)
 	} else {
 		core.certNotify = cnStore
+		if err := core.bindCertNotifyTargets(); err != nil {
+			app.Logger.Error("迁移证书提醒记录失败", "error", err)
+		}
 	}
 	core.collector = monitor.NewCollector(sshMgr)
 

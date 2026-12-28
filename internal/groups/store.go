@@ -1,6 +1,7 @@
 package groups
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -24,8 +25,9 @@ type Group struct {
 
 // DeleteStats 级联删除统计（供确认文案）
 type DeleteStats struct {
-	GroupCount int `json:"groupCount"` // 将删除的分组数（含自身）
-	HostCount  int `json:"hostCount"`  // 将回到未分组的主机数（子树去重）
+	Revision   string `json:"revision"`
+	GroupCount int    `json:"groupCount"` // 将删除的分组数（含自身）
+	HostCount  int    `json:"hostCount"`  // 将回到未分组的主机数（子树去重）
 }
 
 // Store 管理分组元数据的持久化（线程安全）
@@ -259,34 +261,62 @@ func (s *Store) Rename(id, newName string) error {
 	return s.saveLocked()
 }
 
-// PreviewDelete 返回级联删除将影响的分组数与主机数（不落盘）
+// DescribeDeletion 只比较会删除的分组、父子关系和成员，不因无关分组或排序变化打断确认。
+func DescribeDeletion(targets []Group) DeleteStats {
+	sorted := append([]Group(nil), targets...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	digest := sha256.New()
+	hosts := make(map[string]struct{})
+	for _, g := range sorted {
+		names := append([]string(nil), g.Hosts...)
+		sort.Strings(names)
+		fmt.Fprintf(digest, "%q %q %q %q\n", g.ID, g.ParentID, g.Name, names)
+		for _, name := range names {
+			if name != "" {
+				hosts[name] = struct{}{}
+			}
+		}
+	}
+	return DeleteStats{GroupCount: len(sorted), HostCount: len(hosts), Revision: fmt.Sprintf("%x", digest.Sum(nil))}
+}
+
 func (s *Store) PreviewDelete(id string) (DeleteStats, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	id = strings.TrimSpace(id)
+	return s.previewDeleteLocked(strings.TrimSpace(id))
+}
+
+func (s *Store) previewDeleteLocked(id string) (DeleteStats, error) {
 	if id == "" {
 		return DeleteStats{}, fmt.Errorf("分组 ID 不能为空")
 	}
 	if _, ok := s.data[id]; !ok {
 		return DeleteStats{}, fmt.Errorf("分组 %s 不存在", id)
 	}
-	ids := s.descendantIDsLocked(id)
-	hostSet := map[string]struct{}{}
-	for _, gid := range ids {
-		g := s.data[gid]
-		if g == nil {
-			continue
-		}
-		for _, h := range g.Hosts {
-			if h != "" {
-				hostSet[h] = struct{}{}
-			}
+	var targets []Group
+	for _, gid := range s.descendantIDsLocked(id) {
+		if g := s.data[gid]; g != nil {
+			targets = append(targets, *g)
 		}
 	}
-	return DeleteStats{GroupCount: len(ids), HostCount: len(hostSet)}, nil
+	return DescribeDeletion(targets), nil
 }
 
-// Delete 级联删除分组及其全部子孙（主机引用随分组消失，回到未分组）
+func (s *Store) DeleteReviewed(id, revision string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id = strings.TrimSpace(id)
+	stats, err := s.previewDeleteLocked(id)
+	if err != nil {
+		return err
+	}
+	if revision == "" || stats.Revision != revision {
+		return fmt.Errorf("分组内容已变化，请重新确认删除。")
+	}
+	return s.deleteLocked(id)
+}
+
+// Delete 供内部同步旧分组缓存使用。
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -297,6 +327,10 @@ func (s *Store) Delete(id string) error {
 	if _, ok := s.data[id]; !ok {
 		return fmt.Errorf("分组 %s 不存在", id)
 	}
+	return s.deleteLocked(id)
+}
+
+func (s *Store) deleteLocked(id string) error {
 	for _, gid := range s.descendantIDsLocked(id) {
 		delete(s.data, gid)
 	}

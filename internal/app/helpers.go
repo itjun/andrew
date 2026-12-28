@@ -30,16 +30,23 @@ type AddHostInput struct {
 	Note     string `json:"note"`     // 本机备注，可选
 }
 
+// HostSaveResult 让后续的分组操作绑定本次保存的连接，改名或改端口后不再沿用旧版本。
+type HostSaveResult struct {
+	Message      string `json:"message"`
+	ConnectionID string `json:"connectionId"`
+}
+
 // UpdateHostInput 是「编辑主机」对话框的入参
 // NewName 和 Port 留空时沿用当前别名和端口。
 type UpdateHostInput struct {
-	Name     string `json:"name"` // 现有 Host 别名
-	NewName  string `json:"newName,omitempty"`
-	HostName string `json:"hostName"` // 新 IP/域名
-	Port     string `json:"port,omitempty"`
-	User     string `json:"user"`     // 登录用户
-	Password string `json:"password"` // 必填；验连后写入 host_meta
-	Note     string `json:"note"`     // 本机备注，可选
+	ConnectionID string `json:"connectionId"`
+	Name         string `json:"name"` // 现有 Host 别名
+	NewName      string `json:"newName,omitempty"`
+	HostName     string `json:"hostName"` // 新 IP/域名
+	Port         string `json:"port,omitempty"`
+	User         string `json:"user"`     // 登录用户
+	Password     string `json:"password"` // 必填；验连后写入 host_meta
+	Note         string `json:"note"`     // 本机备注，可选
 }
 
 // HostAlertNotify 面板侧资源超阈值 / 回落，或应用探活异常 / 恢复，或证书到期 / 续期入参。

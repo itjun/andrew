@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"andrew/internal/regularfile"
 )
 
 // 全局内容类型总闸：资源四类 + 应用探活 + 证书到期。
@@ -148,14 +150,62 @@ func (s *Store) Get() Data {
 func (s *Store) Set(d Data) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.setLocked(normalize(d))
+}
+
+func (s *Store) setLocked(d Data) error {
 	previous := s.data
-	s.data = normalize(d)
+	s.data = d
 	if err := s.saveLocked(); err != nil {
 		s.data = previous
 		return err
 	}
 	s.loaded = true
 	return nil
+}
+
+// HasHost 也要识别明确设为空列表的应用订阅。
+func (d Data) HasHost(host string) bool {
+	_, hasApps := d.HostAppNotifySubs[host]
+	_, hasBands := d.HostResourceAlertBands[host]
+	if hasApps || hasBands || len(d.HostResourceNotifySubs[host]) != 0 {
+		return true
+	}
+	for _, rule := range d.JavaSubscriptions {
+		if rule.Host == host {
+			return true
+		}
+	}
+	return false
+}
+
+func moveHost[T any](values map[string]T, from, to string) {
+	if value, exists := values[from]; exists {
+		values[to] = value
+		delete(values, from)
+	}
+}
+
+// RenameHost 只迁移当前主机的引用，不合并其他主机留下的规则。
+func (s *Store) RenameHost(from, to string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if from == to || !s.data.HasHost(from) {
+		return nil
+	}
+	if s.data.HasHost(to) {
+		return fmt.Errorf("主机 %s 已有通知设置，无法合并。", to)
+	}
+	next := cloneData(s.data)
+	moveHost(next.HostResourceNotifySubs, from, to)
+	moveHost(next.HostAppNotifySubs, from, to)
+	moveHost(next.HostResourceAlertBands, from, to)
+	for i := range next.JavaSubscriptions {
+		if next.JavaSubscriptions[i].Host == from {
+			next.JavaSubscriptions[i].Host = to
+		}
+	}
+	return s.setLocked(next)
 }
 
 func emptyData() Data {
@@ -223,7 +273,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, b, 0644)
+	return regularfile.WritePrivate(s.path, b)
 }
 
 func dataFromFile(raw fileData) Data {

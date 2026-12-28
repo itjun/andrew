@@ -134,6 +134,22 @@ func (a *App) mutatePanelConfig(testAliases []string, deletedAlias string, trans
 	}
 	a.panelConfigMu.Lock()
 	defer a.panelConfigMu.Unlock()
+	return a.mutatePanelConfigLocked(testAliases, deletedAlias, transactional, mutate)
+}
+
+// 在同一个配置锁内取得新版本，避免下一次主机编辑抢在分组步骤前替换连接。
+func (a *App) saveRegisteredHost(alias string, result *HostSaveResult, mutate func(*panelstore.State) error) error {
+	a.panelConfigMu.Lock()
+	defer a.panelConfigMu.Unlock()
+	if err := a.mutatePanelConfigLocked(nil, "", true, mutate); err != nil {
+		return err
+	}
+	saved, _ := a.panelStore.ResolveHost(alias)
+	result.ConnectionID = saved.ConnectionID
+	return nil
+}
+
+func (a *App) mutatePanelConfigLocked(testAliases []string, deletedAlias string, transactional bool, mutate func(*panelstore.State) error) error {
 	before := a.panelStore.Snapshot()
 	next := a.panelStore.Snapshot()
 	root, err := sshConfigPath()

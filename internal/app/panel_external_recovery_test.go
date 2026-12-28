@@ -35,7 +35,8 @@ func externalRecoveryFixture(t *testing.T, external string) *App {
 
 func TestDeleteExternallyRemovedHostImportsOtherChanges(t *testing.T) {
 	a := externalRecoveryFixture(t, "Host build\n    HostName build.example\n    User root\n")
-	if err := (*Hosts)(a).DeleteHost("gateway"); err != nil {
+	live, _ := a.panelStore.ResolveHost("gateway")
+	if err := (*Hosts)(a).DeleteHost("gateway", live.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := a.panelStore.GetHost("gateway"); ok {
@@ -59,7 +60,8 @@ func TestDeleteExternalRemovalDoesNotAcceptOtherConflicts(t *testing.T) {
 	knownHosts := filepath.Join(os.Getenv("HOME"), ".ssh", "known_hosts")
 	const hostKey = "gateway.example ssh-ed25519 AAAA\n"
 	writeTestFile(t, knownHosts, hostKey, 0600)
-	if err := (*Hosts)(a).DeleteHost("gateway"); err == nil {
+	live, _ := a.panelStore.ResolveHost("gateway")
+	if err := (*Hosts)(a).DeleteHost("gateway", live.ConnectionID); err == nil {
 		t.Fatal("unrelated Match conflict was accepted")
 	}
 	if _, ok := a.panelStore.GetHost("gateway"); !ok {

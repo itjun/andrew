@@ -73,9 +73,9 @@ func (s *Hosts) ListHosts() ([]sshconfig.HostConfig, error) {
 	return s.attachHostNotes(hosts), nil
 }
 
-// ListHostsAll 返回所有 Host 条目（包括 Git 服务）
-// 供前端「显示 Git 服务」开关使用
-func (s *Hosts) ListHostsAll() ([]sshconfig.HostConfig, error) {
+// listHostsAll 返回所有 Host 条目（包括 Git 服务）
+// 校验别名时也需要查这些条目。
+func (s *Hosts) listHostsAll() ([]sshconfig.HostConfig, error) {
 	if (*App)(s).panelStore != nil {
 		hosts, err := (*App)(s).panelHostConfigs(true)
 		if err != nil {
@@ -91,35 +91,36 @@ func (s *Hosts) ListHostsAll() ([]sshconfig.HostConfig, error) {
 }
 
 // AddHost 验证登录凭据，检查或安装登录公钥，然后写入 SSH 配置和主机指纹。
-func (s *Hosts) AddHost(input AddHostInput) (string, error) {
+func (s *Hosts) AddHost(input AddHostInput) (HostSaveResult, error) {
 	return s.addHost(input, "22")
 }
 
-func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
+func (s *Hosts) addHost(input AddHostInput, port string) (HostSaveResult, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.HostName = strings.TrimSpace(input.HostName)
 	input.User = strings.TrimSpace(input.User)
 	// 密码不 trim，保留用户输入原样
 	if input.Name == "" || input.HostName == "" || input.User == "" || input.Password == "" {
-		return "", fmt.Errorf("别名、IP、用户、密码均不能为空")
+		return HostSaveResult{}, fmt.Errorf("别名、IP、用户、密码均不能为空")
 	}
 	if strings.ContainsAny(input.Name, " \t\r\n*") {
-		return "", fmt.Errorf("别名不能包含空格或通配符 *")
+		return HostSaveResult{}, fmt.Errorf("别名不能包含空格或通配符 *")
 	}
 	a := (*App)(s)
-	keyAlias := ""
-	existing := false
+	var result HostSaveResult
+	var keyAlias, previousID string
+	isExisting := false
 	if a.panelStore != nil {
-		host, _ := a.panelStore.GetHost(input.Name)
-		keyAlias = hostKeyAlias(host)
+		host, _ := a.panelStore.ResolveHost(input.Name)
+		keyAlias, previousID = hostKeyAlias(host.PanelHost), host.ConnectionID
 	} else {
-		hosts, err := s.ListHostsAll()
+		hosts, err := s.listHostsAll()
 		if err != nil {
-			return "", fmt.Errorf("读取 ssh config 失败: %w", err)
+			return HostSaveResult{}, fmt.Errorf("读取 ssh config 失败: %w", err)
 		}
 		for _, host := range hosts {
 			if host.Name == input.Name {
-				existing = true
+				isExisting = true
 				break
 			}
 		}
@@ -139,10 +140,10 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 	var hostKey observedHostKey
 	already, err := s.installSSHID(copyInput, hostKey.capture)
 	if err != nil {
-		return "", err
+		return HostSaveResult{}, err
 	}
 	if hostKey.key == nil {
-		return "", fmt.Errorf("SSH 连接未返回主机公钥")
+		return HostSaveResult{}, fmt.Errorf("SSH 连接未返回主机公钥")
 	}
 	verifyMsg := "密码验证通过，公钥已存在"
 	if !already {
@@ -150,14 +151,15 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 	}
 	err = sshconfig.WithKnownHostKey(input.HostName, copyInput.Port, keyAlias, hostKey.key, func() error {
 		if a.panelStore != nil {
-			return a.mutateRegisteredHost("", func(state *panelstore.State) error {
+			return a.saveRegisteredHost(input.Name, &result, func(state *panelstore.State) error {
+				current, _ := a.panelStore.ResolveHost(input.Name)
+				if current.ConnectionID != previousID || hostKeyAlias(current.PanelHost) != keyAlias {
+					return fmt.Errorf("主机 %s 的连接配置已变化，请重新登记", input.Name)
+				}
 				for i := range state.Hosts {
 					host := &state.Hosts[i]
 					if host.Alias != input.Name {
 						continue
-					}
-					if hostKeyAlias(*host) != keyAlias {
-						return fmt.Errorf("主机 %s 的指纹配置已变化，请重新登记", input.Name)
 					}
 					host.HostName, host.User, host.Port = input.HostName, input.User, copyInput.Port
 					host.Password, host.IdentityFiles = input.Password, identityFiles
@@ -165,9 +167,6 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 						host.Note = input.Note
 					}
 					return nil
-				}
-				if keyAlias != "" {
-					return fmt.Errorf("主机 %s 的指纹配置已变化，请重新登记", input.Name)
 				}
 				state.Hosts = append(state.Hosts, panelstore.PanelHost{
 					Alias: input.Name, HostName: input.HostName, User: input.User,
@@ -177,7 +176,7 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 				return nil
 			})
 		}
-		if existing {
+		if isExisting {
 			return sshconfig.UpdateHostFields(input.Name, input.HostName, input.User)
 		}
 		return sshconfig.AppendHost(sshconfig.HostConfig{
@@ -186,7 +185,7 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 		})
 	})
 	if err != nil {
-		return "", fmt.Errorf("保存主机失败: %w", err)
+		return HostSaveResult{}, fmt.Errorf("保存主机失败: %w", err)
 	}
 	if a.panelStore == nil && s.hostMeta != nil {
 		if err := s.hostMeta.SetNote(input.Name, input.Note); err != nil {
@@ -198,12 +197,17 @@ func (s *Hosts) addHost(input AddHostInput, port string) (string, error) {
 			}
 		}
 	}
-	return verifyMsg + "，已保存本机 SSH 主机指纹", nil
+	if a.panelStore == nil {
+		saved, _ := a.connectOptionFor(input.Name)
+		result.ConnectionID = saved.ConnectionID
+	}
+	result.Message = verifyMsg + "，已保存本机 SSH 主机指纹"
+	return result, nil
 }
 
 // RenameHost 修改 ~/.ssh/config 里 Host 的别名
 // 同时同步 groups.json 里的引用，并关闭旧名的 SSH 连接（避免连接池残留）
-func (s *Hosts) RenameHost(oldName, newName string) error {
+func (s *Hosts) RenameHost(oldName, newName, connectionID string) error {
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
 	if oldName == "" || newName == "" {
@@ -215,8 +219,12 @@ func (s *Hosts) RenameHost(oldName, newName string) error {
 	if oldName == newName {
 		return nil
 	}
+	opt, err := (*App)(s).checkedConnection(oldName, connectionID)
+	if err != nil {
+		return err
+	}
 	// 先校验 newName 不与已有别名重复
-	hosts, err := s.ListHostsAll()
+	hosts, err := s.listHostsAll()
 	if err != nil {
 		return err
 	}
@@ -225,8 +233,20 @@ func (s *Hosts) RenameHost(oldName, newName string) error {
 			return fmt.Errorf("别名 %s 已存在", newName)
 		}
 	}
-	if a := (*App)(s); a.panelStore != nil {
-		if err := a.mutatePanelStateAndGenerate([]string{}, func(state *panelstore.State) error {
+	err = s.withHostNotificationRename(oldName, newName, true, func() error {
+		a := (*App)(s)
+		if a.panelStore == nil {
+			return sshconfig.RenameHost(oldName, newName)
+		}
+		return a.mutateRegisteredHost("", func(state *panelstore.State) error {
+			if err := opt.CheckCurrent(); err != nil {
+				return err
+			}
+			for _, host := range state.Hosts {
+				if host.Alias == newName {
+					return fmt.Errorf("别名 %s 已存在", newName)
+				}
+			}
 			for i := range state.Hosts {
 				if state.Hosts[i].Alias == oldName {
 					state.Hosts[i].Alias = newName
@@ -234,10 +254,9 @@ func (s *Hosts) RenameHost(oldName, newName string) error {
 				}
 			}
 			return fmt.Errorf("未找到主机别名: %s", oldName)
-		}); err != nil {
-			return err
-		}
-	} else if err := sshconfig.RenameHost(oldName, newName); err != nil {
+		})
+	})
+	if err != nil {
 		return err
 	}
 	s.syncRenamedHost(oldName, newName)
@@ -265,38 +284,49 @@ func (s *Hosts) syncRenamedHost(oldName, newName string) {
 	s.sshMgr.Close(oldName)
 }
 
+// 默认端口和带前导零的十进制端口对应同一目标，主机改名与通知去重必须使用相同判断。
+func canonicalHostPort(raw string) string {
+	port := strings.TrimSpace(raw)
+	if port == "" {
+		return "22"
+	}
+	if n, err := strconv.Atoi(port); err == nil && n >= 1 && n <= 65535 {
+		return strconv.Itoa(n)
+	}
+	return port
+}
+
 // UpdateHost verifies SSH on the edited endpoint and repairs the OpenSSH host
 // key if necessary before committing the new configuration.
-func (s *Hosts) UpdateHost(input UpdateHostInput) (string, error) {
+func (s *Hosts) UpdateHost(input UpdateHostInput) (HostSaveResult, error) {
 	input.Name = strings.TrimSpace(input.Name)
 	input.NewName = strings.TrimSpace(input.NewName)
 	input.HostName = strings.TrimSpace(input.HostName)
 	input.User = strings.TrimSpace(input.User)
 	if input.Name == "" || input.HostName == "" || input.User == "" || input.Password == "" {
-		return "", fmt.Errorf("别名、IP、用户、密码均不能为空")
+		return HostSaveResult{}, fmt.Errorf("别名、IP、用户、密码均不能为空")
 	}
 
 	if input.NewName == "" {
 		input.NewName = input.Name
 	}
 	if input.NewName != input.Name && strings.ContainsAny(input.NewName, " \t\r\n*?#") {
-		return "", fmt.Errorf("新别名不能包含空格、通配符或注释字符")
+		return HostSaveResult{}, fmt.Errorf("新别名不能包含空格、通配符或注释字符")
 	}
 	a := (*App)(s)
-	opt, err := a.connectOptionFor(input.Name)
+	var result HostSaveResult
+	opt, err := a.checkedConnection(input.Name, input.ConnectionID)
 	if err != nil {
-		return "", err
+		return HostSaveResult{}, err
 	}
-	if opt.Port == "" {
-		opt.Port = "22"
-	}
+	opt.Port = canonicalHostPort(opt.Port)
 	port := strings.TrimSpace(input.Port)
 	if port == "" {
 		port = opt.Port
 	}
 	portNumber, err := strconv.Atoi(port)
 	if err != nil || portNumber < 1 || portNumber > 65535 {
-		return "", fmt.Errorf("SSH 端口必须在 1 到 65535 之间")
+		return HostSaveResult{}, fmt.Errorf("SSH 端口必须在 1 到 65535 之间")
 	}
 	port = strconv.Itoa(portNumber)
 	keyAlias := ""
@@ -306,6 +336,7 @@ func (s *Hosts) UpdateHost(input UpdateHostInput) (string, error) {
 	} else if s.hostMeta != nil {
 		opt.Password = s.hostMeta.GetPassword(input.Name)
 	}
+	isSameTarget := opt.HostName == input.HostName && opt.Port == port
 	credentialsChanged := opt.HostName != input.HostName || opt.User != input.User || opt.Password != input.Password
 	connectionChanged := credentialsChanged || opt.Port != port
 	opt.HostName, opt.User, opt.Password, opt.Port = input.HostName, input.User, input.Password, port
@@ -313,22 +344,25 @@ func (s *Hosts) UpdateHost(input UpdateHostInput) (string, error) {
 	if opt.HostKeyAlgos == "" {
 		opt.HostKeyAlgos, err = sshconfig.KnownHostAlgorithms(opt.HostName, opt.Port, keyAlias)
 		if err != nil {
-			return "", err
+			return HostSaveResult{}, err
 		}
 	}
 	var hostKey observedHostKey
 	opt.HostKeyCheck = hostKey.capture
 	verifyMsg, err := s.verifyHostEdit(opt, credentialsChanged)
 	if err != nil {
-		return "", err
+		return HostSaveResult{}, err
 	}
 	if hostKey.key == nil {
-		return "", fmt.Errorf("SSH 连接未返回主机公钥")
+		return HostSaveResult{}, fmt.Errorf("SSH 连接未返回主机公钥")
 	}
 
-	repaired, err := sshconfig.WithCheckedHostKey(opt.HostName, opt.Port, keyAlias, hostKey.key, func() error {
+	commit := func() error {
 		if a.panelStore != nil {
-			return a.mutateRegisteredHost("", func(state *panelstore.State) error {
+			return a.saveRegisteredHost(input.NewName, &result, func(state *panelstore.State) error {
+				if err := opt.CheckCurrent(); err != nil {
+					return err
+				}
 				for _, host := range state.Hosts {
 					if host.Alias == input.NewName && input.NewName != input.Name {
 						return fmt.Errorf("别名 %s 已存在", input.NewName)
@@ -349,9 +383,12 @@ func (s *Hosts) UpdateHost(input UpdateHostInput) (string, error) {
 			})
 		}
 		return sshconfig.UpdateHostEndpoint(input.Name, input.NewName, input.HostName, input.User, port)
+	}
+	repaired, err := sshconfig.WithCheckedHostKey(opt.HostName, opt.Port, keyAlias, hostKey.key, func() error {
+		return s.withHostNotificationRename(input.Name, input.NewName, isSameTarget, commit)
 	})
 	if err != nil {
-		return "", err
+		return HostSaveResult{}, err
 	}
 	if input.NewName != input.Name {
 		s.syncRenamedHost(input.Name, input.NewName)
@@ -372,7 +409,12 @@ func (s *Hosts) UpdateHost(input UpdateHostInput) (string, error) {
 		}
 		verifyMsg += "已更新本机 SSH 主机指纹"
 	}
-	return verifyMsg, nil
+	if a.panelStore == nil {
+		saved, _ := a.connectOptionFor(input.NewName)
+		result.ConnectionID = saved.ConnectionID
+	}
+	result.Message = verifyMsg
+	return result, nil
 }
 
 func (s *Hosts) verifyHostEdit(opt sshd.ConnectOption, credentialsChanged bool) (string, error) {
@@ -411,16 +453,17 @@ func (k *observedHostKey) capture(_ string, _ net.Addr, key ssh.PublicKey) error
 }
 
 // GetHostPassword 读取本机已保存的主机密码（供编辑弹窗预填；未保存则空串）
-func (s *Hosts) GetHostPassword(name string) (string, error) {
+func (s *Hosts) GetHostPassword(name, connectionID string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", fmt.Errorf("主机别名不能为空")
 	}
+	opt, err := (*App)(s).checkedConnection(name, connectionID)
+	if err != nil {
+		return "", err
+	}
 	if (*App)(s).panelStore != nil {
-		if h, ok := (*App)(s).panelStore.GetHost(name); ok {
-			return h.Password, nil
-		}
-		return "", nil
+		return opt.Password, nil
 	}
 	if s.hostMeta == nil {
 		return "", nil
@@ -434,7 +477,7 @@ func (s *Hosts) FormatHostInfo(name string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("主机别名不能为空")
 	}
-	hosts, err := s.ListHostsAll()
+	hosts, err := s.listHostsAll()
 	if err != nil {
 		return "", fmt.Errorf("读取 ssh config 失败: %w", err)
 	}
@@ -466,12 +509,16 @@ func (s *Hosts) FormatHostInfo(name string) (string, error) {
 }
 
 // DeleteHost 删除主机别名、本机 OpenSSH 配置和主机指纹，并清理分组引用与连接池。
-func (s *Hosts) DeleteHost(name string) error {
+func (s *Hosts) DeleteHost(name, connectionID string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return fmt.Errorf("主机别名不能为空")
 	}
 	a := (*App)(s)
+	opt, err := a.checkedConnection(name, connectionID)
+	if err != nil {
+		return err
+	}
 	if a.panelStore != nil {
 		host, ok := a.panelStore.GetHost(name)
 		if !ok {
@@ -480,6 +527,9 @@ func (s *Hosts) DeleteHost(name string) error {
 		keyAlias := hostKeyAlias(host)
 		err := sshconfig.WithKnownHostKey(host.HostName, host.Port, keyAlias, nil, func() error {
 			return a.mutateRegisteredHost(name, func(state *panelstore.State) error {
+				if err := opt.CheckCurrent(); err != nil {
+					return err
+				}
 				found := false
 				out := state.Hosts[:0]
 				for _, h := range state.Hosts {
@@ -503,15 +553,11 @@ func (s *Hosts) DeleteHost(name string) error {
 			return err
 		}
 	} else {
-		host, err := a.connectOptionFor(name)
-		if err != nil {
-			return err
-		}
-		address := host.HostName
+		address := opt.HostName
 		if address == "" {
 			address = name
 		}
-		if err := sshconfig.WithKnownHostKey(address, host.Port, "", nil, func() error {
+		if err := sshconfig.WithKnownHostKey(address, opt.Port, "", nil, func() error {
 			return sshconfig.DeleteHost(name)
 		}); err != nil {
 			return err

@@ -3,11 +3,14 @@ package certnotify
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+
+	"andrew/internal/regularfile"
 )
 
 // Sent 某一天里某个通知已经送到的频道。没送成的下一次轮询只补那一路。
@@ -20,6 +23,7 @@ type Sent struct {
 // Cursor 某台主机已经处理过的扫描日，以及仍在催的域名。
 // PartialDate 有值表示这一天还有频道没送完，AppliedDate 先不动。
 type Cursor struct {
+	Target      string   `json:"target,omitempty"`
 	AppliedDate string   `json:"appliedDate"`
 	Nagging     []string `json:"nagging"`
 	PartialDate string   `json:"partialDate"`
@@ -61,6 +65,30 @@ func NewStore(appName string) (*Store, error) {
 	return s, nil
 }
 
+// BindTargets 只在启动时补齐旧版本没有的目标标识，整份记录只写一次。
+func (s *Store) BindTargets(target func(string) string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var next map[string]Cursor
+	for host, c := range s.hosts {
+		if c.Target != "" {
+			continue
+		}
+		if next == nil {
+			next = maps.Clone(s.hosts)
+		}
+		c.Target = target(host)
+		if c.Target == "" {
+			c.Target = "unknown"
+		}
+		next[host] = c
+	}
+	if next == nil {
+		return nil
+	}
+	return s.saveLocked(next)
+}
+
 // Get 返回该主机的游标副本。没有记录时 AppliedDate 为空。
 func (s *Store) Get(host string) Cursor {
 	s.mu.Lock()
@@ -76,8 +104,9 @@ func (s *Store) Commit(host string, c Cursor) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hosts[host] = normalizeCursor(c)
-	return s.saveLocked()
+	next := maps.Clone(s.hosts)
+	next[host] = normalizeCursor(c)
+	return s.saveLocked(next)
 }
 
 // Rename 主机改名时把游标带走。目标名已有游标时合并，不丢掉旧名单。
@@ -93,16 +122,20 @@ func (s *Store) Rename(from, to string) error {
 	if !ok {
 		return nil
 	}
-	delete(s.hosts, from)
-	if dst, exists := s.hosts[to]; exists {
-		s.hosts[to] = mergeCursor(dst, cur)
+	next := maps.Clone(s.hosts)
+	delete(next, from)
+	if dst, exists := next[to]; exists {
+		next[to] = mergeCursor(dst, cur)
 	} else {
-		s.hosts[to] = cur
+		next[to] = cur
 	}
-	return s.saveLocked()
+	return s.saveLocked(next)
 }
 
 func mergeCursor(dst, src Cursor) Cursor {
+	if src.Target != dst.Target {
+		return src
+	}
 	out := dst
 	if src.AppliedDate > out.AppliedDate {
 		out.AppliedDate = src.AppliedDate
@@ -146,20 +179,28 @@ func (s *Store) load() error {
 	return nil
 }
 
-func (s *Store) saveLocked() error {
-	out := fileState{Hosts: map[string]Cursor{}}
-	for host, c := range s.hosts {
-		out.Hosts[host] = cloneCursor(c)
-	}
-	b, err := json.MarshalIndent(out, "", "  ")
+func (s *Store) HasHost(host string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, exists := s.hosts[host]
+	return exists
+}
+
+func (s *Store) saveLocked(next map[string]Cursor) error {
+	b, err := json.MarshalIndent(fileState{Hosts: next}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, b, 0644)
+	if err := regularfile.WritePrivate(s.path, b); err != nil {
+		return err
+	}
+	s.hosts = next
+	return nil
 }
 
 func normalizeCursor(c Cursor) Cursor {
 	return Cursor{
+		Target:      c.Target,
 		AppliedDate: strings.TrimSpace(c.AppliedDate),
 		Nagging:     uniqueStrings(c.Nagging),
 		PartialDate: strings.TrimSpace(c.PartialDate),
@@ -169,6 +210,7 @@ func normalizeCursor(c Cursor) Cursor {
 
 func cloneCursor(c Cursor) Cursor {
 	return Cursor{
+		Target:      c.Target,
 		AppliedDate: c.AppliedDate,
 		Nagging:     append([]string{}, c.Nagging...),
 		PartialDate: c.PartialDate,

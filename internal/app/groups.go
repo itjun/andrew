@@ -85,22 +85,6 @@ func (s *Groups) RenameGroup(id, newName string) (string, error) {
 	return strings.TrimSpace(newName), nil
 }
 
-// MoveGroup 将分组移到新父级；parentID 空表示升为顶层
-func (s *Groups) MoveGroup(id, parentID string) error {
-	if a := (*App)(s); a != nil && a.panelStore != nil {
-		return s.mutatePanelGroups(func(state *panelstore.State) error {
-			return movePanelGroup(state, id, parentID)
-		})
-	}
-	if s.groups == nil {
-		return fmt.Errorf("分组存储未初始化")
-	}
-	if err := s.groups.MoveGroup(id, parentID); err != nil {
-		return err
-	}
-	return s.syncPanelModel()
-}
-
 // ReorderGroups 拖拽排序：按前端给定的同级顺序重排分组 order（依次 0,1,2…）
 func (s *Groups) ReorderGroups(parentID string, orderedIDs []string) error {
 	if a := (*App)(s); a != nil && a.panelStore != nil {
@@ -120,7 +104,8 @@ func (s *Groups) ReorderGroups(parentID string, orderedIDs []string) error {
 // PreviewDeleteGroup 预览级联删除影响（确认对话框用）
 func (s *Groups) PreviewDeleteGroup(id string) (groups.DeleteStats, error) {
 	if a := (*App)(s); a != nil && a.panelStore != nil {
-		return previewPanelGroupDelete(a.panelStore.Snapshot(), id)
+		stats, _, err := s.previewPanelGroupDelete(a.panelStore.Snapshot(), id)
+		return stats, err
 	}
 	if s.groups == nil {
 		return groups.DeleteStats{}, fmt.Errorf("分组存储未初始化")
@@ -129,16 +114,16 @@ func (s *Groups) PreviewDeleteGroup(id string) (groups.DeleteStats, error) {
 }
 
 // DeleteGroup 级联删除分组及其子孙
-func (s *Groups) DeleteGroup(id string) error {
+func (s *Groups) DeleteGroup(id, revision string) error {
 	if a := (*App)(s); a != nil && a.panelStore != nil {
 		return s.mutatePanelGroups(func(state *panelstore.State) error {
-			return deletePanelGroup(state, id)
+			return s.deletePanelGroup(state, id, revision)
 		})
 	}
 	if s.groups == nil {
 		return fmt.Errorf("分组存储未初始化")
 	}
-	if err := s.groups.Delete(id); err != nil {
+	if err := s.groups.DeleteReviewed(id, revision); err != nil {
 		return err
 	}
 	return s.syncPanelModel()
@@ -165,9 +150,17 @@ func (s *Groups) ReorderHosts(groupID string, orderedNames []string) error {
 }
 
 // AssignHost 把主机分配到分组；groupID 为空表示移出所有分组（未分组）
-func (s *Groups) AssignHost(host, groupID string) error {
-	if a := (*App)(s); a != nil && a.panelStore != nil {
+func (s *Groups) AssignHost(host, groupID, connectionID string) error {
+	a := (*App)(s)
+	opt, err := a.checkedConnection(host, connectionID)
+	if err != nil {
+		return err
+	}
+	if a.panelStore != nil {
 		return s.mutatePanelGroups(func(state *panelstore.State) error {
+			if err := opt.CheckCurrent(); err != nil {
+				return err
+			}
 			return assignPanelHost(state, host, groupID)
 		})
 	}
@@ -182,17 +175,6 @@ func (s *Groups) AssignHost(host, groupID string) error {
 		return err
 	}
 	return s.syncPanelModel()
-}
-
-// SubtreeHostNames 返回分组子树内主机名
-func (s *Groups) SubtreeHostNames(id string) []string {
-	if a := (*App)(s); a != nil && a.panelStore != nil {
-		return panelSubtreeHostNames(a.panelStore.Snapshot(), id)
-	}
-	if s.groups == nil {
-		return nil
-	}
-	return s.groups.SubtreeHostNames(id)
 }
 
 // mutatePanelGroups is the single mutation seam for the Panel-backed group
@@ -300,23 +282,6 @@ func renamePanelGroup(state *panelstore.State, id, newName string) error {
 	return nil
 }
 
-func movePanelGroup(state *panelstore.State, id, parentID string) error {
-	id = strings.TrimSpace(id)
-	parentID = strings.TrimSpace(parentID)
-	idx := panelGroupIndex(*state, id)
-	if idx < 0 {
-		return fmt.Errorf("分组 %s 不存在", id)
-	}
-	if parentID != "" {
-		if panelGroupIndex(*state, parentID) < 0 {
-			return fmt.Errorf("父分组 %s 不存在", parentID)
-		}
-		return fmt.Errorf("分组深度不能超过 %d 层", groups.MaxDepth)
-	}
-	state.Groups[idx].ParentID = ""
-	return nil
-}
-
 func reorderPanelGroups(state *panelstore.State, parentID string, orderedIDs []string) error {
 	parentID = strings.TrimSpace(parentID)
 	if parentID != "" && panelGroupIndex(*state, parentID) < 0 {
@@ -366,27 +331,41 @@ func reorderPanelGroups(state *panelstore.State, parentID string, orderedIDs []s
 	return nil
 }
 
-func previewPanelGroupDelete(state panelstore.State, id string) (groups.DeleteStats, error) {
+func (s *Groups) previewPanelGroupDelete(state panelstore.State, id string) (groups.DeleteStats, map[string]bool, error) {
 	id = strings.TrimSpace(id)
 	if panelGroupIndex(state, id) < 0 {
-		return groups.DeleteStats{}, fmt.Errorf("分组 %s 不存在", id)
+		return groups.DeleteStats{}, nil, fmt.Errorf("分组 %s 不存在", id)
 	}
 	ids := panelGroupSubtreeIDs(state, id)
-	hosts := make(map[string]struct{})
-	for _, host := range state.Hosts {
-		if ids[host.GroupID] {
-			hosts[host.Alias] = struct{}{}
+	var targets []groups.Group
+	byID := make(map[string]int, len(ids))
+	for _, group := range state.Groups {
+		if ids[group.ID] {
+			byID[group.ID] = len(targets)
+			targets = append(targets, groups.Group{ID: group.ID, Name: group.Name, ParentID: group.ParentID})
 		}
 	}
-	return groups.DeleteStats{GroupCount: len(ids), HostCount: len(hosts)}, nil
+	for _, host := range state.Hosts {
+		if index, ok := byID[host.GroupID]; ok {
+			// 摘要使用连接版本作为成员标识，防止同一别名已换机却通过旧确认。
+			current, exists := s.panelStore.ResolveHost(host.Alias)
+			if !exists || !current.SameConnection(host) {
+				return groups.DeleteStats{}, nil, fmt.Errorf("分组内容已变化，请重新确认删除。")
+			}
+			targets[index].Hosts = append(targets[index].Hosts, current.ConnectionID)
+		}
+	}
+	return groups.DescribeDeletion(targets), ids, nil
 }
 
-func deletePanelGroup(state *panelstore.State, id string) error {
-	id = strings.TrimSpace(id)
-	if panelGroupIndex(*state, id) < 0 {
-		return fmt.Errorf("分组 %s 不存在", id)
+func (s *Groups) deletePanelGroup(state *panelstore.State, id, revision string) error {
+	stats, ids, err := s.previewPanelGroupDelete(*state, id)
+	if err != nil {
+		return err
 	}
-	ids := panelGroupSubtreeIDs(*state, id)
+	if revision == "" || revision != stats.Revision {
+		return fmt.Errorf("分组内容已变化，请重新确认删除。")
+	}
 	kept := state.Groups[:0]
 	for _, group := range state.Groups {
 		if !ids[group.ID] {
@@ -500,23 +479,6 @@ func assignPanelHost(state *panelstore.State, host, groupID string) error {
 		state.Hosts[hostIndex].Order = maxOrder + 1
 	}
 	return nil
-}
-
-func panelSubtreeHostNames(state panelstore.State, id string) []string {
-	ids := panelGroupSubtreeIDs(state, id)
-	seen := map[string]struct{}{}
-	out := make([]string, 0)
-	for _, host := range state.Hosts {
-		if !ids[host.GroupID] {
-			continue
-		}
-		if _, ok := seen[host.Alias]; ok {
-			continue
-		}
-		seen[host.Alias] = struct{}{}
-		out = append(out, host.Alias)
-	}
-	return out
 }
 
 // syncPanelModel keeps the legacy groups store as a UI compatibility cache,

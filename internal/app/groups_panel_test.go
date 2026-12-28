@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"andrew/internal/panelstore"
@@ -67,5 +68,64 @@ func TestPanelGroupsAsLegacySortsByOrder(t *testing.T) {
 		if got[i].ID != id {
 			t.Fatalf("idx=%d id=%s want %s", i, got[i].ID, id)
 		}
+	}
+}
+
+func TestDeleteGroupRequiresReviewedMembership(t *testing.T) {
+	a := externalRecoveryFixture(t, "Host gateway\n    HostName gateway.example\n    User root\nHost build\n    HostName build.example\n    User root\n    ProxyJump gateway\n")
+	defer a.sshMgr.CloseAll()
+	service := (*Groups)(a)
+	state := a.panelStore.Snapshot()
+	state.Groups = []panelstore.PanelGroup{{ID: "apps", Name: "apps"}}
+	state.Hosts[0].GroupID = "apps"
+	save := func() {
+		t.Helper()
+		if err := a.panelStore.Replace(state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	preview, err := service.PreviewDeleteGroup("apps")
+	if err != nil || preview.HostCount != 1 || preview.GroupCount != 1 {
+		t.Fatalf("预览失败: %+v %v", preview, err)
+	}
+	// 不相关主机的连接变化或当前主机备注变化不应阻止删除。
+	state.Hosts[1].Password = "other-fixture"
+	state.Hosts[0].Note = "备注"
+	save()
+	unchanged, err := service.PreviewDeleteGroup("apps")
+	if err != nil || unchanged.Revision != preview.Revision {
+		t.Fatalf("无关变化使原预览失效: %v", err)
+	}
+	state.Hosts[0].Password = "new-fixture"
+	save()
+	if err := service.DeleteGroup("apps", preview.Revision); err == nil || !strings.Contains(err.Error(), "分组内容已变化") {
+		t.Fatalf("同一别名的连接已变化，不应按旧预览移出分组: %v", err)
+	}
+	preview, err = service.PreviewDeleteGroup("apps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 预览后交换两台主机，分组数和主机数不变。
+	state.Hosts[0].GroupID, state.Hosts[1].GroupID = "", "apps"
+	save()
+	if err := service.DeleteGroup("apps", preview.Revision); err == nil || !strings.Contains(err.Error(), "分组内容已变化") {
+		t.Fatalf("不应按旧预览移除新成员: %v", err)
+	}
+	state.Groups = append(state.Groups, panelstore.PanelGroup{ID: "child", Name: "child", ParentID: "apps"})
+	save()
+	if err := service.DeleteGroup("apps", preview.Revision); err == nil || len(a.panelStore.Snapshot().Groups) != 2 {
+		t.Fatal("不应按旧预览移除新增子组")
+	}
+	current, err := service.PreviewDeleteGroup("apps")
+	if err != nil || current.GroupCount != 2 {
+		t.Fatalf("重新预览失败: %+v %v", current, err)
+	}
+	if err := service.DeleteGroup("apps", current.Revision); err != nil {
+		t.Fatal(err)
+	}
+	after := a.panelStore.Snapshot()
+	if len(after.Groups) != 0 || len(after.Hosts) != 2 || after.Hosts[1].GroupID != "" {
+		t.Fatal("重新确认后应移除分组并保留主机")
 	}
 }

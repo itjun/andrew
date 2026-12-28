@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"andrew/internal/panelstore"
 	"andrew/internal/sshconfig"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
@@ -42,7 +43,7 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 
 	newHostKey, _ := newHostLifecycleSigner(t)
 	oldHostKey, _ := newHostLifecycleSigner(t)
-	addr := startHostLifecycleServer(t, newHostKey, userKey.PublicKey())
+	addr := startHostLifecycleServer(t, newHostKey, userKey.PublicKey(), nil)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +80,12 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 	assertHostLifecycleFile(t, knownHosts2, oldHashed)
 
 	input.Password = "fixture-password"
-	if _, err := service.addHost(input, port); err != nil {
+	added, err := service.addHost(input, port)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if live, _ := a.panelStore.ResolveHost(input.Name); added.ConnectionID == "" || added.ConnectionID != live.ConnectionID {
+		t.Fatal("新增主机应返回本次保存的连接版本")
 	}
 	savedHost, ok := a.panelStore.GetHost(input.Name)
 	if !ok || savedHost.Port != port {
@@ -92,6 +97,24 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 	if out, err := openSSH(); err != nil {
 		t.Fatalf("OpenSSH should accept the registered host key, got %v\n%s", err, out)
 	}
+	// 重新登记期间连接配置已被另一操作替换。登录成功也不能覆盖对方已保存的内容。
+	interleaved := startHostLifecycleServer(t, newHostKey, userKey.PublicKey(), func() error {
+		return a.panelStore.Update(func(state *panelstore.State) error {
+			state.Hosts[0].Password = "other-fixture"
+			return nil
+		})
+	})
+	_, other, err := net.SplitHostPort(interleaved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.addHost(input, other); err == nil || !strings.Contains(err.Error(), "已变化") {
+		t.Fatalf("登记期间连接变更后应停止写入，得到 %v", err)
+	}
+	if saved, _ := a.panelStore.GetHost(input.Name); saved.Password != "other-fixture" || saved.Port != port {
+		t.Fatal("重新登记覆盖了并发保存的主机配置")
+	}
+	assertHostLifecycleFile(t, knownHosts, peer+otherPort+knownhosts.Line([]string{addr}, newHostKey.PublicKey())+"\n")
 	writeTestFile(t, knownHosts, oldShared+otherPort, 0600)
 	input.User = "updated-user"
 	if _, err := service.addHost(input, port); err != nil {
@@ -104,7 +127,8 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 	}
 
 	writeTestFile(t, knownHosts, oldShared+otherPort, 0600)
-	update := UpdateHostInput{Name: input.Name, HostName: host, User: input.User, Password: "wrong", Note: "edited"}
+	live, _ := a.panelStore.ResolveHost(input.Name)
+	update := UpdateHostInput{Name: input.Name, ConnectionID: live.ConnectionID, HostName: host, User: input.User, Password: "wrong", Note: "edited"}
 	if _, err := service.UpdateHost(update); err == nil {
 		t.Fatal("edit accepted an invalid password")
 	}
@@ -113,14 +137,14 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 		t.Fatal("edit persisted its note despite failed authentication")
 	}
 	update.Password = input.Password
-	if message, err := service.UpdateHost(update); err != nil || !strings.Contains(message, "已更新本机 SSH 主机指纹") {
+	if message, err := service.UpdateHost(update); err != nil || !strings.Contains(message.Message, "已更新本机 SSH 主机指纹") {
 		t.Fatalf("note-only edit should repair the host key: %q, %v", message, err)
 	}
 	const healthyNote = "updated with matching fingerprint"
 	update.Note = healthyNote
 	trustedRecord := peer + otherPort + knownhosts.Line([]string{addr}, newHostKey.PublicKey()) + " # keep original comment\n"
 	writeTestFile(t, knownHosts, trustedRecord, 0600)
-	if message, err := service.UpdateHost(update); err != nil || message != "" {
+	if message, err := service.UpdateHost(update); err != nil || message.Message != "" {
 		t.Fatalf("a matching key should be preserved: %q, %v", message, err)
 	}
 	assertHostLifecycleFile(t, knownHosts, trustedRecord)
@@ -132,15 +156,19 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 	}
 
 	nextHostKey, _ := newHostLifecycleSigner(t)
-	nextAddr := startHostLifecycleServer(t, nextHostKey, userKey.PublicKey())
+	nextAddr := startHostLifecycleServer(t, nextHostKey, userKey.PublicKey(), nil)
 	_, nextPort, err := net.SplitHostPort(nextAddr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, knownHosts, trustedRecord+knownhosts.Line([]string{nextAddr}, oldHostKey.PublicKey())+"\n", 0600)
 	update.NewName, update.Port = "debian-renamed", nextPort
-	if message, err := service.UpdateHost(update); err != nil || !strings.Contains(message, "已更新本机 SSH 主机指纹") {
-		t.Fatalf("editing the port should repair the key at the new endpoint: %q, %v", message, err)
+	edited, err := service.UpdateHost(update)
+	if err != nil || !strings.Contains(edited.Message, "已更新本机 SSH 主机指纹") {
+		t.Fatalf("editing the port should repair the key at the new endpoint: %q, %v", edited, err)
+	}
+	if live, _ := a.panelStore.ResolveHost(update.NewName); edited.ConnectionID == update.ConnectionID || edited.ConnectionID != live.ConnectionID {
+		t.Fatal("改名并修改端口后应返回新连接版本")
 	}
 	assertHostLifecycleFile(t, knownHosts, trustedRecord+knownhosts.Line([]string{nextAddr}, nextHostKey.PublicKey())+"\n")
 	if saved, ok := a.panelStore.GetHost(update.NewName); !ok || saved.Port != nextPort {
@@ -154,7 +182,8 @@ func TestHostRegistrationAndDeletionManageOpenSSHKeys(t *testing.T) {
 	if out, err := openSSH(); err != nil {
 		t.Fatalf("OpenSSH rejected the key at the new port, got %v\n%s", err, out)
 	}
-	if err := service.DeleteHost(update.NewName); err != nil {
+	live, _ = a.panelStore.ResolveHost(update.NewName)
+	if err := service.DeleteHost(update.NewName, live.ConnectionID); err != nil {
 		t.Fatal(err)
 	}
 	assertHostLifecycleFile(t, knownHosts, trustedRecord)
@@ -196,12 +225,15 @@ func newHostLifecycleSigner(t *testing.T) (ssh.Signer, ed25519.PrivateKey) {
 	return signer, key
 }
 
-func startHostLifecycleServer(t *testing.T, hostKey ssh.Signer, userKey ssh.PublicKey) string {
+func startHostLifecycleServer(t *testing.T, hostKey ssh.Signer, userKey ssh.PublicKey, onAuth func() error) string {
 	t.Helper()
 	config := &ssh.ServerConfig{
 		PasswordCallback: func(_ ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 			if string(password) != "fixture-password" {
 				return nil, fmt.Errorf("wrong fixture password")
+			}
+			if onAuth != nil {
+				return nil, onAuth()
 			}
 			return nil, nil
 		},
