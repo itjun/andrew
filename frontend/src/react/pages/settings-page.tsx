@@ -162,7 +162,7 @@ export function SettingsPage() {
                 checked={launchAtLogin.data?.enabled ?? true}
                 disabled={!launchAtLogin.data?.supported || launchAtLogin.isError}
                 loading={launchAtLogin.isPending || isChangingStartup}
-                onChange={savePreference}
+                onCheckedChange={savePreference}
               />
               {launchAtLogin.isError || (launchAtLogin.data?.supported && launchAtLogin.data.reason) ? (
                 <Button size="sm" disabled={launchAtLogin.isFetching || isChangingStartup} onClick={() => void launchAtLogin.refetch()}>
@@ -340,7 +340,7 @@ function UpdateSettingRows() {
         <Switch
           checked={state?.autoCheck ?? true}
           disabled={!state?.enabled}
-          onChange={(on) => void api.setUpdateAutoCheck(on)}
+          onCheckedChange={(on) => void api.setUpdateAutoCheck(on)}
           aria-label="自动检查更新"
         />
       </SettingRow>

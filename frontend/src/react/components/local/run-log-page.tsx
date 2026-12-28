@@ -20,6 +20,7 @@ import {
 import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { cn } from "@/react/lib/utils";
+import { sizingRows } from "@/react/lib/virtual-range";
 import { formatErr } from "@/utils/format";
 
 const sessionKey = ["app-sessions"];
@@ -56,14 +57,9 @@ export function RunLogPage() {
   const log = useMemo(() => buildRunLog(query.data ?? [], range, today), [query.data, range, today]);
   const { current, inRange } = log;
   // 让表格始终能按最宽的版本和时长排版，避免滚动时列宽变化。
-  const sizingRows = useMemo(() => {
-    let version = 0;
-    let duration = 0;
-    inRange.forEach((item, index) => {
-      if (item.version.length > inRange[version].version.length) version = index;
-      if (item.durationMs > inRange[duration].durationMs) duration = index;
-    });
-    return [0, version, duration];
+  const samples = useMemo(() => {
+    const widest = sizingRows(inRange, item => [item.version, item.durationMs]);
+    return widest && [0, ...widest];
   }, [inRange]);
   const { summary, extraMs, days } = log.at(now);
 
@@ -163,7 +159,7 @@ export function RunLogPage() {
                 <TableHead className={TH}>版本</TableHead>
               </TableRow>
             </TableHeader>
-            <VirtualTableBody rows={inRange} colSpan={6} keepMounted={sizingRows} empty={<EmptyRow colSpan={6} />}>
+            <VirtualTableBody rows={inRange} colSpan={6} keepMounted={samples} empty={<EmptyRow colSpan={6} />}>
               {(e, index, measure) => (
                 <TableRow {...measure} key={e.id} className="h-table-row border-b border-line">
                   <TableCell className="px-2 text-center font-mono text-xs tabular-nums text-muted">

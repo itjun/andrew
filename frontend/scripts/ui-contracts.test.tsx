@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup as render } from "react-dom/server";
+import { StatusLed } from "../src/react/components/notify/incident-detail";
+import type { Incident } from "../src/react/lib/alert-incidents";
 import { Badge } from "../src/react/components/ui/badge";
 import { Button } from "../src/react/components/ui/button";
 import { Card } from "../src/react/components/ui/card";
@@ -59,7 +61,7 @@ test("多选框保留可提交的原生值与半选提示，忙碌开关禁用�
   expect(html).toContain('value="example"');
   expect(html).toContain('aria-checked="mixed"');
   expect(html).not.toContain(' checked=""');
-  const busy = render(<Switch checked loading onChange={() => {}}>自动刷新</Switch>);
+  const busy = render(<Switch checked loading onCheckedChange={() => {}}>自动刷新</Switch>);
   const control = busy.match(/<button[^>]*>/)?.[0] || "";
   for (const attr of ['role="switch"', 'aria-checked="true"', 'aria-busy="true"', 'disabled=""']) expect(control).toContain(attr);
 });
@@ -139,4 +141,23 @@ test("从消息定位到订阅时，主机和指标标签在可聚焦的复选�
   expect(control).toContain('role="checkbox"');
   expect(control).toContain('aria-label="demo diskIO"');
   expect(control).not.toContain("disabled");
+});
+
+test("消息状态用色块和文字同时表达，恢复后的历史等级不覆盖恢复状态", () => {
+  const incident: Incident = {
+    id: "a", host: "web", kind: "cpu", service: "", status: "active", level: "danger",
+    startAt: 1, lastAt: 1, endAt: 0, unread: true, repeats: [], channels: [], eventIds: ["a"],
+  };
+  for (const [props, label, tone] of [
+    [{}, "进行中", "bg-danger"],
+    [{ level: "warn" }, "进行中", "bg-warn"],
+    [{ status: "resolved" }, "已回落", "bg-success"],
+    [{ status: "unclosed" }, "未记录恢复", "bg-line-strong"],
+    [{ status: "notice", kind: "cert" }, "到期提醒", "bg-warn"],
+  ] as const) {
+    const html = render(<StatusLed inc={{ ...incident, ...props }} />);
+    expect(html).toContain(label);
+    expect(html).toContain(tone);
+    expect(html).toContain("size-2");
+  }
 });

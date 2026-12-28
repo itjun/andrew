@@ -34,15 +34,11 @@ type Side = 0 | 1;
 export function DateRangePicker({
   value,
   onChange,
-  disabled = false,
-  className,
 }: {
   value: DateRangeValue;
   onChange: (next: DateRangeValue) => void;
-  disabled?: boolean;
-  className?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<[Date | null, Date | null]>([null, null]);
   const [side, setSide] = useState<Side>(0);
   const [viewMonth, setViewMonth] = useState(() => defaultDateLib.startOfMonth(new Date()));
@@ -54,12 +50,11 @@ export function DateRangePicker({
   const end = parseValue(value[1]);
 
   function openPanel() {
-    if (disabled) return;
     setDraft([start, end]);
     setSide(0);
     setViewMonth(defaultDateLib.startOfMonth(start ?? new Date()));
     setHoverDay(null);
-    setOpen(true);
+    setIsOpen(true);
   }
 
   /** 把某一侧的日期部分换成 day，时间部分沿用该侧已有值，没有就 00:00 */
@@ -106,31 +101,29 @@ export function DateRangePicker({
       [a, b] = [b, a];
     }
     onChange([formatValue(a), formatValue(b)]);
-    setOpen(false);
+    setIsOpen(false);
   }
 
-  const canConfirm = draft[0] !== null && draft[1] !== null;
+  const isConfirmable = draft[0] !== null && draft[1] !== null;
 
   return (
     <>
       <Button
         ref={triggerRef}
         variant="field"
-        disabled={disabled}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={isOpen}
         onClick={(event) => {
           isKeyboard.current = event.detail === 0;
-          if (open) {
-            setOpen(false);
+          if (isOpen) {
+            setIsOpen(false);
           } else {
             openPanel();
           }
         }}
         className={cn(
-          "inline-flex h-8 items-center gap-2 pl-3 pr-2 disabled:text-muted",
-          open && "motion-field-active",
-          className,
+          "inline-flex h-8 items-center gap-2 pl-3 pr-2",
+          isOpen && "motion-field-active",
         )}
       >
         <span className="font-mono tabular-nums">
@@ -141,7 +134,7 @@ export function DateRangePicker({
         <Calendar aria-hidden className="size-4 shrink-0 text-muted" strokeWidth={1.5} />
       </Button>
 
-      <Popup open={open} onOpenAutoFocus={e => { if (!isKeyboard.current) e.preventDefault(); }} anchorRef={triggerRef} onClose={() => setOpen(false)} className="p-3">
+      <Popup open={isOpen} onOpenAutoFocus={e => { if (!isKeyboard.current) e.preventDefault(); }} anchorRef={triggerRef} onClose={() => setIsOpen(false)} className="p-3">
         <div className="mb-3 flex gap-2">
           <SideField
             label="开始时间"
@@ -198,7 +191,7 @@ export function DateRangePicker({
           >
             此刻
           </Button>
-          <Button variant="primary" size="sm" disabled={!canConfirm} onClick={confirm}>
+          <Button variant="primary" size="sm" disabled={!isConfirmable} onClick={confirm}>
             确定
           </Button>
         </div>

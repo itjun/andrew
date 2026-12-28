@@ -96,7 +96,7 @@ function PaletteMiniature({ colors }: { colors: ColorTokens }) {
           <span className="h-1 bg-line-strong" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[5px] bg-surface p-1.5 text-ink">
-          <span className="flex items-center justify-between text-[10px] leading-4 font-semibold whitespace-nowrap">
+          <span className="flex items-center justify-between text-xs leading-4 font-semibold whitespace-nowrap">
             概览<span className="h-[7px] w-4 rounded-tag bg-primary" />
           </span>
         </span>

@@ -1,7 +1,9 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { api } from "@/api";
+import { Notice } from "@/react/components/page";
+import { formatErr } from "@/utils/format";
 import { Card, CardContent } from "@/react/components/ui/card";
 import { Badge } from "@/react/components/ui/badge";
 import { cn } from "@/react/lib/utils";
@@ -145,11 +147,13 @@ function WecomCard({ row }: { row: PreviewRow }) {
   const markdown = useQuery({
     queryKey: ["wecom-preview", payload],
     queryFn: () => api.previewHostAlertMarkdown(payload),
-    placeholderData: keepPreviousData,
+    networkMode: "always", retry: false, staleTime: Infinity,
   });
   return (
     <Card variant="plain" className="h-full rounded-panel bg-raised p-3">
-      <WecomMarkdown text={markdown.data || ""} />
+      {markdown.isError ? <Notice text={formatErr(markdown.error)} /> :
+        markdown.isPending ? <p className="text-xs text-muted">正在生成预览…</p> :
+          <WecomMarkdown text={markdown.data} />}
     </Card>
   );
 }
@@ -164,7 +168,7 @@ const WECOM_COLOR: Record<string, string> = {
 /** 企微群机器人 markdown 的一个子集：### 标题、<font color>、>引用行 */
 function WecomMarkdown({ text }: { text: string }) {
   const rows = text.split("\n").filter((line) => line.trim());
-  if (!rows.length) return <p className="text-xs text-muted">正在生成预览…</p>;
+  if (!rows.length) return <Notice text="未能生成预览" />;
   return (
     <div className="flex flex-col gap-0.5 text-xs leading-5">
       {rows.map((row, index) => {

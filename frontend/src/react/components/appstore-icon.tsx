@@ -4,7 +4,6 @@
  * Java 取自 Devicons 经典咖啡杯（Simple Icons 已下架 java，OpenJDK 图标像房子，易误认）。
  * 属彩色识别图标，见 docs/design/specification.md §6 / §9。
  */
-import { cn } from "@/react/lib/utils";
 
 type IconLayer = { color: string; path: string };
 
@@ -89,21 +88,16 @@ const ICONS: Record<string, IconMeta> = {
 export function AppStoreIcon({
   id,
   size = 24,
-  className,
 }: {
   id: string;
   size?: number;
-  className?: string;
 }) {
   const meta = ICONS[id];
   if (!meta) {
     return (
       <span
         aria-hidden
-        className={cn(
-          "inline-flex shrink-0 items-center justify-center rounded-control bg-raised text-xs font-semibold text-muted",
-          className,
-        )}
+        className="inline-flex shrink-0 items-center justify-center rounded-control bg-raised text-xs font-semibold text-muted"
         style={{ width: size, height: size }}
       >
         {id.slice(0, 1).toUpperCase()}
@@ -116,7 +110,7 @@ export function AppStoreIcon({
       viewBox={meta.viewBox ?? "0 0 24 24"}
       width={size}
       height={size}
-      className={cn("shrink-0", className)}
+      className="shrink-0"
     >
       {meta.layers.map((layer, index) => (
         <path key={index} fill={layer.color} d={layer.path} />

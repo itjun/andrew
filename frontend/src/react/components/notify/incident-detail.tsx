@@ -1,11 +1,6 @@
-import {
-  CircleCheck,
-  CircleHelp,
-  TriangleAlert,
-} from "lucide-react";
 import { Button } from "@/react/components/ui/button";
 import { Meter } from "@/react/components/ui/meter";
-import { Badge, type BadgeTone } from "@/react/components/ui/badge";
+import { Badge } from "@/react/components/ui/badge";
 import {
   formatClock,
   formatDateTime,
@@ -31,7 +26,15 @@ const CHANNEL_LABEL: Record<string, string> = {
 
 const CHANNEL_ORDER = ["system", "inApp", "wecom"];
 
-function statusTone(inc: Incident): BadgeTone {
+const indicatorColors = {
+  ok: "bg-success",
+  warn: "bg-warn",
+  danger: "bg-danger",
+  neutral: "bg-line-strong",
+  idle: "border border-line-strong",
+};
+
+function statusTone(inc: Incident) {
   switch (inc.status) {
     case "active":
       return inc.level === "warn" ? "warn" : "danger";
@@ -54,36 +57,13 @@ export function LevelTag({ inc }: { inc: Incident }) {
   );
 }
 
-/** 状态图标与文字同时表达告警、恢复和缺少恢复记录。 */
-export function StatusLed({
-  inc,
-  className,
-}: {
-  inc: Incident;
-  className?: string;
-}) {
-  const tone = statusTone(inc);
-  const Icon =
-    tone === "ok"
-      ? CircleCheck
-      : tone === "neutral"
-        ? CircleHelp
-        : TriangleAlert;
-  const color =
-    tone === "ok"
-      ? "text-success"
-      : tone === "danger"
-        ? "text-danger"
-        : tone === "warn"
-          ? "text-warn"
-          : "text-muted";
+/** 色块旁保留状态文字，未记录恢复和仍在等待分开表示。 */
+export function StatusLed({ inc }: { inc: Incident }) {
   return (
-    <Icon
-      aria-hidden
-      size={16}
-      strokeWidth={1.5}
-      className={cn("shrink-0", color, className)}
-    />
+    <span className="inline-flex shrink-0 items-center gap-2 text-xs">
+      <span aria-hidden className={cn("size-2 rounded-tag", indicatorColors[statusTone(inc)])} />
+      {statusLabel(inc)}
+    </span>
   );
 }
 
@@ -220,19 +200,11 @@ export function IncidentDetail({
 }
 
 function recentSummary(inc: Incident): string {
-  if (inc.kind === "cert") return inc.down?.detail || inc.down?.title || statusLabel(inc);
-  if (isAppKind(inc.kind)) {
-    const reason = inc.down?.value || "";
-    const dur = inc.endAt
-      ? `，${formatDuration(inc.endAt - inc.startAt)}后恢复`
-      : "";
-    return `${reason || statusLabel(inc)}${dur}`;
-  }
-  const peak = inc.up?.peak || inc.down?.value || "";
-  const dur = inc.endAt
-    ? `，持续 ${formatDuration(inc.endAt - inc.startAt)}`
-    : `，${statusLabel(inc)}`;
-  return `${peak ? `峰值 ${peak}` : statusLabel(inc)}${dur}`;
+  if (inc.kind === "cert") return inc.down?.detail || inc.down?.title || "";
+  const peak = inc.up?.peak || inc.down?.value;
+  const value = isAppKind(inc.kind) ? inc.down?.value : peak ? `峰值 ${peak}` : "";
+  const duration = inc.endAt ? `持续 ${formatDuration(inc.endAt - inc.startAt)}` : "";
+  return [value, duration].filter(Boolean).join("，");
 }
 
 /** 唯一的「大数字」：峰值（未回落时为触发值）+ LED 分段条 */
@@ -325,7 +297,7 @@ function NoticeBody({ incident }: { incident: Incident }) {
   );
 }
 
-type StepTone = "danger" | "warn" | "ok" | "idle";
+type StepTone = keyof typeof indicatorColors;
 
 function firstStepLabel(incident: Incident, app: boolean): string {
   if (app) return "探活异常";
@@ -398,7 +370,7 @@ function Timeline({ incident, app }: { incident: Incident; app: boolean }) {
     steps.push({
       label: incident.status === "active" ? "等待回落" : "没有回落记录",
       valueLabel: "",
-      tone: "idle",
+      tone: incident.status === "active" ? "idle" : "neutral",
     });
   }
   return (
@@ -410,13 +382,7 @@ function Timeline({ incident, app }: { incident: Incident; app: boolean }) {
             <div className="flex w-2 flex-col items-center">
               <span
                 aria-hidden
-                className={cn(
-                  "mt-2 inline-block size-2 shrink-0 rounded-tag",
-                  step.tone === "danger" && "bg-danger",
-                  step.tone === "warn" && "bg-warn",
-                  step.tone === "ok" && "bg-success",
-                  step.tone === "idle" && "border border-line-strong",
-                )}
+                className={cn("mt-2 inline-block size-2 shrink-0 rounded-tag", indicatorColors[step.tone])}
               />
               {index < steps.length - 1 ? (
                 <span aria-hidden className="w-px flex-1 bg-line" />

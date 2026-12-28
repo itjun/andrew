@@ -8,18 +8,16 @@ type SwitchProps = Omit<ComponentProps<typeof SwitchPrimitive.Root>, "onChange" 
   checked: boolean;
   loading?: boolean;
   children?: ReactNode;
-  onChange?: (checked: boolean) => void;
 };
 
 export function Switch({
-  checked, onChange, onCheckedChange, disabled = false, loading = false, className, children, ...props
+  checked, disabled = false, loading = false, className, children, ...props
 }: SwitchProps) {
   const isInactive = disabled || loading;
   const control = (
     <SwitchPrimitive.Root
       data-slot="switch"
       checked={checked}
-      onCheckedChange={onCheckedChange ?? onChange}
       aria-busy={loading || undefined}
       disabled={isInactive}
       className={cn(

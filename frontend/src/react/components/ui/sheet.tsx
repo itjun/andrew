@@ -36,7 +36,7 @@ export function SheetPanel({
       exit={{ opacity: 0, x: "100%", transition: { duration, ease: [0.82, 0, 1, 0.9] } }}
       className={cn(
         "relative z-10 flex flex-col",
-        variant === "dock" && "edit-dock h-full min-h-0 w-[380px] shrink-0 overflow-hidden border-l border-line bg-surface",
+        variant === "dock" && "h-full min-h-0 w-[380px] shrink-0 overflow-hidden border-l border-line bg-surface",
         className,
       )}
       {...props}

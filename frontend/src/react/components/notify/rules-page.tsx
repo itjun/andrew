@@ -286,7 +286,7 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                 </div>
                 <Switch
                   checked={settings.alertContentKinds.includes("app")}
-                  onChange={(checked) =>
+                  onCheckedChange={(checked) =>
                     toggleNotifyKind("app", checked, settings.alertContentKinds)
                   }
                 >
@@ -315,7 +315,7 @@ export function NotifyRulesPage({ source }: { source: NotifySource }) {
                 </div>
                 <Switch
                   checked={settings.alertContentKinds.includes("cert")}
-                  onChange={(checked) =>
+                  onCheckedChange={(checked) =>
                     toggleNotifyKind(
                       "cert",
                       checked,

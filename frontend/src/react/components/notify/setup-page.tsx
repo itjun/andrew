@@ -399,7 +399,7 @@ export function SetupPage() {
           <div>
             <Switch
               checked={settings.notifyRecoverEnabled}
-              onChange={(notifyRecoverEnabled) =>
+              onCheckedChange={(notifyRecoverEnabled) =>
                 updateSettings({ notifyRecoverEnabled })
               }
             >
@@ -447,7 +447,7 @@ function ChannelSwitch({ label, isChecked, isDisabled, onChange }: {
         aria-label={label}
         checked={isChecked}
         disabled={isDisabled}
-        onChange={onChange}
+        onCheckedChange={onChange}
         className="[&>span:last-child]:absolute [&>span:last-child]:size-px [&>span:last-child]:overflow-hidden [&>span:last-child]:[clip-path:inset(50%)]"
       >
         {label}

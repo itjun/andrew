@@ -157,7 +157,7 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
             可用 <b>{v.total ? bytes(v.avail) : "—"}</b>
           </span>
         </div>
-        <div className="h-[9px] mt-2.5 bg-raised rounded-[8px] overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
+        <div className="h-[9px] mt-2.5 bg-raised rounded-control overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
           <div className="flex h-full items-center bg-line-strong" style={{ width: ratio(v.used) }}>
             {tree?.children?.map((n) => (
               <i
