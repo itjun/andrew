@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { capture } from "./interaction-requests.mjs";
 
 async function replaceConnection(page, host) {
-  await page.evaluate(name => {
+  const previous = await page.evaluate(name => {
+    const reads = document.documentElement.dataset.hostReads;
     window.dispatchEvent(new CustomEvent("qa-replace-connection", { detail: name }));
     window._wails.dispatchWailsEvent({ name: "panel-config-imported", data: null });
+    return reads;
   }, host);
+  await page.waitForFunction(reads => document.documentElement.dataset.hostReads !== reads, previous);
 }
 
 async function openRack(page, origin, theme, flags) {
@@ -260,6 +263,217 @@ export async function checkGroupDeletion(page, origin, theme) {
   assert.deepEqual(await page.locator("[data-drop-group][data-group-sortable]").evaluateAll(items => items.map(item => item.dataset.groupSortable)),
     ["new-dev", "apps"], "关闭弹窗后刷新仍须把改名分组留在原位");
   assert.deepEqual(requests.calls.slice(index), [["修改分组", "new-dev"]]);
+
+  await openRack(page, origin, theme, "deletion");
+  const start = requests.calls.length;
+  await firstHost.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "删除", exact: true }).click();
+  await confirm.click();
+  const pending = await requests.at(start);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("qa-replace-connection", { detail: "dev-build" })));
+  pending.reject(new Error("模拟删除超时"));
+  await page.getByText(/主机连接已变化/).first().waitFor();
+  await confirm.waitFor({ state: "detached" });
+  assert.deepEqual(requests.calls.slice(start), [["删除主机", "dev-build"]], "不能重试到更换后的主机");
+
+  const before = requests.calls.length;
+  await preview("apps");
+  (await requests.at(before)).resolve();
+  await confirm.click();
+  const deleteGroup = await requests.at(before + 1);
+  await page.evaluate(() => window.dispatchEvent(new Event("qa-change-child")));
+  deleteGroup.reject(new Error("模拟删除超时"));
+  const check = await requests.at(before + 2);
+  check.resolve();
+  if (check.args[0] === "排序") (await requests.at(before + 3)).resolve();
+  await page.getByText(/分组内容已变化/).waitFor();
+  await confirm.waitFor({ state: "detached" });
+  assert.deepEqual(requests.calls.slice(before).filter(([op]) => op !== "排序"),
+    [["预览", "apps"], ["删除", "apps"], ["预览", "apps"]], "重试先核对子树，不得追加删除新分组");
+}
+
+export async function checkHostSwitch(page, origin, theme) {
+  const initial = page.viewportSize();
+  const url = origin + "/scripts/host-shortcuts-qa.html?theme=" + theme;
+  const grid = page.getByRole("listbox", { name: "已打开的主机" });
+  const open = async () => {
+    await page.mouse.move(1, 1);
+    await page.keyboard.down("Control");
+    await page.keyboard.press("Tab");
+    await grid.waitFor();
+  };
+  const cancel = async () => {
+    await page.keyboard.press("Escape");
+    await page.keyboard.up("Control");
+    await grid.waitFor({ state: "detached" });
+  };
+  const check = async index => {
+    const selected = grid.getByRole("option", { selected: true });
+    await selected.and(page.locator(`[aria-posinset="${index}"]`)).waitFor();
+    await page.waitForFunction(node => {
+      const item = document.getElementById(node.getAttribute("aria-activedescendant"));
+      if (!item || item.getAttribute("aria-selected") !== "true") return false;
+      const view = node.getBoundingClientRect(), card = item.getBoundingClientRect();
+      return card.top >= view.top - 1 && card.bottom <= view.bottom + 1;
+    }, await grid.elementHandle());
+    assert.equal(await selected.getAttribute("aria-setsize"), "192");
+    assert(await grid.getByRole("option").count() < 48, "长列表只挂载窗口和焦点附近的卡片");
+  };
+  await page.setViewportSize({ width: 1320, height: 840 });
+  await page.goto(url + "&fleet=192&all");
+  await page.getByRole("tab", { name: "磁盘", exact: true }).waitFor();
+  await open();
+  await check(3);
+  for (const [width, columns] of [[1320, 3], [580, 2], [385, 1]]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.waitForFunction(({ node, columns }) =>
+      getComputedStyle(node).gridTemplateColumns.split(" ").length === columns,
+      { node: await grid.elementHandle(), columns });
+    await page.keyboard.press("End");
+    await check(192);
+    await page.keyboard.press("ArrowUp");
+    await check(192 - columns);
+    await page.keyboard.press("Home");
+    await check(1);
+  }
+  await page.keyboard.up("Control");
+  await grid.waitFor({ state: "detached" });
+  await page.locator('.workspace-sidebar [aria-current="page"]').filter({ hasText: "dev-build" }).waitFor();
+  await page.setViewportSize(initial);
+
+  await page.goto(url + "&apps");
+  await page.getByText("test-ops", { exact: true }).first().waitFor();
+  await open();
+  const card = grid.getByRole("option", { name: /^app-main / });
+  await card.locator('iframe[srcdoc*="test-ops"]').waitFor({ state: "attached" });
+  await cancel();
+  await page.locator(".workspace-sidebar").getByText("app-raven", { exact: true }).click();
+  await page.locator('.workspace-sidebar [aria-current="page"]').filter({ hasText: "app-raven" }).waitFor();
+  await replaceConnection(page, "app-main");
+  await open();
+  await card.waitFor();
+  // 切换足够快时可能已生成新连接的缩略图，只禁止复用旧内容。
+  assert.equal(await card.locator('iframe[srcdoc*="test-ops"]').count(), 0, "同名新主机不能显示旧连接的缩略图");
+  await cancel();
+  await page.locator(".workspace-sidebar").getByText("app-main", { exact: true }).click();
+  await page.getByText("new-ops", { exact: true }).first().waitFor();
+
+  const logs = await capture(page, "readServiceLog");
+  await page.goto(url + "&apps&appLogs");
+  await page.getByText("test-ops", { exact: true }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "应用日志" }).click();
+  const oldLog = await logs.at(0);
+  await replaceConnection(page, "app-main");
+  await page.getByText("new-ops", { exact: true }).first().waitFor();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  oldLog.resolve({ content: "OLDHOST", processStart: "old", source: "test-ops.log" });
+  assert.equal(logs.calls.length, 1, "换机瞬间不能把原服务的路径送到新主机");
+  await page.getByText("new-ops", { exact: true }).first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "应用日志" }).click();
+  const newLog = await logs.at(1);
+  assert.equal(newLog.args[1].jarPath, "/demo/new-ops.jar");
+  newLog.resolve({ content: "NEWHOST", processStart: "new", source: "new-ops.log" });
+  await page.getByRole("dialog").getByText(/NEWHOST/).first().waitFor();
+  assert.doesNotMatch(await page.getByRole("dialog").innerText(), /OLDHOST/);
+
+  const reads = await capture(page, "readHostTool");
+  for (const tool of ["hosts", "logs", "apt", "disk"]) {
+    const index = reads.calls.length;
+    await page.goto(url + "&readTool=" + tool);
+    const before = await reads.at(index);
+    const isLate = tool === "logs";
+    if (!isLate) {
+      before.resolve("OLDHOST");
+      await page.waitForFunction(() => document.body.innerText.includes("OLDHOST"));
+    }
+    await replaceConnection(page, "app-main");
+    const after = await reads.at(index + 1);
+    assert.equal(after.args[0], "app-main");
+    if (isLate) before.resolve("OLDHOST");
+    await page.waitForFunction(() => !document.body.innerText.includes("OLDHOST"));
+    after.resolve("NEWHOST");
+    await page.waitForFunction(() => document.body.innerText.includes("NEWHOST"));
+    await open();
+    const preview = grid.getByRole("option", { name: /^app-main / });
+    await preview.locator('iframe[srcdoc*="NEWHOST"]').waitFor({ state: "attached" });
+    assert.equal(await preview.locator('iframe[srcdoc*="OLDHOST"]').count(), 0);
+    await cancel();
+  }
+}
+
+export async function checkHostReplacement(page, origin, theme) {
+  const omitHost = async (name) => {
+    await page.evaluate(name => {
+      document.documentElement.dataset.omitHost = name;
+      window._wails.dispatchWailsEvent({ name: "panel-config-imported", data: null });
+    }, name);
+    await page.locator('[data-host-sort="app-main"]').waitFor({ state: name ? "detached" : "attached" });
+  };
+  const writes = await capture(page, "hostEditAttempt");
+  await openRack(page, origin, theme, "guardEdit");
+  await page.locator(".workspace-sidebar").getByText("app-main", { exact: true }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "编辑主机" }).click();
+  const panel = page.locator('[data-slot="sheet-content"]');
+  const password = panel.getByPlaceholder("密码");
+  await password.fill("test-only-input");
+  await replaceConnection(page, "app-main");
+  await panel.getByRole("button", { name: "检查并保存", disabled: true }).waitFor();
+  assert.equal(await password.inputValue(), "test-only-input");
+  await password.evaluate(el => el.form.requestSubmit());
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(writes.calls.length, 0, "表单提交不能绕过旧目标检查");
+  await omitHost("app-main");
+  assert(await panel.isVisible(), "导入配置移除主机后应保留禁用的草稿");
+  await omitHost("");
+  assert.equal(await password.inputValue(), "test-only-input", "同名主机重现不能重建表单");
+
+  const environments = await capture(page, "inspectZsh");
+  const prepare = await capture(page, "prepareHostSetupCommand");
+  const starts = await capture(page, "startHostSetup");
+  const dialog = page.getByRole("dialog");
+  const open = async () => {
+    const checks = environments.calls.length;
+    await page.locator('[data-host-sort="app-main"]').click({ button: "right" });
+    const item = page.getByRole("menuitem", { name: "初始化", exact: true });
+    await item.waitFor();
+    assert.equal(environments.calls.length, checks, "打开菜单时只能预取本地代码");
+    await item.click();
+    await dialog.waitFor();
+  };
+  const close = async () => {
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+  };
+  await openRack(page, origin, theme, "setupCheck");
+  await open();
+  const env = { supported: true, privileged: false, user: "demo", manager: "apt-get" };
+  (await environments.at(0)).resolve(env);
+  await dialog.getByRole("button", { name: "准备命令", exact: true }).click();
+  const previous = await prepare.at(0);
+  assert.deepEqual(previous.args, ["app-main", "qa-app-main"]);
+  await close();
+  await replaceConnection(page, "app-main");
+  await open();
+  const next = await environments.at(1);
+  assert.deepEqual(next.args, ["app-main", "next-app-main"]);
+  previous.resolve("echo OLD-SETUP-FIXTURE");
+  next.resolve({ ...env, privileged: true });
+  await dialog.getByRole("button", { name: "开始初始化", disabled: false }).waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /OLD-SETUP-FIXTURE/);
+  await close();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await open();
+  await dialog.getByText(/当前离线/).waitFor();
+  assert(await dialog.getByRole("button", { name: "开始初始化" }).isDisabled());
+  assert.equal(starts.calls.length, 0);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  (await environments.at(2)).reject(new Error("环境检查失败"));
+  await dialog.getByText(/环境检查失败/).waitFor();
+  assert(await dialog.getByRole("button", { name: "开始初始化" }).isDisabled());
+  await omitHost("app-main");
+  await dialog.waitFor({ state: "detached" });
+  await omitHost("");
+  assert.equal(await dialog.count(), 0, "被删除的主机重新出现时不能自动打开初始化");
 }
 
 export async function checkWriteDialogs(page, origin, theme) {
@@ -281,8 +495,18 @@ export async function checkWriteDialogs(page, origin, theme) {
   await dialog.getByPlaceholder("证书路径 .crt / .pem").fill("/demo/one.crt");
   await dialog.getByPlaceholder("私钥路径 .key").fill("/demo/one.key");
   await submit("校验配对", ["校验", "/demo/one.crt", "/demo/one.key"]);
-  await submit("上传", ["上传", "app-main", "/demo/one.crt", "/demo/one.key"]);
+  await submit("上传", ["上传", "app-main", "/demo/one.crt", "/demo/one.key", "checked", "qa-app-main"]);
   await dialog.waitFor({ state: "detached" });
+
+  await page.getByRole("button", { name: "上传证书" }).click();
+  await dialog.getByPlaceholder("证书路径 .crt / .pem").fill("/demo/two.pem");
+  await dialog.getByPlaceholder("私钥路径 .key").clear();
+  await submit("校验配对", ["校验", "/demo/two.pem"]);
+  await dialog.getByRole("button", { name: "上传", exact: true, disabled: false }).waitFor();
+  await replaceConnection(page, "app-main");
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/主机连接已变化/).first().waitFor();
+  assert.equal(writes.calls.length, 3, "旧连接的校验结果不能用于新连接");
 
   await page.goto(path + "&apps");
   await page.getByRole("button", { name: "监视配置", exact: true }).click();
@@ -305,8 +529,8 @@ export async function checkAppReads(page, origin, theme) {
   await page.getByRole("menuitem", { name: "进程信息" }).click();
   const list = await lists.at(0);
   const detail = await details.at(0);
-  assert.deepEqual(list.args, ["app-main", "java"]);
-  assert.deepEqual(detail.args, ["app-main", 42]);
+  assert.deepEqual(list.args, ["app-main", "java", "qa-app-main"]);
+  assert.deepEqual(detail.args, ["app-main", 42, "qa-app-main"]);
   detail.reject(new Error("无权读取详情"));
   list.resolve([proc]);
   const dialog = page.getByRole("dialog");
@@ -447,6 +671,36 @@ export async function checkAppReads(page, origin, theme) {
   (await watches.at(19)).resolve({ yaml: pending.args[1] });
   await dialog.waitFor({ state: "detached" });
   assert.equal(puts.calls.length, 7, "回执缺损时只能回读核对，不能重发");
+
+  // 换页后重新打开同一 PID，即使没有换连接也必须独立读取两部分详情。
+  for (const isReplaced of [false, true]) {
+    await page.goto(origin + "/scripts/host-shortcuts-qa.html?apps&inspectApp&theme=" + theme);
+    const inspect = async name => {
+      const i = lists.calls.length;
+      const j = details.calls.length;
+      await page.getByText(name, { exact: true }).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "进程信息" }).click();
+      return [await lists.at(i), await details.at(j)];
+    };
+    const [oldList, oldInfo] = await inspect("test-ops");
+    const jump = host => page.locator(".workspace-sidebar").getByText(host, { exact: true }).click();
+    await jump("app-raven");
+    await dialog.waitFor({ state: "detached" });
+    if (isReplaced) await replaceConnection(page, "app-main");
+    await jump("app-main");
+    const [newList, newInfo] = await inspect(isReplaced ? "new-ops" : "test-ops");
+    const id = isReplaced ? "next-app-main" : "qa-app-main";
+    assert.equal(newList.args[2], id);
+    assert.equal(newInfo.args[2], id);
+    newList.resolve([{ ...proc, args: "new-worker", identity: "next:42:2" }]);
+    newInfo.resolve({ workDir: "/second-dir" });
+    await dialog.getByText("/second-dir", { exact: true }).waitFor();
+    oldList.resolve([proc]);
+    oldInfo.resolve({ workDir: "/first-dir" });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.match(await dialog.innerText(), /new-worker/);
+    assert.doesNotMatch(await dialog.innerText(), /demo-worker|first-dir/);
+  }
 }
 
 async function checkChartEvents(page, preview) {
@@ -528,7 +782,7 @@ export async function checkProcessDetails(page, origin, theme) {
     await page.keyboard.press("Escape");
     const request = await writes.at(start);
     if (isRemote) await checkBusyDialog(page, submit);
-    assert.deepEqual(writes.calls.slice(start), [isRemote ? ["app-main", 42, false, "boot:42:1"] : [42, true, "42:101"]]);
+    assert.deepEqual(writes.calls.slice(start), [isRemote ? ["app-main", 42, false, "boot:42:1", "qa-app-main"] : [42, true, "42:101"]]);
     request.reject(new Error("模拟结束失败"));
     await (isRemote ? dialog : page).getByText(/模拟结束失败/).waitFor();
     await submit.press("Enter");
@@ -764,6 +1018,49 @@ export async function checkAlertFocus(page, origin, theme) {
   await open({ eventId: "later" });
   await focused("cert-node");
   assert.equal(reads.calls.length, 10, "主动再次打开可复用已读回的事件");
+
+  await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
+  await fixture("unreadFirst");
+  await page.locator('html[data-history-reads="1"]').waitFor();
+  await open({ eventId: "fx1" });
+  await focused("app-main");
+  assert.equal(await page.locator("html").getAttribute("data-marked"), null, "打开明确的消息时，不能先把列表第一条标成已读");
+  await open({ host: "dev-build" });
+  (await reads.at(10)).reject(new Error("模拟历史读取失败"));
+  await page.getByText(/模拟历史读取失败/).first().waitFor();
+  await focused("app-main");
+  assert.equal(await page.locator("html").getAttribute("data-marked"), null, "不能把旧缓存里同主机的事件标成已读");
+  await open({ eventId: "fx0" });
+  (await reads.at(11)).reject(new Error("再次读取失败"));
+  await focused("dev-build");
+  await page.locator('html[data-marked="fx0"]').waitFor();
+  (await reads.at(12)).resolve();
+
+  for (const action of ["retry", "select", "leave"]) {
+    await page.evaluate(() => sessionStorage.removeItem("1pannel.notify.metricMessages"));
+    await fixture("unreadFirst&missing=" + action);
+    await page.locator('html[data-history-reads="1"]').waitFor();
+    const initial = reads.calls.length;
+    await open({ eventId: "later" });
+    (await reads.at(initial)).reject(new Error("待定位消息暂不可用"));
+    await page.getByText(/待定位消息暂不可用/).first().waitFor();
+    assert.equal(await page.locator("html").getAttribute("data-marked"), null);
+    await page.getByRole("button", { name: "重试", exact: true }).click();
+    const next = await reads.at(initial + 1);
+    if (action === "select") await stack.getByRole("button").filter({ hasText: "app-raven" }).click();
+    if (action === "leave") await subs.click();
+    next.resolve();
+    if (action === "retry") {
+      await focused("cert-node");
+      await page.locator('html[data-marked="later"]').waitFor();
+      (await reads.at(initial + 2)).resolve();
+    } else {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      if (action === "select") await focused("app-raven");
+      else assert.equal(await subs.getAttribute("aria-current"), "page");
+      assert.equal(await page.locator("html").getAttribute("data-marked"), null, "手动操作后不能跳转或已读");
+    }
+  }
 }
 
 export async function checkWebhook(page, origin, theme) {
@@ -841,6 +1138,17 @@ export async function checkWebhook(page, origin, theme) {
   await warning.waitFor({ state: "detached" });
   assert.equal(await stored(), address);
   assert.equal(await url.inputValue(), address);
+
+  for (const isError of [false, true]) {
+    await page.goto(origin + "/scripts/host-shortcuts-qa.html?webhook&theme=" + theme + (isError ? "&previewError" : ""));
+    await page.getByRole("navigation", { name: "切换模块" }).getByRole("button", { name: "通知" }).click();
+    await channel.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await channel.click();
+    await page.getByText(isError ? /模拟格式化失败/ : /示例告警/).first().waitFor();
+    await page.getByText("正在生成预览…").first().waitFor({ state: "detached" });
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  }
 }
 
 export async function checkLargeRack(page, origin, theme, engine) {
@@ -1154,7 +1462,7 @@ export async function checkRackOrder(page, origin, theme) {
     assert.equal(writes.calls.length, 5);
     await drag("move");
     const assign = await writes.at(5);
-    assert.deepEqual(assign.args, ["移动", ["gateway", "apps"]]);
+    assert.deepEqual(assign.args, ["移动", ["gateway", "apps", "qa-gateway"]]);
     await drag("move");
     assert.equal(writes.calls.length, 6, "跨组移动也要拦截重复拖动");
     assign.resolve("已提交");
@@ -1168,7 +1476,7 @@ export async function checkRackOrder(page, origin, theme) {
     assert.equal(await list.getAttribute("aria-busy"), "true", "分组保存应在第一个写请求前占用机柜");
     edit.resolve();
     const change = await writes.at(7);
-    assert.deepEqual(change.args, ["移动", ["dev-build", "apps"]]);
+    assert.deepEqual(change.args, ["移动", ["dev-build", "apps", "saved-dev-build"]]);
     change.resolve("已提交");
     await panel.getByText(/旧存储同步失败/).waitFor();
     await panel.getByRole("button", { name: "重新刷新" }).click();
@@ -1224,6 +1532,98 @@ export async function checkAgentProgress(page, origin, theme) {
   assert.equal(await bar.getAttribute("aria-valuetext"), "安装完成 v1.0.0");
   await page.getByRole("button", { name: "完成", exact: true }).click();
   await bar.waitFor({ state: "detached" });
+
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 900, height: 700 });
+  const dialog = page.getByRole("dialog");
+  const finish = dialog.getByRole("button", { name: "完成", exact: true });
+  const bars = dialog.getByRole("progressbar");
+  for (const count of [48, 49, 192, 1000]) {
+    const index = repairs.calls.length;
+    await page.evaluate(n => window.dispatchEvent(new CustomEvent("qa-batch-repair", { detail: n })), count);
+    const batch = await repairs.at(index);
+    const [targets] = batch.args;
+    assert.equal(targets.length, count);
+    await bars.first().waitFor();
+    if (count === 48) {
+      assert.equal(await bars.count(), count, "小批次仍使用普通列表");
+      batch.resolve(targets.map(({ host }) => ({ host, ok: true })));
+      await finish.click();
+      continue;
+    }
+    assert(await bars.count() < 16, "大批次只挂载可见行和缓冲行");
+    const list = dialog.getByRole("list", { name: "Agent 处理进度" });
+    if (count === 192) {
+      // 避开对话框进场缩放，比较滚动前后同一行的实际像素位置。
+      await dialog.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+      await list.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+      await list.locator('[aria-posinset="96"]').waitFor();
+      const position = () => list.evaluate(node => {
+        const top = node.getBoundingClientRect().top;
+        const row = [...node.querySelectorAll('[role="listitem"]')].find(el => el.getBoundingClientRect().bottom > top);
+        return [row.getAttribute("aria-posinset"), Math.round(row.getBoundingClientRect().top - top)];
+      });
+      const before = await position();
+      await page.evaluate(async targets => {
+        for (const target of targets) {
+          window._wails.dispatchWailsEvent({ name: "agent-install-progress", data: { ...target, step: "done", text: "已完成" } });
+          await new Promise(requestAnimationFrame);
+        }
+      }, targets.slice(0, 12));
+      await dialog.getByText("正在处理，已结束 12/192 台").waitFor();
+      assert.deepEqual(await position(), before, "屏外更新时保持当前阅读位置");
+    }
+    const last = targets.at(-1);
+    const error = "任务失败，请重试。".repeat(13);
+    await page.evaluate(data => window._wails.dispatchWailsEvent({ name: "agent-install-progress", data }),
+      { ...last, step: "error", text: error });
+    await dialog.getByRole("alert").filter({ hasText: last.host }).filter({ hasText: error }).waitFor();
+    const end = list.getByRole("progressbar", { name: last.host + " Agent 安装进度" });
+    assert.equal(await end.count(), 0, "屏外失败不应强制挂载最后一行");
+    if (count === 1000) {
+      // 从中段按一次 End。滚动途中会首次测到多行主机名和末行的长错误。
+      await list.evaluate(node => { node.scrollTop = node.scrollHeight / 2; });
+      await list.locator('[aria-posinset="500"]').waitFor();
+      await list.press("End");
+    } else {
+      await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    }
+    await end.waitFor();
+    assert.equal(await dialog.getByRole("alert").filter({ hasText: error }).count(), 1, "失败行滚入屏幕时不重复播报");
+    await page.waitForFunction(n => {
+      const box = document.querySelector('[aria-label="Agent 处理进度"]');
+      const last = box?.querySelector('[aria-posinset="' + n + '"]');
+      return last && Math.abs(last.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom) <= 1;
+    }, count);
+    assert(await list.evaluate(node => node.scrollWidth === node.clientWidth));
+    if (count === 1000) {
+      await list.press("Home");
+      await list.locator('[aria-posinset="1"]').waitFor();
+      assert.equal(await list.evaluate(node => node.scrollTop), 0, "只按一次 Home 回到首行");
+    }
+    batch.resolve(targets.map(({ host }) => host === last.host ? { host, ok: false, error } : { host, ok: true }));
+    await dialog.getByText("处理结束，" + (count - 1) + " 台完成，1 台失败").waitFor();
+    await dialog.getByRole("button", { name: "重试失败主机" }).click();
+    const again = await repairs.at(index + 1);
+    assert.deepEqual(again.args, [[last]]);
+    again.resolve([{ host: last.host, ok: true }]);
+    await finish.click();
+    await dialog.waitFor({ state: "detached" });
+  }
+  const index = repairs.calls.length;
+  await page.evaluate(() => window.dispatchEvent(new Event("qa-batch-uninstall")));
+  const uninstall = await repairs.at(index);
+  const list = dialog.getByRole("list", { name: "Agent 处理进度" });
+  await list.getByRole("listitem").first().waitFor();
+  assert.equal(await bars.count(), 0, "卸载时不显示安装步骤");
+  await list.focus();
+  await page.keyboard.press("End");
+  await list.locator('[aria-posinset="60"]').waitFor();
+  uninstall.resolve(uninstall.args[0].map(({ host }) => ({ host, ok: true })));
+  await dialog.getByText("处理结束，60 台完成").waitFor();
+  await finish.click();
+  await dialog.waitFor({ state: "detached" });
+  await page.setViewportSize(viewport);
 }
 
 export async function checkGroupStatus(page, origin, theme) {
@@ -1285,6 +1685,34 @@ export async function checkGroupStatus(page, origin, theme) {
 }
 
 export async function checkHostBands(page, origin, theme) {
+  const subscriptions = await capture(page, "saveSubscriptions");
+  for (const mode of ["success", "timeout", "timeout&unavailable"]) {
+    await openRack(page, origin, theme, "aliasEdit&" + mode);
+    await page.locator(".workspace-sidebar").getByText("app-main", { exact: true }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "编辑主机" }).click();
+    const panel = page.locator('[data-slot="sheet-content"]');
+    await panel.getByPlaceholder("别名").fill("renamed");
+    await panel.locator('input[name="port"]').fill("022");
+    await panel.getByPlaceholder("密码").fill("test-only");
+    await panel.getByRole("button", { name: "检查并保存" }).click();
+    const count = subscriptions.calls.length;
+    if (mode.includes("unavailable")) {
+      await panel.getByText("未能核实主机改名结果，请刷新主机和通知设置后重试。").waitFor();
+    } else {
+      await panel.waitFor({ state: "detached" });
+      await page.locator(".workspace-sidebar").getByText("renamed", { exact: true }).waitFor();
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event("change-repeat")));
+    if (mode.includes("unavailable")) {
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+      assert.equal(subscriptions.calls.length, count, "回读失败时禁止将旧别名覆盖到磁盘");
+    } else {
+      const save = await subscriptions.at(count);
+      assert.deepEqual(save.args[0].hostResourceNotifySubs, { renamed: ["cpu"] });
+      assert.equal(save.args[0].alertRepeatMinutes, 15);
+      save.resolve();
+    }
+  }
   await openRack(page, origin, theme, "bands");
   const card = page.locator('[data-host-sort="dev-build"]');
   await card.locator('.host-card-metric[data-tone="danger"]').getByText("CPU").waitFor();
@@ -1418,21 +1846,21 @@ export async function checkRemoteWrites(page, origin, theme) {
   const containers = await capture(page, "collectDocker");
   const actions = await capture(page, "dockerAction");
   const certs = await capture(page, "collectCerts");
-  const removes = await capture(page, "deletePaths");
+  const removes = await capture(page, "deleteCertificate");
   const viewport = await openRemoteActions(page, origin, theme);
   const tab = name => page.getByRole("tab", { name, exact: true }).click();
   const restart = page.getByRole("button", { name: "重启", exact: true });
   const docker = { available: true, containers: [{ name: "web-demo", id: "test", state: "running", image: "demo:only" }] };
   async function openDocker(index) {
     await tab("进程");
-    await page.getByRole("button", { name: /^docker/i }).click();
+    await page.getByRole("radio", { name: /^docker/i }).click();
     (await containers.at(index)).resolve(docker);
     await restart.waitFor();
   }
   await openDocker(0);
   await restart.click();
   const first = await actions.at(0);
-  assert.deepEqual(first.args.slice(1), ["restart", "test"], "重启应绑定容器 ID");
+  assert.deepEqual(first.args, ["app-main", "restart", "test", "qa-app-main"], "重启应绑定容器 ID");
   await tab("磁盘");
   await restart.waitFor({ state: "detached" });
   await openDocker(1);
@@ -1445,7 +1873,7 @@ export async function checkRemoteWrites(page, origin, theme) {
   assert.equal(actions.calls.length, 1);
 
   await tab("证书");
-  const cert = { name: "test-site.crt", hasKey: true, keyName: "test-site.key", daysLeft: 134 };
+  const cert = { name: "test-site.crt", hasKey: true, keyName: "test-site.key", revision: "c1", keyRevision: "k1", daysLeft: 134 };
   (await certs.at(0)).resolve({ installed: true, certs: [cert] });
   const item = page.getByText(cert.name, { exact: true });
   await item.click({ button: "right" });
@@ -1453,7 +1881,7 @@ export async function checkRemoteWrites(page, origin, theme) {
   const dialog = page.getByRole("alertdialog");
   await dialog.getByRole("button", { name: "删除" }).click();
   const removal = await removes.at(0);
-  assert.deepEqual(removal.args[1], ["/etc/nginx/cert/test-site.crt", "/etc/nginx/cert/test-site.key"]);
+  assert.deepEqual(removal.args, ["app-main", cert, "qa-app-main"]);
   removal.reject(new Error("操作超时"));
   const refresh = await certs.at(1);
   await dialog.waitFor({ state: "detached" });
@@ -1485,12 +1913,54 @@ export async function checkRemoteWrites(page, origin, theme) {
   await dialog.waitFor({ state: "detached" });
   await item.waitFor({ state: "detached" });
   assert.equal(removes.calls.length, 2, "列表已变化，不能再次使用原确认");
+
+  await openRemoteActions(page, origin, theme);
+  await tab("证书");
+  (await certs.at(4)).resolve({ installed: true, certs: [cert] });
+  await item.click({ button: "right" });
+  await remove.click();
+  await dialog.waitFor();
+  await replaceConnection(page, "app-main");
+  const fresh = await certs.at(5);
+  assert.deepEqual(fresh.args, ["app-main", "next-app-main"]);
+  fresh.resolve({ installed: true, certs: [cert, { name: "old.crt", daysLeft: 15 }, { ...cert, name: "shared.crt", isKeyShared: true }] });
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/主机连接已变化/).first().waitFor();
+  assert.equal(removes.calls.length, 2, "新主机有同名证书，也必须重新确认");
+  await page.getByText("old.crt", { exact: true }).click({ button: "right" });
+  await remove.click();
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /当前 Agent 无法核对证书文件，请升级 Agent 后再删除/);
+  assert(await dialog.getByRole("button", { name: "删除" }).isDisabled());
+  await page.keyboard.press("Escape");
+  await page.getByText("shared.crt", { exact: true }).click({ button: "right" });
+  await remove.click();
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /私钥 test-site.key 仍由其他证书使用，将保留/);
+  await dialog.getByRole("button", { name: "删除" }).click();
+  const changed = await removes.at(2);
+  assert.equal(changed.args[1].isKeyShared, true);
+  changed.reject(new Error("证书或配对信息已变化，请重新确认删除。"));
+  const reload = await certs.at(6);
+  await dialog.waitFor({ state: "detached" });
+  await page.getByText(/证书或配对信息已变化/).first().waitFor();
+  reload.resolve({ installed: true, certs: [cert] });
+  assert.equal(removes.calls.length, 3, "证书变更后不能重用先前的确认");
+
+  await openRemoteActions(page, origin, theme);
+  await openDocker(3);
+  assert.deepEqual(containers.calls[3], ["app-main", "qa-app-main"]);
+  await replaceConnection(page, "app-main");
+  await restart.waitFor({ state: "detached" });
+  await page.getByText(/主机连接已变化/).first().waitFor();
+  assert.equal(actions.calls.length, 1, "切换连接时不能沿用旧容器");
   await page.setViewportSize(viewport);
 }
 
 export async function checkFileRetry(page, origin, theme) {
   const reads = await capture(page, "listSftp");
   const removes = await capture(page, "deleteSftpPaths");
+  const previews = await capture(page, "previewSftpDelete");
   const downloads = await capture(page, "downloadSftpPathsAs");
   const uploads = await capture(page, "uploadPathsAs");
   const viewport = await openRemoteActions(page, origin, theme);
@@ -1610,11 +2080,40 @@ export async function checkFileRetry(page, origin, theme) {
   await replaceConnection(page, host);
   const changed = await reads.at(8);
   assert.deepEqual(changed.args, [host, "/remote", "next-" + host]);
-  changed.resolve(files);
+  const folder = { ...files[0], name: "logs", path: "/remote/logs", isDir: true, mode: "drwxr-xr-x" };
+  changed.resolve([...files, folder]);
   await dialog.waitFor({ state: "detached" });
   await page.getByText("主机连接已变化，请重新确认操作。").waitFor();
   await b.waitFor();
   assert.equal(removes.calls.length, 3, "不能把旧选择删到同名新主机上");
+
+  assert.equal(previews.calls.length, 0, "浏览目录和删除普通文件不应遍历目录树");
+  const ask = async () => {
+    await row("logs").click({ button: "right" });
+    await menu("删除").click();
+    await button("删除").waitFor();
+    assert(await button("删除").isDisabled(), "目录树未确认前不能点击删除");
+  };
+  await ask();
+  const cancelled = await previews.at(0);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await ask();
+  const reviewed = await previews.at(1);
+  assert.deepEqual(reviewed.args, [host, [folder], "next-" + host]);
+  cancelled.resolve([{ ...folder, revision: "cancelled" }]);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(await button("删除").isDisabled());
+  const tree = { ...folder, revision: "reviewed-tree" };
+  reviewed.resolve([tree]);
+  await button("删除").click();
+  await button("确认删除").click();
+  const deletion = await removes.at(3);
+  assert.deepEqual(deletion.args, [host, [tree], "next-" + host]);
+  deletion.reject(new Error("目录已变化"));
+  (await reads.at(9)).resolve([...files, folder]);
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(removes.calls.length, 4, "目录树发生变化后不能复用旧确认");
 
   const homes = await capture(page, "readSftpHome");
   const listIndex = reads.calls.length;

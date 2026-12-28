@@ -551,6 +551,7 @@ export async function checkNginxExport(page, url) {
   await button("导出").click();
   const remote = await saves.at(2);
   assert.deepEqual(remote.args.slice(0, 3), ["demo.invalid", "/var/log/nginx", "/var/tmp"]);
+  assert.equal(remote.args[4], "nginx-connection", "导出必须使用打开窗口时的连接版本");
   remote.resolve("");
   await button("导出").and(page.locator(":enabled")).waitFor();
   await page.goto(url + "?nginx");
@@ -776,7 +777,7 @@ export async function checkHostSetup(page, url) {
   assert(await button("执行中").isDisabled());
   reread.resolve(running);
   await page.getByText("执行第一步", { exact: true }).waitFor();
-  assert.deepEqual(starts.calls, [["demo.invalid"]]);
+  assert.deepEqual(starts.calls, [["demo.invalid", "qa-setup"]]);
   (await reads.at(3)).resolve({ ...running, state: "success", logs: [...running.logs, "执行结束"] });
   await page.getByText(/全部功能已通过加载验证/).waitFor();
   await button("复制日志").click();
@@ -811,4 +812,49 @@ export async function checkHostSetup(page, url) {
   await page.getByText("命令已复制，请在目标主机终端执行", { exact: true }).waitFor();
   assert.deepEqual(writes.calls.slice(1), [["echo fixture"], ["echo fixture"]]);
   assert(await start.isDisabled());
+
+  const environments = await capture(page, "checkSetup");
+  const restore = button("复制恢复命令");
+  const logged = { ...idle, state: "error", startedAt: 55, logs: ["[恢复命令] sh restore-old"] };
+  async function reopen() {
+    const index = reads.calls.length;
+    await button("打开初始化").click();
+    (await reads.at(index)).resolve(logged);
+    await page.getByText(logged.logs[0], { exact: true }).waitFor();
+    assert.equal(await restore.count(), 0, "检查完成前不能沿用上一次的恢复命令");
+  }
+  await page.goto(url + "?setup&restore");
+  await reopen();
+  (await environments.at(0)).reject(new Error("环境检查失败"));
+  await page.getByText("环境检查失败", { exact: true }).waitFor();
+  assert.equal(await restore.count(), 0);
+  await button("关闭").click();
+  await reopen();
+  (await environments.at(1)).resolve({ supported: true, privileged: true, user: "demo", restoreCommand: "sh restore-new" });
+  await restore.click();
+  const copied = await writes.at(3);
+  assert.deepEqual(copied.args, ["sh restore-new"]);
+  copied.resolve();
+  await button("关闭").click();
+  await page.goto(url + "?setup&restore&paused");
+  await reopen();
+  await page.getByText("当前离线，请联网后重新检测。").waitFor();
+  assert.equal(await restore.count(), 0);
+  assert.equal(environments.calls.length, 2);
+
+  await page.goto(url + "?setup&restore");
+  const index = reads.calls.length;
+  await button("打开初始化").click();
+  const previous = await reads.at(index);
+  (await environments.at(2)).resolve({ supported: true, privileged: true, user: "demo", restoreCommand: "sh restore-current" });
+  await nextFrame(page);
+  assert.equal(await restore.count(), 0, "任务未回读前不能复制恢复命令");
+  previous.resolve(logged);
+  await page.getByText(logged.logs[0], { exact: true }).waitFor();
+  await nextFrame(page);
+  assert.equal(environments.calls.length, 3, "重开时看到历史任务不应再触发一遍远程检查");
+  await restore.waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.getByText("当前离线，请联网后重新检测。").waitFor();
+  assert.equal(await restore.count(), 0, "打开期间离线也要停用已取得的命令");
 }

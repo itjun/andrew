@@ -4,7 +4,7 @@ import { checkLargeFiles, checkDiskHits, checkDiskMotion, checkDiskOverlays, che
 import { capture } from "./interaction-requests.mjs";
 import { checkHostSetup, checkRunLog, checkAlertBatch, checkBackupPreview, checkBackupRows, checkCopyFeedback, checkHostMigration, checkNginxExport, checkSyncSSH } from "./test-data-actions.mjs";
 import { checkHistory, checkLocalSampling } from "./test-monitoring.mjs";
-import { checkAgentProgress, checkFleetTable, checkRemoteWrites, checkFileRetry, checkAlertFocus, checkAppReads, checkGroupDeletion, checkGroupStatus, checkHostBands, checkLargeRack, checkLazyForms, checkMenuExit, checkProcessDetails, checkRackOrder, checkRailDrop, checkSubscriptions, checkWebhook, checkWriteDialogs } from "./test-workspace.mjs";
+import { checkAgentProgress, checkFleetTable, checkRemoteWrites, checkFileRetry, checkAlertFocus, checkAppReads, checkGroupDeletion, checkGroupStatus, checkHostReplacement, checkHostBands, checkHostSwitch, checkLargeRack, checkLazyForms, checkMenuExit, checkProcessDetails, checkRackOrder, checkRailDrop, checkSubscriptions, checkWebhook, checkWriteDialogs } from "./test-workspace.mjs";
 import { chromium, webkit } from "playwright";
 import { createServer } from "vite";
 
@@ -18,7 +18,7 @@ async function checkFilePreview(page, url) {
   const row = path => page.locator('[data-path="' + path + '"]');
   const file = (name, needsNormalize, content = "text " + name) => ({
     name, path: "/demo/" + name, content, encoding: "UTF-8", lineEnding: needsNormalize ? "CRLF" : "LF",
-    needsNormalize, size: content.length,
+    needsNormalize, size: content.length, revision: "reviewed-" + content,
   });
   const open = async (name, needsNormalize = true) => {
     const next = reads.calls.length;
@@ -47,7 +47,7 @@ async function checkFilePreview(page, url) {
   assert.deepEqual(conversions.calls, [], "按住回车不能跳过文件转换确认");
   await button("转换并保存").dblclick();
   const first = await conversions.at(0);
-  assert.deepEqual(conversions.calls, [["demo.invalid", "/demo/demo.txt", "qa-files"]]);
+  assert.deepEqual(conversions.calls, [["demo.invalid", "/demo/demo.txt", "qa-files", "reviewed-text demo.txt"]]);
   await close();
   await open("one.csv", false);
   first.resolve(file("demo.txt", false, "converted demo"));
@@ -65,7 +65,7 @@ async function checkFilePreview(page, url) {
   assert(await button("刷新").isDisabled());
   second.reject(new Error("模拟转换超时"));
   const verify = await reads.at(4);
-  assert.deepEqual(verify.args, first.args);
+  assert.deepEqual(verify.args, first.args.slice(0, 3));
   verify.resolve(file("demo.txt", false, "already converted"));
   await dialog.getByText("already converted").waitFor();
   assert.equal(await button("转换为 UTF-8 / LF").count(), 0);
@@ -90,15 +90,48 @@ async function checkFilePreview(page, url) {
   await dialog.getByText("2 × 3", { exact: true }).waitFor();
   await close();
 
-  const text = Array.from({ length: 530 }, (_, i) => "line " + i).join("\n");
+  await open("demo.txt");
+  await button("转换为 UTF-8 / LF").click();
+  await button("转换并保存").click();
+  (await conversions.at(4)).reject(new Error("文件已变化，请重新预览"));
+  await dialog.getByText(/请重新预览/).waitFor();
+  assert(await button("转换为 UTF-8 / LF").isDisabled(), "源内容变化后需先刷新，不能再次提交过期版本");
+  await button("刷新").click();
+  (await reads.at(8)).resolve(file("demo.txt", true, "new contents"));
+  await dialog.getByText("new contents", { exact: true }).waitFor();
+  await button("转换为 UTF-8 / LF").click();
+  assert.equal(conversions.calls.length, 5, "新内容必须重新确认");
+  await button("转换并保存").click();
+  const saved = await conversions.at(5);
+  assert.equal(saved.args.at(-1), "reviewed-new contents");
+  saved.resolve(file("demo.txt", false, "done"));
+  await dialog.getByText("done", { exact: true }).waitFor();
+  await close();
+
+  const text = Array.from({ length: 5000 }, (_, i) => "line " + i + ["\r", "\r\n", "\n"][i % 3]).join("");
   await row("/demo/demo.txt").dblclick();
-  (await reads.at(7)).resolve(file("demo.txt", false, text));
+  (await reads.at(9)).resolve(file("demo.txt", false, text));
   await dialog.getByText("line 0", { exact: true }).waitFor();
+  const lines = dialog.locator("pre .ng-line");
+  assert(await lines.count() < 100, "长文件首屏只挂载可见行和缓冲行");
+  assert.deepEqual(await lines.evaluateAll(rows => rows.slice(0, 4).map(row => row.textContent)), ["line 0", "line 1", "line 2", "line 3"]);
   const content = dialog.locator('pre[aria-label="文件内容"]:focus');
   for (let i = 0; i < 10 && !await content.count(); i++) await page.keyboard.press("Tab");
   assert.equal(await content.count(), 1, "键盘可进入虚拟文本预览");
   await page.keyboard.press("PageDown");
   await page.waitForFunction(() => document.activeElement?.scrollTop > 100);
+  await content.press("Control+End");
+  await content.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await dialog.getByText("line 4999", { exact: true }).waitFor();
+  assert.equal(await lines.last().textContent(), "", "保留末尾空行");
+  for (const needsNormalize of [true, false]) {
+    const next = reads.calls.length;
+    await button("刷新").click();
+    (await reads.at(next)).resolve({ ...file("demo.txt", needsNormalize), isTruncated: true, revision: "" });
+    await dialog.getByText("文件超过 512 KiB，仅预览前 512 KiB，不能转换。").waitFor();
+    assert(await button("转换为 UTF-8 / LF").isDisabled(), "截断的文件禁止转换");
+    assert.equal(conversions.calls.length, 6);
+  }
   await close();
   await page.waitForFunction(() => document.activeElement?.closest('section[tabindex="0"]')?.querySelector('[data-path="/demo/demo.txt"]'));
 }
@@ -953,12 +986,12 @@ async function checkProcessTimeout(page, url) {
   assert.equal(await end.count(), 0, "PID 复用后不能将之前打开的详情和结束按钮交给新进程");
   await updated.getByText("new-worker").click();
   const newDetail = await details.at(2);
-  assert.deepEqual(newDetail.args, ["demo.invalid", 42]);
+  assert.deepEqual(newDetail.args, ["demo.invalid", 42, "qa-ops"]);
   oldDetail.resolve({ workDir: "/old" });
   newDetail.resolve({ workDir: "/new" });
   await page.getByText("/new", { exact: true }).waitFor();
   assert.equal(await page.getByText("/old", { exact: true }).count(), 0);
-  assert.deepEqual(kills.calls, [["demo.invalid", 42, false, worker.identity]], "PID 复用或回读失败后不沿用旧确认");
+  assert.deepEqual(kills.calls, [["demo.invalid", 42, false, worker.identity, "qa-ops"]], "PID 复用或回读失败后不沿用旧确认");
 
   // 当前列表没刷新，两次轮询间新进程复用了相同的 PID 和参数。
   await page.goto(url + "?ops=processes&timeout");
@@ -1006,8 +1039,8 @@ async function checkConfirmations(page, url) {
   const writes = await capture(page, "writeOperation");
   const dialog = page.getByRole("alertdialog");
   for (const [tool, text, action, args] of [
-    ["certs", "site.crt", "删除", ["demo.invalid", ["/etc/nginx/cert/site.crt", "/etc/nginx/cert/site.key"]]],
-    ["processes", "demo-worker", "强制结束", ["demo.invalid", 42, true, "boot:42:1"]],
+    ["certs", "site.crt", "删除", ["demo.invalid", { name: "site.crt", hasKey: true, keyName: "site.key", revision: "c1", keyRevision: "k1", daysLeft: 300 }, "qa-ops"]],
+    ["processes", "demo-worker", "强制结束", ["demo.invalid", 42, true, "boot:42:1", "qa-ops"]],
   ]) {
     const start = writes.calls.length;
     await page.goto(url + "?ops=" + tool);
@@ -1108,6 +1141,42 @@ async function checkChoices(page, url) {
   await page.getByLabel("目录空间扇形图").waitFor();
 }
 
+async function checkFilters(page, url) {
+  async function change(label, next) {
+    const group = page.getByRole("radiogroup", { name: label });
+    const first = group.getByRole("radio", { name: "全部", exact: true });
+    await first.click();
+    assert.equal(await group.locator('[tabindex="0"]').count(), 1);
+    const selected = group.getByRole("radio", { name: next });
+    await first.press("ArrowRight");
+    await selected.and(page.locator(':focus[aria-checked="true"]')).waitFor();
+    assert.equal(await group.locator('[aria-checked="true"]').count(), 1);
+    assert.equal(await group.locator('[tabindex="0"]').count(), 1);
+    return group;
+  }
+  await page.goto(url + "?reader=logs");
+  const logs = await change("日志级别筛选", "Error");
+  const pane = page.getByLabel("应用日志", { exact: true });
+  await pane.getByText("at stack-line", { exact: true }).waitFor();
+  assert.doesNotMatch(await pane.innerText(), /INFO running/);
+  await logs.getByRole("radio", { name: "全部" }).click();
+  assert.match(await pane.innerText(), /INFO running/);
+  await page.goto(url + "?ops=processes");
+  await page.getByText("demo-worker", { exact: true }).first().waitFor();
+  const processes = await change("进程类型", /^java/i);
+  await page.getByText("demo-worker", { exact: true }).first().waitFor({ state: "detached" });
+  await processes.getByRole("radio", { name: /^java/i }).press("ArrowLeft");
+  await page.getByText("demo-worker", { exact: true }).first().waitFor();
+  await page.goto(url + "?instances");
+  const categories = await change("组件分类", "服务端");
+  const item = page.getByRole("button", { name: /Nginx/ }).first();
+  await item.waitFor();
+  await categories.getByRole("radio", { name: "服务端" }).press("ArrowRight");
+  await item.waitFor({ state: "detached" });
+  await categories.getByRole("radio", { name: "全部" }).click();
+  await item.waitFor();
+}
+
 async function checkReader(page, url, engine) {
   await page.goto(url + "?reader");
   const tooltip = page.getByRole("tooltip");
@@ -1121,6 +1190,77 @@ async function checkReader(page, url, engine) {
   await page.keyboard.press(engine === webkit ? "Alt+Tab" : "Tab");
   await tooltip.waitFor();
   assert.equal(await tooltip.innerText(), filename);
+
+  await page.goto(url + "?reader=hosts");
+  const path = "/home/demo/" + "source-directory/".repeat(15) + "hosts";
+  const location = page.locator(".text-reader [tabindex]").filter({ hasText: "~/" });
+  await location.hover();
+  await tooltip.waitFor();
+  assert.equal(await tooltip.innerText(), path);
+  const bounds = await tooltip.boundingBox();
+  assert(bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width, "长路径提示应留在视口内");
+  await page.mouse.move(1, 1);
+  await tooltip.waitFor({ state: "detached" });
+  for (let i = 0; i < 12 && !await location.and(page.locator(":focus")).count(); i++) await page.keyboard.press("Tab");
+  await tooltip.waitFor();
+  assert.equal(await tooltip.innerText(), path);
+
+  const codeHint = async text => {
+    const hint = page.getByText(text, { exact: true });
+    await hint.waitFor();
+    assert(await hint.evaluate(element => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--code-comment)";
+      element.appendChild(probe);
+      const matches = getComputedStyle(probe).color === getComputedStyle(element).color;
+      probe.remove();
+      return matches;
+    }), text + " 应当使用深色阅读区的注释色");
+  };
+  for (const scope of ["local", "remote"]) {
+    await page.goto(url + "?reader=" + scope + "&changes");
+    const refresh = page.getByRole("button", { name: "刷新软件源" });
+    await page.getByText("second", { exact: true }).click();
+    await page.getByText("second-body", { exact: true }).waitFor();
+    await refresh.click();
+    await page.getByText("second", { exact: true }).waitFor({ state: "detached" });
+    await page.getByLabel("软件源内容").getByText(/line 0/).first().waitFor();
+    assert.equal(await page.getByRole("button", { name: /sources.list/ }).getAttribute("aria-current"), "true");
+    await refresh.click();
+    await page.getByText("second", { exact: true }).waitFor();
+    assert.equal(await page.getByRole("button", { name: /sources.list/ }).getAttribute("aria-current"), "true",
+      "原文件恢复后不要再跳离当前阅读的文件");
+    await refresh.click();
+    await codeHint("暂无内容");
+    await refresh.click();
+    await codeHint("选择左侧文件预览");
+    assert.equal(await page.getByRole("button", { name: /sources.list/ }).count(), 0);
+  }
+  for (const scope of ["local", "remote", "logs"]) {
+    await page.goto(url + "?reader=" + scope);
+    const isLog = scope === "logs";
+    const pane = page.locator('pre[aria-label="' + (isLog ? "应用日志" : "软件源内容") + '"]');
+    await pane.waitFor();
+    for (let i = 0; i < 22 && !await pane.and(page.locator(":focus")).count(); i++) await page.keyboard.press("Tab");
+    assert.equal(await pane.and(page.locator(":focus")).count(), 1, scope + " 应能键盘聚焦");
+    const before = await pane.evaluate(node => node.scrollTop);
+    await page.keyboard.press(isLog ? "PageUp" : "PageDown");
+    await page.waitForFunction(({ before, isLog }) => {
+      const delta = document.activeElement.scrollTop - before;
+      return isLog ? delta < -50 : delta > 50;
+    }, { before, isLog });
+    if (!isLog) continue;
+    const auto = page.getByRole("switch", { name: "每 5 秒刷新" });
+    await auto.click();
+    assert.equal(await auto.getAttribute("aria-checked"), "true");
+    await auto.click();
+    await page.getByLabel("过滤当前日志").fill("stack-line");
+    await pane.getByText("at stack-line", { exact: true }).waitFor();
+    assert.match(await pane.innerText(), /ERROR failure/);
+    assert.doesNotMatch(await pane.innerText(), /INFO running/);
+    await page.getByLabel("过滤当前日志").fill("not-present");
+    await codeHint("当前日志中没有匹配内容");
+  }
 }
 
 async function checkLongLists(page, url) {
@@ -1295,7 +1435,7 @@ async function checkHostSave(page, origin, theme) {
   await panel.getByRole("button", { name: "重新设置分组" }).click();
   await page.locator('[data-slot="sheet-content"]').waitFor({ state: "detached" });
   assert.deepEqual(writes.slice(1), [
-    ["添加主机", "demo-b"], ["设置分组", "demo-b/dev"], ["设置分组", "demo-b/dev"],
+    ["添加主机", "demo-b"], ["设置分组", "demo-b/dev/added-demo-b"], ["设置分组", "demo-b/dev/added-demo-b"],
   ]);
 
   await sidebarHost.click();
@@ -1476,6 +1616,18 @@ async function checkNavigation(page, origin, theme, engine) {
     const target = key === tab ? page.getByRole("tabpanel") : page.getByRole("tab", { selected: true });
     assert(await target.evaluate(el => el.contains(document.activeElement)), "更多菜单应按 Tab 方向移焦");
   }
+  await page.getByRole("tab", { name: "概览", exact: true }).click();
+  const header = page.getByRole("button", { name: "主机设备详情" });
+  await header.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "打开终端" }).and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Escape");
+  await header.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "关闭详情" }).waitFor();
+  await page.keyboard.press("Escape");
+  await header.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "复制信息" }).waitFor();
+  await page.keyboard.press("Escape");
 }
 
 async function checkComponentMenu(page, url) {
@@ -1767,12 +1919,14 @@ try {
       await checkDiskHits(page, url);
       await checkJava(page, url);
       await checkReader(page, url, engine);
+      await checkFilters(page, url);
       await checkLongLists(page, url);
       await checkHostSave(page, origin, theme);
       await page.setViewportSize({ width: 1210, height: 815 });
       await checkLazyForms(page, origin, theme);
       await checkGroupDeletion(page, origin, theme);
       await checkWriteDialogs(page, origin, theme);
+      await checkHostReplacement(page, origin, theme);
       await checkAlertFocus(page, origin, theme);
       await checkWebhook(page, origin, theme);
       await checkGroupStatus(page, origin, theme);
@@ -1784,6 +1938,7 @@ try {
       await checkLargeRack(page, origin, theme, engine);
       await checkSubscriptions(page, origin, theme, engine);
       await checkHostSearch(page, origin, theme);
+      await checkHostSwitch(page, origin, theme);
       await checkNavigation(page, origin, theme, engine);
       await checkShell(page, origin, theme);
       await checkComponentMenu(page, url);
