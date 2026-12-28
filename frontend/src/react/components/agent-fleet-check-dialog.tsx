@@ -37,7 +37,6 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
   const [checks, setChecks] = useState(() => new Map<string, CheckRow>());
   const [isChecking, setIsChecking] = useState(true);
   const generation = useRef(0);
-  const frame = useRef(0);
   const flash = useFlashMessage();
   const isInstalling = useStore(agentInstall.store, task => task.phase === "running");
   const targetVersion = latestVersion.trim().replace(/^v/, "");
@@ -51,48 +50,39 @@ export function AgentFleetCheckDialog({ hosts, latestVersion, onClose }: {
   function runCheck() {
     const current = ++generation.current;
     const request = signal.current;
-    const isCancelled = () => generation.current !== current || !!request?.aborted;
+    if (!request || request.aborted) return;
     const results = new Map<string, CheckRow>();
-    let upgrades: string[] = [];
     table.resetRowSelection();
     setChecks(new Map());
     setIsChecking(true);
-    // 同一帧完成的结果一起发布。只新增本次需要升级的勾选，不能覆盖用户已做的选择。
-    function publish() {
-      frame.current = 0;
-      if (isCancelled()) return;
-      setChecks(new Map(results));
-      if (upgrades.length) {
-        const added = Object.fromEntries(upgrades.map(host => [host, true] as const));
-        table.setRowSelection(previous => ({ ...previous, ...added }));
-        upgrades = [];
-      }
-    }
     void checkAgentFleet(targets, host => {
       const connectionId = hostsByName.get(host)?.connectionId;
       if (!connectionId) throw new Error("主机不存在，请刷新主机列表");
       return api.checkAgent(host, connectionId);
-    }, (host, result) => {
-      const connectionId = hostsByName.get(host)?.connectionId ?? "";
-      results.set(host, "report" in result ? { host, connectionId, report: result.report } : { host, connectionId, error: formatErr(result.error) });
-      if ("report" in result && agentRepairFor(result.report, latestVersion) === "upgrade") upgrades.push(host);
-      if (!frame.current) frame.current = requestAnimationFrame(publish);
-    }, isCancelled, inFlight).then(() => {
-      if (isCancelled()) return;
-      cancelAnimationFrame(frame.current);
-      publish();
-      setIsChecking(false);
+    }, batch => {
+      if (generation.current !== current) return;
+      const upgrades: string[] = [];
+      for (const [host, result] of batch) {
+        const connectionId = hostsByName.get(host)?.connectionId ?? "";
+        if ("report" in result) {
+          results.set(host, { host, connectionId, report: result.report });
+          if (agentRepairFor(result.report, latestVersion) === "upgrade") upgrades.push(host);
+        } else {
+          results.set(host, { host, connectionId, error: formatErr(result.error) });
+        }
+      }
+      setChecks(new Map(results));
+      // 只勾选这一批新到的结果，保留用户对前几批的选择。
+      if (upgrades.length) {
+        const added = Object.fromEntries(upgrades.map(host => [host, true] as const));
+        table.setRowSelection(previous => ({ ...previous, ...added }));
+      }
+    }, request, inFlight).then(() => {
+      if (!request.aborted && generation.current === current) setIsChecking(false);
     });
   }
 
-  useLayoutEffect(() => {
-    runCheck();
-    return () => {
-      generation.current++;
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    };
-  }, [revision]);
+  useLayoutEffect(runCheck, [revision]);
 
   const checked = checks.size;
   const { upgradable, missing, needsReview, selectable } = useMemo(() => {

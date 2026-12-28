@@ -30,21 +30,12 @@ export function useGroupOverview(groupId: string, hosts: sshconfig.HostConfig[])
       forceNext.current = false;
       const names = [...new Set(hosts.map(host => host.name))];
       const results = new Map(client.getQueryData<AgentStatuses>(queryKey));
-      // 同帧返回的状态只刷新一次表格，慢主机不阻塞其它行。
-      let frame = 0;
-      try {
-        await checkAgentFleet(names, host => api.agentStatus(host, isForced), (host, result) => {
-          results.set(host, "report" in result ? result.report : null);
-          if (!frame) frame = requestAnimationFrame(() => {
-            frame = 0;
-            if (!signal.aborted) client.setQueryData(queryKey, new Map(results));
-          });
-        }, () => signal.aborted, inFlight);
-        signal.throwIfAborted();
-        return results;
-      } finally {
-        cancelAnimationFrame(frame);
-      }
+      await checkAgentFleet(names, host => api.agentStatus(host, isForced), (batch, isFinal) => {
+        for (const [host, result] of batch) results.set(host, "report" in result ? result.report : null);
+        if (!isFinal) client.setQueryData(queryKey, new Map(results));
+      }, signal, inFlight);
+      signal.throwIfAborted();
+      return results;
     },
   });
 

@@ -26,17 +26,55 @@ describe("Agent 批量检查与修复", () => {
     const pending: Array<() => void> = [];
     const started: string[] = [];
     const results: string[] = [];
-    let cancelled = false;
+    const controller = new AbortController();
     const run = checkAgentFleet(["a", "b", "c", "d", "e", "f"], host => {
       started.push(host);
       return new Promise(resolve => pending.push(() => resolve(report("missing"))));
-    }, host => results.push(host), () => cancelled);
+    }, batch => results.push(...batch.keys()), controller.signal);
     expect(started).toEqual(["a", "b", "c", "d", "e"]);
-    cancelled = true;
+    controller.abort();
     pending.forEach(resolve => resolve());
     await run;
     expect(started).toHaveLength(5);
     expect(results).toHaveLength(0);
+  });
+
+  test("同帧结果合并，慢主机独立追加，取消后不再发布待处理的结果", async () => {
+    const original = { requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame };
+    const frames = new Map<number, FrameRequestCallback>();
+    let id = 0;
+    Object.assign(globalThis, {
+      requestAnimationFrame(callback: FrameRequestCallback) { frames.set(++id, callback); return id; },
+      cancelAnimationFrame(frame: number) { frames.delete(frame); },
+    });
+    try {
+      for (const isCancelled of [false, true]) {
+        const controller = new AbortController();
+        const slow = Promise.withResolvers<string>();
+        const received: string[][] = [];
+        const pending = checkAgentFleet(["a", "b", "c"], async host => {
+          if (host === "b") throw new Error("检查失败");
+          return host === "c" ? slow.promise : host;
+        }, batch => received.push([...batch].map(([host, item]) => "report" in item ? host : "失败")), controller.signal);
+        await Bun.sleep(0);
+        expect(frames.size).toBe(1);
+        expect(received).toEqual([]);
+        if (isCancelled) {
+          controller.abort();
+          expect(frames.size).toBe(0);
+        } else {
+          for (const frame of frames.values()) frame(0);
+          frames.clear();
+          expect(received).toEqual([["a", "失败"]]);
+        }
+        slow.resolve("c");
+        await pending;
+        expect(frames.size).toBe(0);
+        expect(received).toEqual(isCancelled ? [] : [["a", "失败"], ["c"]]);
+      }
+    } finally {
+      Object.assign(globalThis, original);
+    }
   });
 
   test("批量修复重复提交只请求一次，重试保留修复类型", async () => {

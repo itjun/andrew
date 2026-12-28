@@ -1,25 +1,41 @@
-/** 限制并发；关闭窗口后不再启动队列中的检查。 */
+type FleetResult<T> = { report: T } | { error: unknown };
+
+/** 同帧只发一次新增结果，结束时立即交付剩余项，取消后停止排队与回填。 */
 export async function checkAgentFleet<T>(
   hosts: string[],
   check: (host: string) => Promise<T>,
-  onResult: (host: string, result: { report: T } | { error: unknown }) => void,
-  isCancelled: () => boolean,
+  onBatch: (results: ReadonlyMap<string, FleetResult<T>>, isFinal: boolean) => void,
+  signal: AbortSignal,
   inFlight = new Set<Promise<void>>(),
 ) {
   const limit = 5;
   let next = 0;
+  let pending = new Map<string, FleetResult<T>>();
+  let frame: number | undefined;
+  function cancelFrame() {
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    frame = undefined;
+  }
+  function publish(isFinal: boolean) {
+    frame = undefined;
+    if (signal.aborted || !pending.size) return;
+    const batch = pending;
+    pending = new Map();
+    onBatch(batch, isFinal);
+  }
   async function run(host: string) {
-    let report: T;
+    let result: FleetResult<T>;
     try {
-      report = await check(host);
+      result = { report: await check(host) };
     } catch (error) {
-      if (!isCancelled()) onResult(host, { error });
-      return;
+      result = { error };
     }
-    if (!isCancelled()) onResult(host, { report });
+    if (signal.aborted) return;
+    pending.set(host, result);
+    frame ??= requestAnimationFrame(() => publish(false));
   }
   async function worker() {
-    while (!isCancelled() && next < hosts.length) {
+    while (!signal.aborted && next < hosts.length) {
       // 已取消的原生调用仍可能占着连接。新一轮也要等它释放名额。
       if (inFlight.size >= limit) {
         await Promise.race(inFlight);
@@ -34,5 +50,12 @@ export async function checkAgentFleet<T>(
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(limit, hosts.length) }, () => worker()));
+  signal.addEventListener("abort", cancelFrame);
+  try {
+    await Promise.all(Array.from({ length: Math.min(limit, hosts.length) }, () => worker()));
+  } finally {
+    signal.removeEventListener("abort", cancelFrame);
+    cancelFrame();
+  }
+  publish(true);
 }
