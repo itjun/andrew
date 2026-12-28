@@ -22,13 +22,6 @@ export function Kill(pid: number, force: boolean, identity: string): $Cancellabl
 }
 
 /**
- * ProcDetail 查询单个进程详情（含线程）。
- */
-export function ProcDetail(pid: number): $CancellablePromise<localapps$0.ProcNode | null> {
-    return $Call.ByID(3390512304, pid);
-}
-
-/**
  * Resources 按需查询单个本机进程打开的文件描述符资源。
  */
 export function Resources(pid: number): $CancellablePromise<localapps$0.ResourceSnapshot | null> {

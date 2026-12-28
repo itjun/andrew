@@ -26,22 +26,11 @@ export function ApplicationRestoreError(): $CancellablePromise<string> {
     return $Call.ByID(3948069600);
 }
 
-export function BackupApplicationData(dst: string, preferences: { [_ in string]?: string } | null): $CancellablePromise<$models.ApplicationBackup | null> {
-    return $Call.ByID(427468270, dst, preferences);
-}
-
 /**
  * DeleteApplicationBackup 只删除用户确认过的本地备份。
  */
 export function DeleteApplicationBackup(path: string, fingerprint: string): $CancellablePromise<void> {
     return $Call.ByID(3857945515, path, fingerprint);
-}
-
-/**
- * ExportBackup 导出迁移包到 path（无 .zip 后缀时自动补上），返回摘要文案
- */
-export function ExportBackup(path: string): $CancellablePromise<string> {
-    return $Call.ByID(1494047010, path);
 }
 
 export function ListApplicationBackups(): $CancellablePromise<$models.ApplicationBackup[] | null> {

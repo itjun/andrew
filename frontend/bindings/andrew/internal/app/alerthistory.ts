@@ -22,13 +22,6 @@ export function Append(event: alerthistory$0.Event): $CancellablePromise<alerthi
 }
 
 /**
- * Clear 清空全部告警历史。
- */
-export function Clear(): $CancellablePromise<void> {
-    return $Call.ByID(1808504883);
-}
-
-/**
  * Delete 删除指定事件，返回实际删除条数。
  */
 export function Delete(ids: string[] | null): $CancellablePromise<number> {
@@ -43,36 +36,8 @@ export function List(limit: number): $CancellablePromise<alerthistory$0.Event[] 
 }
 
 /**
- * ListByHost 返回指定主机最近 limit 条；limit≤0 表示该主机全部。
- */
-export function ListByHost(host: string, limit: number): $CancellablePromise<alerthistory$0.Event[] | null> {
-    return $Call.ByID(1664845273, host, limit);
-}
-
-/**
- * MarkAllRead 全部已读；host 非空则只标该主机。
- */
-export function MarkAllRead(host: string): $CancellablePromise<void> {
-    return $Call.ByID(2529982222, host);
-}
-
-/**
- * MarkRead 将指定事件标为已读。
- */
-export function MarkRead(id: string): $CancellablePromise<void> {
-    return $Call.ByID(1157007767, id);
-}
-
-/**
  * MarkReadBatch 按当前筛选结果的事件 ID 批量标记已读。
  */
 export function MarkReadBatch(ids: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(1315337, ids);
-}
-
-/**
- * UnreadCount 未读告警条数。
- */
-export function UnreadCount(): $CancellablePromise<number> {
-    return $Call.ByID(1462822176);
 }

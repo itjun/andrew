@@ -101,6 +101,8 @@ func defaultMigrationFilename() string {
 }
 
 // ExportBackup 导出迁移包到 path（无 .zip 后缀时自动补上），返回摘要文案
+//
+//wails:ignore
 func (s *Backup) ExportBackup(path string) (string, error) {
 	a := (*App)(s)
 	if a == nil || a.panelStore == nil {

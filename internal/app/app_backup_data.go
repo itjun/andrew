@@ -286,6 +286,7 @@ func (s *Backup) PickAndBackupApplicationData(preferences map[string]string) (*A
 	return s.BackupApplicationData(dst, preferences)
 }
 
+//wails:ignore
 func (s *Backup) BackupApplicationData(dst string, preferences map[string]string) (*ApplicationBackup, error) {
 	s.applicationDataMu.Lock()
 	defer s.applicationDataMu.Unlock()

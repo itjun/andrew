@@ -22,13 +22,6 @@ export function Clear(): $CancellablePromise<void> {
 }
 
 /**
- * Current 返回当前运行中的会话；未记录时返回零值。
- */
-export function Current(): $CancellablePromise<appsession$0.Session> {
-    return $Call.ByID(2957775680);
-}
-
-/**
  * List 返回最近 limit 条会话（新→旧）；limit≤0 表示全部。
  */
 export function List(limit: number): $CancellablePromise<appsession$0.Session[] | null> {

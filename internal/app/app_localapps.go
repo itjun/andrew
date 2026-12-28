@@ -10,11 +10,6 @@ func (s *LocalApps) Scan() (*localapps.Snapshot, error) {
 	return localapps.Scan()
 }
 
-// ProcDetail 查询单个进程详情（含线程）。
-func (s *LocalApps) ProcDetail(pid int) (*localapps.ProcNode, error) {
-	return localapps.ProcDetail(pid)
-}
-
 // Resources 按需查询单个本机进程打开的文件描述符资源。
 func (s *LocalApps) Resources(pid int) (*localapps.ResourceSnapshot, error) {
 	return localapps.Resources(pid)

@@ -21,15 +21,6 @@ func (s *AppSession) List(limit int) []appsession.Session {
 	return s.appSessions.List(limit)
 }
 
-// Current 返回当前运行中的会话；未记录时返回零值。
-func (s *AppSession) Current() appsession.Session {
-	if s.appSessions == nil {
-		return appsession.Session{}
-	}
-	sess, _ := s.appSessions.Current()
-	return sess
-}
-
 // Clear 清空历史会话（保留当前会话）。
 func (s *AppSession) Clear() error {
 	if s.appSessions == nil {
