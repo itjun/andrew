@@ -3,41 +3,42 @@
 package localsys
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 )
 
 func TestProtectedDirectoryAccess(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		results   []error
-		isGranted bool
-		isUnknown bool
+		name    string
+		results []error
+		level   string
 	}{
-		{"多个独立目录可用", []error{nil, nil, nil}, true, false},
-		{"未使用的应用没有目录", []error{os.ErrNotExist, nil, nil}, true, false},
-		{"单独开放一个文件夹", []error{nil, syscall.EPERM, syscall.EPERM}, false, false},
-		{"部分受限", []error{nil, nil, &os.PathError{Op: "open", Err: syscall.EPERM}}, false, false},
-		{"未开放", []error{syscall.EPERM, syscall.EPERM, syscall.EPERM}, false, false},
-		{"没有足够的目录", []error{os.ErrNotExist, nil, os.ErrNotExist}, false, true},
-		{"无法判断", []error{syscall.EIO, os.ErrNotExist, syscall.EACCES}, false, true},
-		{"普通文件权限不能代表系统隐私开关", []error{syscall.EACCES, nil, nil}, true, false},
+		{"多个独立目录可用", []error{nil, nil, nil, nil}, "ready"},
+		{"未使用的应用没有目录", []error{nil, os.ErrNotExist, nil, os.ErrNotExist}, "ready"},
+		{"单独开放一个文件夹", []error{nil, syscall.EPERM, syscall.EPERM, syscall.EPERM}, "partial"},
+		{"部分受限", []error{nil, nil, nil, &os.PathError{Op: "open", Err: syscall.EPERM}}, "partial"},
+		{"未开放", []error{syscall.EPERM, syscall.EPERM, syscall.EPERM, syscall.EPERM}, "restricted"},
+		{"没有足够的目录", []error{os.ErrNotExist, nil, os.ErrNotExist, os.ErrNotExist}, "unknown"},
+		{"IO 失败", []error{syscall.EIO, nil, nil, os.ErrNotExist}, "unknown"},
+		{"普通文件权限不足", []error{syscall.EACCES, nil, nil, nil}, "partial"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			i := 0
-			isGranted, isUnknown := checkProtectedDirectories("/Users/demo", func(path string) error {
-				if filepath.Dir(path) != "/Users/demo/Library" {
+			access := checkProtectedDirectories("/Users/demo", func(path string) error {
+				if path != "/Users/demo/.Trash" && filepath.Dir(path) != "/Users/demo/Library" {
 					t.Fatalf("unexpected probe %s", path)
 				}
 				result := tc.results[i]
 				i++
 				return result
 			})
-			if isGranted != tc.isGranted || isUnknown != tc.isUnknown {
-				t.Fatalf("granted=%v, unknown=%v", isGranted, isUnknown)
+			if access.AccessLevel != tc.level {
+				t.Fatalf("unexpected access: %+v", access)
 			}
 		})
 	}
@@ -47,11 +48,8 @@ func TestStorageAccessDoesNotUseInstallationOrDiskSnapshot(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	access := StorageAccessSnapshot()
-	if !access.FullDiskAccessSupported || access.FullDiskAccess || !access.FullDiskAccessUnknown {
+	if !access.FullDiskAccessSupported || access.AccessLevel != "unknown" {
 		t.Fatalf("empty home: %+v", access)
-	}
-	if access.AppBundlePath != "" {
-		t.Fatalf("a bare test executable must not target another application: %s", access.AppBundlePath)
 	}
 	if _, err := os.Stat(filepath.Join(home, "Library")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("permission check touched the scan cache: %v", err)
@@ -144,4 +142,57 @@ func TestStorageTreeRespectsScanScopeAndCurrentAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(private, "report", false)
+}
+
+func TestDiskAccessChecksAllSamplesAfterDenial(t *testing.T) {
+	var checked []string
+	checkProtectedDirectories("/Users/demo", func(path string) error {
+		checked = append(checked, path)
+		return syscall.EPERM
+	})
+	if len(checked) < 3 {
+		t.Fatalf("first denial ended verification, checked %d directories", len(checked))
+	}
+}
+
+func TestScanWithoutPermissionSkipsProtectedFolders(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	filter := storagePathFilter(false)
+	for _, name := range []string{"Public", "Documents", "Desktop", "Pictures", "Downloads"} {
+		if err := os.Mkdir(filepath.Join(home, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, name, "example"), []byte("test"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dev, _, _ := statKey(mustStat(t, home))
+	var files []string
+	walkDirWithSkip(context.Background(), home, "home", dev, &sync.Mutex{}, map[inodeKey]struct{}{},
+		func(*scanDir) {}, func(StorageIssue) {},
+		func(path string, _ uint64, _ int64) { files = append(files, path) },
+		func(uint64, int64, int64) {}, nil, filter)
+	if len(files) != 1 || files[0] != filepath.Join(home, "Public", "example") {
+		t.Fatalf("unexpected files: %v", files)
+	}
+}
+
+func TestPrivacySettingsFallback(t *testing.T) {
+	for _, failures := range []int{0, 1, 2} {
+		var calls []string
+		err := openPrivacySettings(27, func(url string) error {
+			calls = append(calls, url)
+			if len(calls) <= failures {
+				return os.ErrPermission
+			}
+			return nil
+		})
+		if (err != nil) != (failures == 2) || len(calls) != min(2, failures+1) || calls[0] != privacyAllFilesURL(27) {
+			t.Fatalf("failures=%d calls=%v err=%v", failures, calls, err)
+		}
+		if len(calls) == 2 && calls[1] != "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension" {
+			t.Fatalf("wrong fallback: %v", calls)
+		}
+	}
 }

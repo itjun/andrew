@@ -1,5 +1,6 @@
+import { StorageIssues } from "./storage-issues";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { detectAppOs } from "@/react/lib/platform";
 import { Page } from "@/react/components/page";
@@ -15,28 +16,40 @@ import { FullDiskAccessDialog } from "./full-disk-access-dialog";
 import { useLocalStorageScan } from "./use-local-storage-scan";
 import { formatErr } from "@/utils/format";
 
-export function LocalSunburstPage() {
+export function LocalSunburstPanel({
+  scan,
+  hideVolumeBar = false,
+  mountSubtitle,
+  headerExtra,
+  barLeft,
+  inlineStatus = false,
+}: {
+  scan: ReturnType<typeof useLocalStorageScan>;
+  hideVolumeBar?: boolean;
+  mountSubtitle?: string;
+  headerExtra?: ReactNode;
+  barLeft?: ReactNode;
+  inlineStatus?: boolean;
+}) {
   const [path, setPath] = useState("");
   const [lastLive, setLive] = useState<DiskSnapshot["tree"]>();
   const [snapshot, setSnapshot] = useState<DiskSnapshot & { round: number }>();
   const [previous, setPrevious] = useState<DiskSnapshot>();
-  const [isStopped, setStopped] = useState(false);
   const [round, setRound] = useState(0);
   const [start, setStart] = useState(0);
-  const scan = useLocalStorageScan("sunburst", (result, isStop) => {
-    setStopped(isStop && (result.state === "idle" || result.finishedAt * 1000 === snapshot?.time));
-    if (!isStop) {
-      setLive(undefined);
-      setRound((i) => i + 1);
-      setStart(Date.now());
-    }
-  });
   const { statusQuery: status, isPending } = scan;
   const s = status.data;
   const isRunning = s?.state === "running";
   const isDone = s?.state === "done";
   const finished = (s?.finishedAt || 0) * 1000;
   const started = (s?.startedAt || 0) * 1000;
+  useEffect(() => {
+    if (isRunning) {
+      setLive(undefined);
+      setRound((i) => i + 1);
+      setStart(Date.now());
+    }
+  }, [isRunning, started]);
   const root = useQuery({
     queryKey: [
       "local-storage-sunburst-root",
@@ -57,7 +70,7 @@ export function LocalSunburstPage() {
         size: children.reduce((sum, n) => sum + n.size, 0),
       };
     },
-    enabled: isRunning || (isDone && !isStopped),
+    enabled: isRunning || isDone,
     networkMode: "always",
     refetchInterval: isRunning ? 180 : false,
     refetchOnWindowFocus: false,
@@ -72,14 +85,13 @@ export function LocalSunburstPage() {
   // 完整树到达前留在本轮，即使扫描结束得很快，还没收到第一帧。
   const isFinishing =
     isDone &&
-    !isStopped &&
     !root.isError &&
     (!!lastLive || (round > 0 && !isCurrent));
   const isLive = isRunning || isFinishing;
   const live = isLive ? root.data ?? lastLive : undefined;
   const visibleSnapshot = isLive ? undefined : snapshot;
   useEffect(() => {
-    if (!root.data || !isDone || isPending || isStopped) return;
+    if (!root.data || !isDone || isPending) return;
     if (isCurrent) return;
     setPath("");
     setPrevious(snapshot);
@@ -94,22 +106,20 @@ export function LocalSunburstPage() {
     isCurrent,
     isDone,
     isPending,
-    isStopped,
     round,
     finished,
     started,
     snapshot,
   ]);
 
-  // 停止扫描时后端会恢复上次完整结果。仍用新轮次隔离迟到的请求。
   const target = useMemo(() => {
     if (!path || !snapshot || isLive || isPending || !isDone) return "";
-    if (!isCurrent && !(isStopped && snapshot.time === finished)) return "";
+    if (!isCurrent) return "";
     const node = findSunburstNode(snapshot.tree, path);
     if (!node) return null;
     if (node === snapshot.tree || node.isSubtreeLoaded || sunburstChildDepth(node) >= SUNBURST_RINGS) return "";
     return path;
-  }, [path, snapshot, isLive, isPending, isDone, isCurrent, isStopped, finished]);
+  }, [path, snapshot, isLive, isPending, isDone, isCurrent]);
   const subtree = useQuery({
     queryKey: ["local-storage-subtree", round, finished, target, SUNBURST_RINGS],
     queryFn: () => api.localSysStorageSunburst(path, SUNBURST_RINGS),
@@ -131,72 +141,67 @@ export function LocalSunburstPage() {
     (status.error || root.error || subtree.error
       ? formatErr(status.error || root.error || subtree.error)
       : undefined);
-  const denied = s?.deniedDirs || 0;
   const os = detectAppOs();
   return (
-    <Page heading={false} flush>
-      <SunburstView
-        scanID={String(round)}
-        roots={s?.roots}
-        volume={{
-          mount: "",
-          used: s?.containerUsed || 0,
-          total: s?.containerTotal || 0,
-          avail: s?.containerAvail || 0,
-        }}
-        snapshot={visibleSnapshot}
-        previous={previous}
-        currentPath={s?.currentPath}
-        live={live}
-        started={isLive ? start || started : undefined}
-        files={s?.scannedFiles}
-        scanned={live?.size ?? visibleSnapshot?.tree.size ?? s?.scannedBytes}
-        isPending={
-          isPending || status.isLoading || isFinishing || (isDone && root.isLoading)
-        }
-        isStopped={isStopped}
-        path={isLive ? "" : path}
-        onNavigate={setPath}
-        onScan={scan.start}
-        onStop={scan.stop}
-        error={issue}
-        warning={scan.warning}
-        accessHint={scan.accessHint}
-        facts={
-          s
-            ? [
-                ...(s.fullDiskAccessSupported
-                  ? [
-                      [
-                        "当前权限",
-                        s.fullDiskAccessUnknown ? "暂时无法确认" : s.fullDiskAccess ? "可访问受保护目录" : "访问范围受限",
-                      ] as [string, string],
-                    ]
-                  : []),
-                ["文件数", s.scannedFiles.toLocaleString()],
-                ["目录数", s.scannedDirs.toLocaleString()],
-                ["扫描范围", s.roots?.join("\n") || "—"],
-                ...(denied
-                  ? [
-                      [
-                        "跳过的目录",
-                        s.deniedPaths?.slice(0, 6).join("\n") || String(denied),
-                      ] as [string, string],
-                    ]
-                  : []),
-              ]
-            : []
-        }
-        onPrivacy={scan.needsAccess ? scan.manage : undefined}
-        onReveal={scan.reveal}
-        revealLabel={
-          os === "mac"
-            ? "在访达中显示"
-            : os === "win"
-              ? "在资源管理器中显示"
-              : "在文件管理器中显示"
-        }
-      />
+    <SunburstView
+      hideVolumeBar={hideVolumeBar}
+      mountSubtitle={mountSubtitle}
+      headerExtra={headerExtra}
+      barLeft={barLeft}
+      inlineStatus={inlineStatus}
+      scanID={String(round)}
+      roots={s?.roots}
+      volume={{
+        mount: "",
+        used: s?.containerUsed || 0,
+        total: s?.containerTotal || 0,
+        avail: s?.containerAvail || 0,
+      }}
+      snapshot={visibleSnapshot}
+      previous={previous}
+      currentPath={s?.currentPath}
+      live={live}
+      started={isLive ? start || started : undefined}
+      files={s?.scannedFiles}
+      scanned={live?.size ?? visibleSnapshot?.tree.size ?? s?.scannedBytes}
+      isPending={
+        isPending || status.isLoading || isFinishing || (isDone && root.isLoading)
+      }
+      path={isLive ? "" : path}
+      onNavigate={setPath}
+      onScan={scan.start}
+      onStop={scan.stop}
+      error={issue}
+      warning={scan.warning}
+      accessHint={scan.accessHint}
+      facts={
+        s
+          ? [
+              ["文件数", s.scannedFiles.toLocaleString()],
+              ["目录数", s.scannedDirs.toLocaleString()],
+              ["扫描范围", s.roots?.join("\n") || "—"],
+            ]
+          : []
+      }
+      issueDetails={s?.state === "done" && s.deniedDirs > 0 ? <StorageIssues status={s} /> : undefined}
+      onPrivacy={scan.needsAccess ? scan.manage : undefined}
+      onReveal={scan.reveal}
+      revealLabel={
+        os === "mac"
+          ? "在访达中显示"
+          : os === "win"
+            ? "在资源管理器中显示"
+            : "在文件管理器中显示"
+      }
+    />
+  );
+}
+
+export function LocalSunburstPage({ toolbar }: { toolbar?: ReactNode } = {}) {
+  const scan = useLocalStorageScan("sunburst");
+  return (
+    <Page heading={false} toolbar={toolbar} flush>
+      <LocalSunburstPanel scan={scan} />
       <FullDiskAccessDialog scan={scan} />
     </Page>
   );

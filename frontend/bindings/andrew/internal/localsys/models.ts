@@ -287,14 +287,14 @@ export interface Runtime {
 }
 
 /**
- * StorageAccess 只描述当前进程的磁盘访问能力，不读取扫描缓存或磁盘容量。
+ * StorageAccess 只返回当前进程的访问范围，不推断系统开关状态。
  */
 export interface StorageAccess {
-    "fullDiskAccess": boolean;
-    "fullDiskAccessUnknown"?: boolean;
+    /**
+     * ready / partial / restricted / unknown
+     */
+    "accessLevel": string;
     "fullDiskAccessSupported"?: boolean;
-    "fullDiskAccessDeepLinkTopLevel"?: boolean;
-    "appBundlePath"?: string;
 }
 
 /**
@@ -333,6 +333,17 @@ export interface StorageFile {
 }
 
 /**
+ * StorageIssue 保存失败当时的操作和错误，文件属性读取失败时尚不能判断是否为目录。
+ */
+export interface StorageIssue {
+    "path": string;
+    "category": string;
+    "operation": string;
+    "code": string;
+    "reason": string;
+}
+
+/**
  * StorageNode 目录树节点。
  * StorageTree 只填一层 children；StorageSunburst 按 depth 递归嵌套。
  */
@@ -361,11 +372,11 @@ export interface StorageNode {
  * state: idle | running | done | error
  */
 export interface StorageStatus {
-    "fullDiskAccess": boolean;
-    "fullDiskAccessUnknown"?: boolean;
+    /**
+     * ready / partial / restricted / unknown
+     */
+    "accessLevel": string;
     "fullDiskAccessSupported"?: boolean;
-    "fullDiskAccessDeepLinkTopLevel"?: boolean;
-    "appBundlePath"?: string;
 
     /**
      * 本轮开始时的扫描范围，授权变化不改写历史结果
@@ -379,9 +390,9 @@ export interface StorageStatus {
     "deniedDirs": number;
 
     /**
-     * 最多保留若干条示例
+     * 完成后返回全部记录
      */
-    "deniedPaths": string[] | null;
+    "accessIssues"?: StorageIssue[] | null;
     "error"?: string;
 
     /**

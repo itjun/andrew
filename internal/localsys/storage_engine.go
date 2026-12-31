@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,7 +32,6 @@ const (
 	storageTreeMaxKids      = 200
 	storageSunburstMaxKids  = 48
 	storageSunburstDefDepth = 4
-	storageDeniedKeep       = 40
 	storageCacheApp         = "Andrew"
 	storageCacheFile        = "storage_scan.json"
 	storageCacheVer         = 2
@@ -67,7 +67,7 @@ type storageResult struct {
 	scannedDirs   int64
 	isLimitedScan bool
 	deniedDirs    int
-	deniedPaths   []string
+	accessIssues  []StorageIssue
 
 	containerTotal uint64
 	containerUsed  uint64
@@ -114,7 +114,8 @@ type storageCache struct {
 	ScannedDirs    int64             `json:"scannedDirs"`
 	LimitedScan    bool              `json:"limitedScan,omitempty"`
 	DeniedDirs     int               `json:"deniedDirs"`
-	DeniedPaths    []string          `json:"deniedPaths"`
+	DeniedPaths    []string          `json:"deniedPaths,omitempty"` // 兼容旧版样例
+	AccessIssues   []StorageIssue    `json:"accessIssues,omitempty"`
 	ContainerTotal uint64            `json:"containerTotal"`
 	ContainerUsed  uint64            `json:"containerUsed"`
 	ContainerAvail uint64            `json:"containerAvail"`
@@ -200,7 +201,10 @@ func (e *storageEngine) loadCache() error {
 	e.scannedDirs = c.ScannedDirs
 	e.isLimitedScan = c.LimitedScan
 	e.deniedDirs = c.DeniedDirs
-	e.deniedPaths = append([]string(nil), c.DeniedPaths...)
+	e.accessIssues = c.AccessIssues
+	for _, path := range c.DeniedPaths {
+		e.accessIssues = append(e.accessIssues, StorageIssue{Path: path, Category: "legacy", Reason: "旧版扫描未记录原因"})
+	}
 	e.containerTotal = c.ContainerTotal
 	e.containerUsed = c.ContainerUsed
 	e.containerAvail = c.ContainerAvail
@@ -237,7 +241,7 @@ func (e *storageEngine) saveCacheLocked() error {
 		ScannedDirs:    e.scannedDirs,
 		LimitedScan:    e.isLimitedScan,
 		DeniedDirs:     e.deniedDirs,
-		DeniedPaths:    append([]string(nil), e.deniedPaths...),
+		AccessIssues:   e.accessIssues,
 		ContainerTotal: e.containerTotal,
 		ContainerUsed:  e.containerUsed,
 		ContainerAvail: e.containerAvail,
@@ -250,7 +254,7 @@ func (e *storageEngine) saveCacheLocked() error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -261,8 +265,8 @@ func StorageScanStart(isLimited bool) (*StorageStatus, error) {
 	roots := defaultStorageRoots()
 	ct, cu, ca := storageContainerSummary()
 	access := StorageAccessSnapshot()
-	// 「仅扫描可访问目录」是本轮的上限。等待期间权限变化也不能擅自扩大范围。
-	isLimited = access.FullDiskAccessSupported && (isLimited || !access.FullDiskAccess)
+	// 「暂不授权」是本轮的上限。等待期间权限变化也不能擅自扩大范围。
+	isLimited = access.FullDiskAccessSupported && (isLimited || access.AccessLevel != "ready")
 	storage.mu.Lock()
 	if storage.cancel == nil {
 		previous := storage.storageResult
@@ -300,7 +304,11 @@ func StorageStatusSnapshot() *StorageStatus {
 	access := StorageAccessSnapshot()
 	storage.mu.RLock()
 	defer storage.mu.RUnlock()
-	denied := append([]string(nil), storage.deniedPaths...)
+	// 扫描中只同步计数，避免每次进度刷新重复传输全部路径。
+	var issues []StorageIssue
+	if storage.state == "done" {
+		issues = append([]StorageIssue(nil), storage.accessIssues...)
+	}
 	roots := append([]string(nil), storage.roots...)
 	total, used, avail := storage.containerTotal, storage.containerUsed, storage.containerAvail
 	// 容器容量始终读实时值；扫描结果（已扫描字节等）仍用内存/缓存记录
@@ -326,7 +334,7 @@ func StorageStatusSnapshot() *StorageStatus {
 		ScannedFiles:   scannedFiles,
 		ScannedDirs:    scannedDirs,
 		DeniedDirs:     storage.deniedDirs,
-		DeniedPaths:    denied,
+		AccessIssues:   issues,
 		Error:          storage.errMsg,
 		StartedAt:      storage.startedAt,
 		FinishedAt:     storage.finishedAt,
@@ -384,7 +392,7 @@ func StorageTree(path string) (*StorageNode, error) {
 		}
 	}
 	// 当前层文件：仅在允许访问时浅层 ReadDir；未授完全磁盘访问权限时避免触发系统文件夹弹窗，回退扫描快照。
-	filter := storagePathFilter(!storage.isLimitedScan && StorageAccessSnapshot().FullDiskAccess)
+	filter := storagePathFilter(!storage.isLimitedScan && StorageAccessSnapshot().AccessLevel == "ready")
 	isSkipped := false
 	if filter != nil {
 		isSkipped, _ = filter(path)
@@ -759,7 +767,9 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 			e.apps = apps
 			e.state = "done"
 			e.finishedAt = time.Now().Unix()
-			_ = e.saveCacheLocked()
+			if err := e.saveCacheLocked(); err != nil {
+				e.errMsg = "扫描结果未能保存：" + err.Error()
+			}
 		}
 		e.livePath.Store(nil)
 		e.cancel()
@@ -777,12 +787,10 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 	var minLarge atomic.Uint64
 	var lastPathNs atomic.Int64
 
-	addDenied := func(p string) {
+	addDenied := func(issue StorageIssue) {
 		e.mu.Lock()
-		e.deniedDirs++
-		if len(e.deniedPaths) < storageDeniedKeep {
-			e.deniedPaths = append(e.deniedPaths, p)
-		}
+		e.accessIssues = append(e.accessIssues, issue)
+		e.deniedDirs = len(e.accessIssues)
 		e.mu.Unlock()
 	}
 
@@ -836,9 +844,7 @@ func (e *storageEngine) runScan(ctx context.Context, roots []string, previous st
 			defer wg.Done()
 			st, err := os.Lstat(root)
 			if err != nil {
-				if isPermErr(err) {
-					addDenied(root)
-				}
+				addDenied(storageIssue(root, "读取根目录属性", err))
 				return
 			}
 			rootDev, _, _ := statKey(st)
@@ -885,7 +891,7 @@ func walkDir(
 	seenMu *sync.Mutex,
 	seen map[inodeKey]struct{},
 	putDir func(*scanDir),
-	addDenied func(string),
+	addDenied func(StorageIssue),
 	noteFile func(string, uint64, int64),
 	bumpProgress func(uint64, int64, int64),
 	parent *scanDir,
@@ -900,7 +906,7 @@ func walkDirWithSkip(
 	seenMu *sync.Mutex,
 	seen map[inodeKey]struct{},
 	putDir func(*scanDir),
-	addDenied func(string),
+	addDenied func(StorageIssue),
 	noteFile func(string, uint64, int64),
 	bumpProgress func(uint64, int64, int64),
 	parent *scanDir,
@@ -909,16 +915,14 @@ func walkDirWithSkip(
 	if shouldSkip != nil {
 		if skip, denied := shouldSkip(path); skip {
 			if denied {
-				addDenied(path)
+				addDenied(StorageIssue{Path: path, Category: "limited", Operation: "跳过", Reason: "本轮仅扫描可访问目录"})
 			}
 			return 0, 0, 0
 		}
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		if isPermErr(err) {
-			addDenied(path)
-		}
+		addDenied(storageIssue(path, "列出目录", err))
 		return 0, 0, 0
 	}
 
@@ -938,16 +942,14 @@ func walkDirWithSkip(
 		if shouldSkip != nil {
 			if skip, denied := shouldSkip(full); skip {
 				if denied {
-					addDenied(full)
+					addDenied(StorageIssue{Path: full, Category: "limited", Operation: "跳过", Reason: "本轮仅扫描可访问目录"})
 				}
 				continue
 			}
 		}
 		info, err := ent.Info()
 		if err != nil {
-			if isPermErr(err) {
-				addDenied(full)
-			}
+			addDenied(storageIssue(full, "读取条目属性", err))
 			continue
 		}
 		mode := info.Mode()
@@ -1072,8 +1074,24 @@ func publishLive(node *scanDir, putDir func(*scanDir), force bool) {
 	}
 }
 
-func isPermErr(err error) bool {
-	return errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES)
+func storageIssue(path, operation string, err error) StorageIssue {
+	issue := StorageIssue{Path: path, Operation: operation, Category: "other", Reason: err.Error()}
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		issue.Code = "errno " + strconv.Itoa(int(errno))
+		issue.Reason = errno.Error()
+	}
+	switch {
+	case errors.Is(err, syscall.EPERM):
+		issue.Category, issue.Code = "policy", "EPERM"
+	case errors.Is(err, syscall.EACCES):
+		issue.Category, issue.Code = "permission", "EACCES"
+	case errors.Is(err, os.ErrPermission):
+		issue.Category = "permission"
+	case errors.Is(err, os.ErrNotExist):
+		issue.Category = "missing"
+	}
+	return issue
 }
 
 // ---- Top-N 最小堆 ----

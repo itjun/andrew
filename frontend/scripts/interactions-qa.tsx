@@ -206,15 +206,33 @@ if (params.has("localTree") || params.has("storage")) {
   const status = {
     state: "done", startedAt: 1700000000, finishedAt: 1700000010,
     scannedFiles: 101, scannedDirs: 6, scannedBytes: 7000, containerTotal: 10000, containerUsed: 7000, containerAvail: 3000,
-    roots: ["/"], fullDiskAccess: true, fullDiskAccessSupported: true,
+    roots: ["/"], accessLevel: "ready", fullDiskAccessSupported: true,
   };
   let result = status;
   Object.assign(api, {
     localSysStorageStatus: async () => result,
+    localSysStorageAccess: async () => ({ accessLevel: "ready", fullDiskAccessSupported: true }),
     localSysStorageScanStart: async () => result = params.has("stop")
       ? { ...status, state: "running", startedAt: status.finishedAt + 1, finishedAt: 0 } : status,
     localSysStorageScanStop: async () => result = status,
     localSysStorageSunburst: window.readDiskTree,
+  });
+}
+if (params.has("diskAccess")) {
+  const data = document.documentElement.dataset;
+  const access = () => ({
+    fullDiskAccessSupported: true, accessLevel: data.granted === "true" ? "ready" : "partial",
+  });
+  const status = api.localSysStorageStatus;
+  Object.assign(api, {
+    localSysStorageStatus: async () => ({ ...await status(), ...access() }),
+    localSysStorageAccess: async () => access(),
+    localSysStorageOpenPrivacy: async () => { data.opened = String(Number(data.opened || 0) + 1); },
+    localSysStorageScanStart: async (isLimited: boolean) => {
+      data.scope = isLimited ? "limited" : "regular";
+      data.starts = String(Number(data.starts || 0) + 1);
+      return { ...await status(), ...access(), limitedScan: isLimited };
+    },
   });
 }
 if (params.has("storage")) {

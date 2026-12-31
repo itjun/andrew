@@ -145,8 +145,7 @@ func storagePathFilter(isFullAccess bool) func(string) (bool, bool) {
 	}
 }
 
-// macOS 27 不再允许直接访问 TCC 数据库。只验证扫描所需的目录读取能力，
-// 不读文件内容，也不用会弹出单独授权提示的桌面、文稿等目录做探测。
+// 与扫描一样尝试列目录。只取一个目录项，不读取文件内容，也不查询 TCC 数据库。
 func canListStorageDirectory(path string) error {
 	// 只检查目录本身，避免探测被替换成链接、普通文件或命名管道的路径。
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -161,58 +160,38 @@ func canListStorageDirectory(path string) error {
 	return err
 }
 
-func checkProtectedDirectories(home string, check func(string) error) (isGranted, isUnknown bool) {
+// 只抽查不会触发桌面、文稿等逐项授权的目录，单个目录不可读不能代表整块磁盘。
+func checkProtectedDirectories(home string, check func(string) error) StorageAccess {
+	access := StorageAccess{FullDiskAccessSupported: true, AccessLevel: "unknown"}
 	if home == "" {
-		return false, true
+		return access
 	}
-	// 单独允许某个文件夹不代表全盘可读。EPERM 表示访问受限，
-	// 目录不存在或普通文件权限不足（EACCES）时，不能推断系统开关状态。
-	readable := 0
-	for _, name := range []string{"Mail", "Messages", "Safari"} {
-		err := check(filepath.Join(home, "Library", name))
-		if errors.Is(err, syscall.EPERM) {
-			return false, false
-		}
-		if err == nil {
+	readable, denied, unknown := 0, 0, 0
+	for _, name := range []string{".Trash", "Library/Mail", "Library/Messages", "Library/Safari"} {
+		err := check(filepath.Join(home, name))
+		switch {
+		case err == nil:
 			readable++
+		case errors.Is(err, syscall.EPERM), errors.Is(err, syscall.EACCES):
+			denied++
+		case !errors.Is(err, os.ErrNotExist):
+			unknown++
 		}
 	}
-	return readable >= 2, readable < 2
-}
-
-// currentAppBundlePath 返回当前运行进程所属的 `.app` 路径，便于在访达中确认授权对象。
-func currentAppBundlePath() string {
-	exe, err := os.Executable()
-	if err == nil && exe != "" {
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
-			exe = resolved
-		}
-		cur := filepath.Clean(exe)
-		for {
-			if strings.HasSuffix(cur, ".app") {
-				return cur
-			}
-			parent := filepath.Dir(cur)
-			if parent == cur {
-				break
-			}
-			cur = parent
-		}
+	switch {
+	case readable >= 2 && denied == 0 && unknown == 0:
+		access.AccessLevel = "ready"
+	case readable > 0 && denied > 0:
+		access.AccessLevel = "partial"
+	case denied > 0 && unknown == 0:
+		access.AccessLevel = "restricted"
 	}
-	// 裸二进制可能与已安装版并存，不引导用户给另一份应用授权。
-	return ""
+	return access
 }
 
 func StorageAccessSnapshot() StorageAccess {
 	home, _ := os.UserHomeDir()
-	isGranted, isUnknown := checkProtectedDirectories(home, canListStorageDirectory)
-	return StorageAccess{
-		FullDiskAccess:                 isGranted,
-		FullDiskAccessSupported:        true,
-		FullDiskAccessUnknown:          isUnknown,
-		FullDiskAccessDeepLinkTopLevel: macOSMajorVersion() >= 27,
-		AppBundlePath:                  currentAppBundlePath(),
-	}
+	return checkProtectedDirectories(home, canListStorageDirectory)
 }
 
 func parseMacOSMajorVersion(v string) int {
@@ -294,15 +273,23 @@ func StorageReveal(path string) error {
 }
 
 func StorageOpenPrivacy() error {
-	// macOS 可能只定位到「隐私与安全」的对应行，不重复打开或干预用户正在操作的页面。
-	if err := startStorageReopen(); err != nil {
-		return err
+	return openPrivacySettings(macOSMajorVersion(), func(url string) error {
+		return openStorageLocation(url)
+	})
+}
+
+func openPrivacySettings(major int, open func(string) error) error {
+	// open 成功只表示系统接收了请求。系统可能只打开「隐私与安全」，不能据此判断授权。
+	target := privacyAllFilesURL(major)
+	err := open(target)
+	if err == nil {
+		return nil
 	}
-	err := openStorageLocation(privacyAllFilesURL(macOSMajorVersion()))
-	if err != nil {
-		CancelStorageReopen()
+	panel, _, _ := strings.Cut(target, "?")
+	if fallbackErr := open(panel); fallbackErr != nil {
+		return errors.Join(err, fallbackErr)
 	}
-	return err
+	return nil
 }
 
 func openStorageLocation(args ...string) error {

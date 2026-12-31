@@ -5,6 +5,34 @@ export async function checkStorageAccess(page, url) {
   const open = variant => page.goto(url + "?storage&" + variant);
   const tab = name => page.getByRole("radio", { name, exact: true }).click();
   const button = name => page.getByRole("button", { name, exact: true });
+  await page.addInitScript(() => {
+    if (location.search.includes("storage&diskAccess")) Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+  });
+  await open("diskAccess");
+  const dialog = page.getByRole("alertdialog");
+  await button("重新扫描").click();
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.getByRole("button").allTextContents(), ["暂不授权", "打开系统设置"]);
+  assert.doesNotMatch(await dialog.innerText(), /抽查|验证文件夹|重新检查|重启|访达/);
+  await button("暂不授权").click();
+  await dialog.waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.documentElement.dataset.starts === "1");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.scope), "limited");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.opened), undefined);
+  await button("设置权限").click();
+  await button("打开系统设置").click();
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.opened), "1");
+  await page.evaluate(() => {
+    document.documentElement.dataset.granted = "true";
+    window.dispatchEvent(new Event("focus"));
+  });
+  await button("设置权限").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.starts), "1", "管理权限不能重扫");
+  await button("重新扫描").click();
+  await page.waitForFunction(() => document.documentElement.dataset.starts === "2");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.scope), "regular");
+  assert.equal(await dialog.count(), 0);
   await open("fail");
   for (const [name, empty] of [["应用占用", "暂无应用占用数据"], ["大文件", "暂无大文件"], ["目录", "无目录数据"]]) {
     await tab(name);
@@ -169,6 +197,26 @@ export async function checkDiskTree(page, url) {
   interrupted.resolve({ ...root, children: [dir("aborted", 7000)] });
   await row("data/saved").waitFor();
   assert.equal(await row("aborted").count(), 0);
+
+  await page.addInitScript(() => {
+    if (location.search.includes("localTree&diskAccess")) Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+  });
+  await page.goto(url + "?localTree&diskAccess");
+  (await trees.at(9)).resolve(root);
+  await row("data").waitFor();
+  await page.getByRole("button", { name: "重新扫描" }).click();
+  await page.getByRole("button", { name: "打开系统设置" }).click();
+  await page.getByRole("alertdialog").waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.starts), undefined);
+  await page.evaluate(() => {
+    document.documentElement.dataset.granted = "true";
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  (await trees.at(10)).resolve(root);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.scope), "regular");
+  await row("data").waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.starts), "1", "从设置返回只续扫一次");
 }
 
 export async function checkDiskMotion(page, url, theme) {

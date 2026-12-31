@@ -108,7 +108,7 @@ func StorageOpenPrivacy() error {
 }
 
 func StorageAccessSnapshot() StorageAccess {
-	return StorageAccess{FullDiskAccess: true}
+	return StorageAccess{AccessLevel: "ready"}
 }
 
 func storagePathFilter(isFullAccess bool) func(string) (bool, bool) {

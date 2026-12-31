@@ -82,6 +82,7 @@ type Props = {
   warning?: string;
   files?: number;
   scanned?: number;
+  issueDetails?: ReactNode;
   facts?: [string, string][];
   onScan?: () => void;
   onStop?: () => void;
@@ -90,6 +91,11 @@ type Props = {
   currentPath?: string;
   onReveal?: (path: string, isDir: boolean) => void;
   revealLabel?: string;
+  hideVolumeBar?: boolean;
+  mountSubtitle?: string;
+  headerExtra?: ReactNode;
+  barLeft?: ReactNode;
+  inlineStatus?: boolean;
 };
 
 function time(ms: number) {
@@ -110,37 +116,71 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
     started,
     isPending,
     snapshot,
+    mountSubtitle,
+    headerExtra,
   } = p;
   const isBusy = !!started;
   const ratio = (n: number) =>
     Math.min(100, (n / Math.max(1, v.total)) * 100) + "%";
   const total = tree?.children?.reduce((sum, n) => sum + n.size, 0) || 0;
-  const isSelectable = mounts && mounts.length > 1;
-  const driveClass = "no-drag flex w-[15cqw] min-w-[134px] items-center gap-[13px] text-link focus-visible:outline-2 focus-visible:outline-link @max-[761px]:min-w-[105px] @max-[761px]:gap-1.5";
+  const isPillMounts = !!mounts && mounts.length > 1 && mounts.length <= 4;
+  const isSelectMounts = !!mounts && mounts.length > 4;
+  const driveClass = "no-drag flex min-w-0 shrink-0 items-center gap-2 text-link focus-visible:outline-2 focus-visible:outline-link";
   const drive = (
     <>
-      <HardDrive size={30} />
-      <span className="min-w-0 truncate">
-        <strong className="block min-w-0 truncate text-[16px] text-ink @max-[761px]:text-[14px]">
+      <HardDrive size={18} className="shrink-0" />
+      <span className="flex min-w-0 items-baseline gap-2 truncate">
+        <strong className="truncate text-[14px] font-semibold text-ink">
           {host
             ? v.mount === "/"
-              ? "根分区　/"
+              ? "根目录"
               : v.mount || "暂无分区"
-            : "本机"}
-          {isSelectable && <ChevronDown className="ml-[5px] inline" size={15} />}
+            : "本机磁盘"}
+          {isSelectMounts && <ChevronDown className="ml-1 inline" size={14} />}
         </strong>
-        <span className="text-[12px] text-muted">
-          {host ||
-            (p.roots?.length ? p.roots.length + " 个扫描目录" : "本机磁盘")}
-        </span>
+        {mountSubtitle ? (
+          <span className="truncate font-mono text-[12px] text-muted @max-[761px]:hidden">
+            {mountSubtitle}
+          </span>
+        ) : !host && p.roots?.length ? (
+          <span className="truncate text-[12px] text-muted @max-[761px]:hidden">
+            {p.roots.length} 个扫描目录
+          </span>
+        ) : null}
       </span>
     </>
   );
   return (
     <header
-      className={"flex h-[74px] flex-none items-center gap-[3cqw] border-b border-line px-6 @max-[951px]:gap-4 @max-[951px]:px-3.5 @max-[761px]:gap-[9px] @max-[761px]:text-[12px] " + (!host ? "disk-space-pathbar drag-region" : "")}
+      className={"flex h-[56px] flex-none items-center gap-4 border-b border-line px-4 @max-[951px]:gap-3 @max-[761px]:gap-2 @max-[761px]:text-[12px] " + (!host ? "disk-space-pathbar drag-region" : "")}
     >
-      {isSelectable ? (
+      {isPillMounts ? (
+        <div className="no-drag flex shrink-0 items-center gap-1" role="group" aria-label="切换分区">
+          {mounts.map((d) => {
+            const active = d.mount === v.mount;
+            return (
+              <Button
+                key={d.mount}
+                variant="plain"
+                size="sm"
+                disabled={isBusy}
+                aria-pressed={active}
+                data-tip={`${d.mount}　${bytes(d.used)} / ${bytes(d.total)}`}
+                onClick={() => onMount?.(d.mount)}
+                className={cn(
+                  "h-8 gap-1.5 rounded-control px-2.5 text-[13px] disabled:opacity-50",
+                  active
+                    ? "bg-item-selected font-semibold text-info"
+                    : "bg-raised text-muted hover:bg-item-hover hover:text-ink",
+                )}
+              >
+                <span className="font-mono">{d.mount}</span>
+                <span className="font-mono text-[12px] opacity-80">{percent(d.used, d.total)}</span>
+              </Button>
+            );
+          })}
+        </div>
+      ) : isSelectMounts ? (
         <Select
           aria-label="挂载点" value={v.mount} disabled={isBusy}
           trigger={<Button variant="unstyled" className={`${driveClass} cursor-pointer text-left disabled:cursor-not-allowed`}>{drive}</Button>}
@@ -148,16 +188,16 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
           options={mounts.map(d => ({ value: d.mount, label: `${d.mount}　${bytes(d.used)} / ${bytes(d.total)}` }))}
         />
       ) : <div className={driveClass}>{drive}</div>}
-      <div className="flex-1 text-muted whitespace-nowrap [&_b]:text-ink">
-        <div className="flex items-center gap-[7px] @max-[951px]:gap-1">
-          已用 <b>{v.total ? bytes(v.used) : "—"}</b>{" "}
-          <span className="@max-[761px]:hidden">/ {v.total ? bytes(v.total) : "—"}</span>{" "}
-          <em className="ml-[5px] font-semibold text-link not-italic">{percent(v.used, v.total)}</em>
+      <div className="min-w-[120px] flex-1 text-[12px] whitespace-nowrap text-muted [&_b]:font-mono [&_b]:text-ink">
+        <div className="flex items-center gap-1.5">
+          <span>已用 <b>{v.total ? bytes(v.used) : "—"}</b></span>
+          <span className="@max-[761px]:hidden">/ {v.total ? bytes(v.total) : "—"}</span>
+          <em className="ml-0.5 font-mono font-semibold text-link not-italic">{percent(v.used, v.total)}</em>
           <span className="ml-auto">
             可用 <b>{v.total ? bytes(v.avail) : "—"}</b>
           </span>
         </div>
-        <div className="h-[9px] mt-2.5 bg-raised rounded-control overflow-hidden [&_i]:h-full [&_i]:bg-line-strong">
+        <div className="mt-1.5 h-[6px] overflow-hidden rounded-tag bg-raised [&_i]:h-full [&_i]:bg-line-strong">
           <div className="flex h-full items-center bg-line-strong" style={{ width: ratio(v.used) }}>
             {tree?.children?.map((n) => (
               <i
@@ -172,16 +212,66 @@ function VolumeBar({ p, tree }: { p: Props; tree?: SunburstNode }) {
           </div>
         </div>
       </div>
-      <Button variant="plain"
-        className="ds-scan no-drag h-[34px] gap-1.5 rounded-control bg-primary px-[15px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60 @max-[761px]:px-2"
-        disabled={isPending || !(isBusy ? onStop : onScan)}
-        onClick={isBusy ? onStop : onScan}
-      >
-        {isBusy ? <Square size={14} /> : <RefreshCw size={15} />}
-        {isBusy ? "停止扫描" : snapshot ? "重新扫描" : "开始扫描"}
-      </Button>
+      <div className="no-drag flex shrink-0 items-center gap-2">
+        {headerExtra}
+        <Button variant="plain"
+          className="ds-scan h-8 gap-1.5 rounded-control bg-primary px-3 text-[13px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60 @max-[761px]:px-2"
+          disabled={isPending || !(isBusy ? onStop : onScan)}
+          onClick={isBusy ? onStop : onScan}
+        >
+          {isBusy ? <Square size={13} /> : <RefreshCw size={14} />}
+          {isBusy ? "停止扫描" : snapshot ? "重新扫描" : "开始扫描"}
+        </Button>
+      </div>
     </header>
   );
+}
+
+function InlineScanStatus({ p, onDetails }: { p: Props; onDetails: () => void }) {
+  const { snapshot: s, started, warning, error, isStopped, files, scanned, volume } = p;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!started) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [started]);
+  if (!started && !s && !error && !warning && !isStopped) return null;
+  const elapsed = started ? Math.max(0, now - started) : s?.elapsed;
+  const status = error
+    ? "扫描异常"
+    : started
+      ? "扫描中"
+      : isStopped
+        ? "已停止"
+        : warning
+          ? "部分结果"
+          : "已完成";
+  return (
+    <div className="flex min-w-0 shrink items-center gap-2 border-l border-line pl-2.5 text-[12px] whitespace-nowrap text-muted @max-[761px]:hidden">
+      {started ? (
+        <i className="scan-dot size-[6px] shrink-0 rounded-full bg-link" />
+      ) : warning || error ? (
+        <Info className="shrink-0 text-warn" size={14} />
+      ) : null}
+      <span role="status">{status}</span>
+      {elapsed != null && !isStopped && !error && (
+        <span className="font-mono">{(elapsed / 1000).toFixed(1)}s</span>
+      )}
+      {files != null && !!(s || started) && (
+        <span>{formatScanCount(files)} 文件</span>
+      )}
+      {scanned != null && !!volume.used && !!(s || started) && !hostLabelHidden(volume) && (
+        <span className="@max-[1020px]:hidden">覆盖 {percent(Math.min(scanned, volume.used), volume.used)}</span>
+      )}
+      <Button variant="plain" className="gap-0.5 text-[12px] text-link hover:underline" onClick={onDetails}>
+        详情 <ChevronRight size={13} />
+      </Button>
+    </div>
+  );
+}
+
+function hostLabelHidden(v: Volume) {
+  return !v.used;
 }
 
 function ScanStatus({ p, onDetails }: { p: Props; onDetails: () => void }) {
@@ -321,7 +411,7 @@ function Details({ p, onClose }: { p: Props; onClose: () => void }) {
           {(error || warning) && (
             <>
               <dt>说明</dt>
-              <dd>{error || warning}</dd>
+              <dd>{error || warning} {p.issueDetails}</dd>
             </>
           )}
         </dl>
@@ -597,10 +687,11 @@ export function SunburstView(p: Props) {
       "[&_button:focus-visible]:-outline-offset-2 [&_button:focus-visible]:outline-link",
       "[&_svg]:flex-none [&_:is(b,strong)]:font-semibold",
     )}>
-      <VolumeBar p={p} tree={tree} />
+      {!p.hideVolumeBar ? <VolumeBar p={p} tree={tree} /> : null}
       <div className="grid grid-cols-[minmax(0,1fr)_clamp(300px,30%,360px)] min-h-0 flex-1 @max-[951px]:grid-cols-[minmax(0,1fr)_280px] @max-[761px]:grid-cols-[minmax(0,1fr)_247px]">
         <section className="min-w-0 min-h-0 flex flex-col">
-          <div className="ds-bar flex items-center h-12.5 py-0 px-5.5 gap-[9px] flex-none @max-[951px]:px-3">
+          <div className="ds-bar flex items-center h-11 py-0 px-4 gap-[9px] flex-none @max-[951px]:px-3">
+            {p.barLeft}
             {isUpEnabled && (
               <Button variant="plain" className={pathAction}
                 aria-label="返回上一级"
@@ -609,7 +700,7 @@ export function SunburstView(p: Props) {
                 <ArrowLeft size={17} />
               </Button>
             )}
-            <FolderOpen size={19} className="text-link" />
+            <FolderOpen size={17} className="shrink-0 text-link" />
             <div ref={crumbsRef} className="flex items-center overflow-auto [scrollbar-width:none] gap-1.5">
               {crumbs.map((c, i) => (
                 <Button variant="plain" className={`${pathAction} disabled:text-[14px] disabled:font-semibold disabled:text-ink`}
@@ -632,6 +723,7 @@ export function SunburstView(p: Props) {
                 )}
               </Button>
             )}
+            {p.inlineStatus ? <InlineScanStatus p={p} onDetails={() => setDetails(true)} /> : null}
             <RadioGroup variant="plain" aria-label="图表样式" value={diskChart}
               onChange={diskChart => updateSettings({ diskChart })}
               className="ds-modes ml-auto flex flex-none items-center rounded-control bg-raised p-[3px]"
@@ -884,19 +976,20 @@ export function SunburstView(p: Props) {
               <span className="min-w-0 truncate" data-tip={error || warning || p.accessHint} data-tip-overflow>
                 {error || warning || p.accessHint}
               </span>
-              <Button variant="plain" className="ml-auto shrink-0 gap-1.5 text-link disabled:opacity-50"
+              {!error && p.issueDetails}
+              {(!p.issueDetails || p.onPrivacy || error) && <Button variant="plain" className="ml-auto shrink-0 gap-1.5 text-link disabled:opacity-50"
                 disabled={!!p.onPrivacy && !error && p.isPending}
                 onClick={
                   p.onPrivacy && !error ? p.onPrivacy : () => setDetails(true)
                 }
               >
                 {p.onPrivacy && !error ? "设置权限" : "查看详情"}
-              </Button>
+              </Button>}
             </div>
           )}
         </aside>
       </div>
-      <ScanStatus p={p} onDetails={() => setDetails(true)} />
+      {!p.inlineStatus ? <ScanStatus p={p} onDetails={() => setDetails(true)} /> : null}
       {hover?.isChart && (hot || hover.group) && root && tree && !menu && !group && (
         <DiskTooltip pointer={pointer} group={hover.group} isKeyboard={hover.isKeyboard}>
           {hot && <>

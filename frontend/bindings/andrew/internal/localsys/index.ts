@@ -19,6 +19,7 @@ export type {
     StorageApp,
     StorageAppPart,
     StorageFile,
+    StorageIssue,
     StorageNode,
     StorageStatus
 } from "./models.js";

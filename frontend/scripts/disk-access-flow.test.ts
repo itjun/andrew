@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, jest, mock, test } from "bun:test";
 import type { localsys } from "@/api";
-import { AUTO_CHECK_MS, DiskAccessFlow } from "../src/react/components/local/disk-access-flow";
+import { DiskAccessFlow } from "../src/react/components/local/disk-access-flow";
 import {
   readPendingFdaFollowUp,
   savePendingFdaFollowUp,
@@ -20,352 +20,186 @@ Object.assign(globalThis, {
   },
 });
 
-const restricted = { fullDiskAccessSupported: true, fullDiskAccess: false, appBundlePath: "/Applications/Andrew.app" };
-const granted = { ...restricted, fullDiskAccess: true };
-const unknown = { ...restricted, fullDiskAccessUnknown: true };
+const restricted = { fullDiskAccessSupported: true, accessLevel: "restricted" };
+const granted = { ...restricted, accessLevel: "ready" };
+const unknown = { ...restricted, accessLevel: "unknown" };
 const status = (access: localsys.StorageAccess, state = "idle") => ({ ...access, state }) as localsys.StorageStatus;
 
 function fixture(page: FdaFollowUpPage = "sunburst") {
   const deps = {
     access: mock(async (): Promise<localsys.StorageAccess> => restricted),
     openSettings: mock(async () => {}),
-    reveal: mock(async (_path: string) => {}),
-    restart: mock(async () => false),
     update: mock((_access: localsys.StorageAccess) => {}),
-    finish: mock((_intent: string, _scope: string) => {}),
+    scan: mock((_isLimited: boolean) => {}),
+    notify: mock((_message: string) => {}),
   };
   const flow = new DiskAccessFlow(page, deps);
-  return { ...deps, flow, state: flow.store.getState };
+  return { ...deps, flow, phase: () => flow.store.getState().phase };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   store.clear();
   isStorageBlocked = false;
   jest.useFakeTimers();
-  // 从已授权状态开始，清除前一用例在同一窗口内选过的扫描范围。
-  fixture().flow.request("settings", granted);
+  const reset = fixture();
+  reset.access.mockResolvedValueOnce(granted);
+  await reset.flow.focus();
 });
 afterEach(() => jest.useRealTimers());
 
-test("查看原因和关闭都不会打开设置、记住操作或扫描", async () => {
-  const { flow, state, openSettings, access, finish } = fixture();
-  flow.request("scan", restricted);
-  flow.request("settings", restricted);
-  await flow.check("timer");
-  expect(state()).toMatchObject({ phase: "intro", intent: "scan" });
-  expect(readPendingFdaFollowUp()).toBeNull();
-  flow.close();
-  expect(state().phase).toBe("closed");
-  expect(openSettings).not.toHaveBeenCalled();
-  expect(access).not.toHaveBeenCalled();
-  expect(finish).not.toHaveBeenCalled();
-});
-
-test("已有权限和其他平台直接扫描，不出现 macOS 指引", () => {
-  const { flow, state, finish } = fixture();
-  flow.request("scan", granted);
-  flow.request("scan", { fullDiskAccessSupported: false, fullDiskAccess: false });
-  expect(finish.mock.calls).toEqual([["scan", "current"], ["scan", "current"]]);
-  expect(state().phase).toBe("closed");
-  expect(store.size).toBe(0);
-});
-
-test("交给系统前记录一次请求，慢打开过程中禁止重复提交，关闭后忽略回调", async () => {
-  const { flow, state, openSettings, finish } = fixture("storage");
-  const slow = Promise.withResolvers<void>();
-  openSettings.mockImplementationOnce(() => slow.promise);
-  flow.request("scan", restricted);
-  const first = flow.openSettings();
-  await flow.openSettings();
-  flow.scanLimited();
-  expect(openSettings).toHaveBeenCalledTimes(1);
-  expect(state()).toMatchObject({ phase: "waiting", action: "settings" });
-  expect(readPendingFdaFollowUp()).toMatchObject({ page: "storage", autoScan: true });
-  flow.close();
-  flow.request("settings", restricted);
-  slow.resolve();
-  await first;
-  expect(state()).toMatchObject({ phase: "intro", intent: "settings" });
-  expect(finish).not.toHaveBeenCalled();
-  expect(store.size).toBe(0);
-});
-
-test("定时、切回应用和手动检查复用同一次检测，只恢复一次扫描", async () => {
-  const { flow, state, access, finish, update } = fixture();
-  const slow = Promise.withResolvers<localsys.StorageAccess>();
-  access.mockImplementationOnce(() => slow.promise);
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  const checking = flow.check("timer");
-  await flow.check("focus");
-  await flow.check("manual");
-  await flow.check("manual");
-  expect(access).toHaveBeenCalledTimes(1);
-  expect(state().action).toBe("check");
-  slow.resolve(granted);
-  await checking;
-  await flow.check("timer");
-  expect(update).toHaveBeenCalledWith(granted);
-  expect(state().phase).toBe("closed");
-  expect(store.size).toBe(0);
-  expect(finish.mock.calls).toEqual([["scan", "granted"]]);
-});
-
-test("慢检测返回时，已关闭的窗口和新一轮申请都不受影响", async () => {
-  const { flow, state, access, finish, update } = fixture();
-  const slow = Promise.withResolvers<localsys.StorageAccess>();
-  access.mockImplementationOnce(() => slow.promise);
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  const checking = flow.check("timer");
-  flow.close();
-  flow.request("settings", restricted);
-  await flow.openSettings();
-  slow.resolve(granted);
-  await checking;
-  expect(state()).toMatchObject({ phase: "waiting", intent: "settings" });
-  expect(update).not.toHaveBeenCalled();
-  expect(finish).not.toHaveBeenCalled();
-  expect(readPendingFdaFollowUp()?.autoScan).toBe(false);
-  flow.close();
-});
-
-test("从设置权限进入，成功后只刷新权限，不启动扫描", async () => {
-  const { flow, access, finish, state } = fixture();
-  flow.request("settings", restricted);
-  flow.scanLimited();
-  await flow.openSettings();
-  expect(readPendingFdaFollowUp()?.autoScan).toBe(false);
+test("已有权限不询问，连点和焦点事件复用同一次检查", async () => {
+  const { flow, phase, access, scan, openSettings } = fixture();
   access.mockResolvedValueOnce(granted);
-  await flow.check("focus");
-  expect(state().phase).toBe("closed");
-  expect(finish.mock.calls).toEqual([["settings", "granted"]]);
-  expect(store.size).toBe(0);
+  await Promise.all([flow.focus(), flow.request("scan"), flow.request("scan"), flow.request("settings")]);
+  expect(phase()).toBe("closed");
+  expect(access).toHaveBeenCalledTimes(1);
+  expect(scan.mock.calls).toEqual([[false]]);
+  expect(openSettings).not.toHaveBeenCalled();
 });
 
-test("改为受限扫描撤销后续动作，同一窗口的另一页面尊重选择，仍可主动管理", async () => {
-  const { flow, access, finish } = fixture();
-  const slow = Promise.withResolvers<localsys.StorageAccess>();
-  access.mockImplementationOnce(() => slow.promise);
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  const checking = flow.check("timer");
-  flow.scanLimited();
-  flow.scanLimited();
-  slow.resolve(granted);
-  await checking;
-  expect(finish.mock.calls).toEqual([["scan", "limited"]]);
+test("暂不授权直接受限扫描，同窗口另一页面保留选择，仍可手动管理", async () => {
+  const { flow, phase, scan, openSettings } = fixture();
+  await flow.request("scan");
+  expect(phase()).toBe("prompt");
+  flow.decline();
+  flow.decline();
+  expect(scan.mock.calls).toEqual([[true]]);
+  expect(openSettings).not.toHaveBeenCalled();
   expect(store.size).toBe(0);
   const other = fixture("storage");
-  other.flow.request("scan", restricted);
-  expect(other.finish.mock.calls).toEqual([["scan", "limited"]]);
-  other.flow.request("settings", restricted);
-  expect(other.state().phase).toBe("intro");
-  other.flow.close();
-  other.flow.request("scan", granted);
-  other.flow.request("scan", restricted);
-  expect(other.state().phase).toBe("intro");
+  await other.flow.request("scan");
+  expect(other.scan.mock.calls).toEqual([[true]]);
+  await other.flow.request("settings");
+  expect(other.phase()).toBe("prompt");
+  other.flow.decline();
+  expect(other.scan).toHaveBeenCalledTimes(1);
+  other.access.mockResolvedValueOnce(granted);
+  await other.flow.request("scan");
+  expect(other.scan.mock.calls).toEqual([[true], [false]]);
+  await other.flow.request("scan");
+  expect(other.phase()).toBe("prompt");
 });
 
-test("关闭引导后切回应用，只更新最新访问范围，不恢复已取消的扫描", async () => {
-  const { flow, access, finish, update } = fixture();
-  flow.request("scan", restricted);
+test("打开设置前保存意图，慢打开时防重复，提前切回只续扫一次", async () => {
+  const { flow, phase, scan, access, openSettings } = fixture("storage");
+  const slow = Promise.withResolvers<void>();
+  openSettings.mockImplementationOnce(() => slow.promise);
+  await flow.request("scan");
+  const first = flow.openSettings();
+  expect(readPendingFdaFollowUp()).toMatchObject({ page: "storage", autoScan: true });
   await flow.openSettings();
-  flow.close();
+  flow.decline();
+  await flow.focus();
+  await flow.focus();
+  expect(phase()).toBe("opening");
+  expect(openSettings).toHaveBeenCalledTimes(1);
+  expect(scan).not.toHaveBeenCalled();
   access.mockResolvedValueOnce(granted);
-  await flow.check("focus");
+  slow.resolve();
+  await first;
+  expect(phase()).toBe("closed");
+  expect(scan.mock.calls).toEqual([[false]]);
+  expect(store.size).toBe(0);
+});
+
+for (const outcome of [granted, restricted, unknown, { ...restricted, accessLevel: "partial" }]) {
+  test("设置返回后不再弹窗，只按实际权限续扫一次 " + outcome.accessLevel, async () => {
+    const { flow, phase, access, scan } = fixture();
+    await flow.request("scan");
+    await flow.openSettings();
+    jest.advanceTimersByTime(120000);
+    expect(phase()).toBe("waiting");
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(scan).not.toHaveBeenCalled();
+    access.mockResolvedValueOnce(outcome);
+    await Promise.all([flow.focus(), flow.focus(), flow.request("scan")]);
+    await flow.focus();
+    expect(phase()).toBe("closed");
+    expect(scan.mock.calls).toEqual([[outcome !== granted]]);
+    expect(store.size).toBe(0);
+  });
+}
+
+test("设置权限入口只刷新，不发起扫描", async () => {
+  const { flow, access, scan, update } = fixture();
+  await flow.request("settings");
+  await flow.openSettings();
+  expect(readPendingFdaFollowUp()?.autoScan).toBe(false);
+  access.mockResolvedValueOnce(granted);
+  await flow.focus();
   expect(update).toHaveBeenCalledWith(granted);
-  expect(finish).not.toHaveBeenCalled();
-  expect(store.size).toBe(0);
+  expect(scan).not.toHaveBeenCalled();
 });
 
-test("恢复只消费一次，运行中的任务不会重扫", () => {
-  for (const [isAutoScan, scanState, intent] of [
-    [true, "done", "scan"], [true, "running", "settings"], [false, "idle", "settings"],
-  ] as const) {
-    const { flow, finish, openSettings } = fixture();
-    savePendingFdaFollowUp("sunburst", isAutoScan);
-    fixture("storage").flow.restore(status(granted));
-    flow.restore(status(granted, scanState));
-    flow.restore(status(granted, scanState));
-    expect(finish.mock.calls).toEqual([[intent, "granted"]]);
-    expect(store.size).toBe(0);
-    expect(openSettings).not.toHaveBeenCalled();
-  }
-});
-
-test("系统重开时，15 分钟内的扫描请求只恢复一次，过期请求不启动扫描", async () => {
-  for (const minutes of [1, 14, 27]) {
-    const before = fixture();
-    before.flow.request("scan", restricted);
-    await before.flow.openSettings();
-    jest.advanceTimersByTime(minutes * 60_000);
-    // macOS 结束旧进程，重新打开的窗口只拿到持久化的申请和新的访问结果。
-    const after = fixture();
-    after.flow.restore(status(granted));
-    after.flow.restore(status(granted));
-    await after.flow.check("focus");
-    expect(after.finish.mock.calls).toEqual(minutes < 15 ? [["scan", "granted"]] : []);
-    expect(after.openSettings).not.toHaveBeenCalled();
-    expect(after.restart).not.toHaveBeenCalled();
-    expect(store.size).toBe(0);
-  }
-});
-
-test("重开后权限仍不足，不会重复打开设置或重启，可手动恢复", async () => {
-  const { flow, state, access, openSettings, restart, finish } = fixture();
-  savePendingFdaFollowUp("sunburst", true);
-  flow.restore(status(restricted));
-  expect(state()).toMatchObject({ phase: "paused", isRestored: true, intent: "scan" });
-  await flow.check("focus");
-  flow.confirmRestart();
-  await flow.restart();
-  expect(openSettings).not.toHaveBeenCalled();
-  expect(restart).not.toHaveBeenCalled();
-  expect(finish).not.toHaveBeenCalled();
-  expect(store.size).toBe(0);
-  access.mockResolvedValueOnce(granted);
-  await flow.check("manual");
-  expect(finish.mock.calls).toEqual([["scan", "granted"]]);
-});
-
-test("没有收到切回事件也显示自动检查结果，后续授权只续扫一次", async () => {
-  const { flow, state, access, finish, restart } = fixture();
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  expect(state().phase).toBe("waiting");
-  await flow.check("timer");
-  expect(state().phase).toBe("unchanged");
-  expect(readPendingFdaFollowUp()?.autoScan).toBe(true);
-  expect(finish).not.toHaveBeenCalled();
-  expect(restart).not.toHaveBeenCalled();
-  access.mockResolvedValueOnce(granted);
-  await flow.check("timer");
-  await flow.check("focus");
-  expect(finish.mock.calls).toEqual([["scan", "granted"]]);
-  expect(state().phase).toBe("closed");
-  expect(store.size).toBe(0);
-});
-
-test("自动检查有时限，到期停止轮询，重新检查可恢复", async () => {
-  const { flow, state, access } = fixture();
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  jest.advanceTimersByTime(AUTO_CHECK_MS);
-  await flow.check("timer");
-  await flow.check("timer");
-  expect(state().phase).toBe("paused");
-  expect(access).not.toHaveBeenCalled();
-  await flow.check("focus");
-  expect(state().phase).toBe("paused");
-  await flow.check("manual");
-  expect(state().phase).toBe("unchanged");
-  await flow.check("timer");
-  expect(access).toHaveBeenCalledTimes(3);
-  flow.close();
-});
-
-test("暂停后手动接管切回窗口的慢检查，未授权时也能恢复跟进", async () => {
-  const { flow, state, access } = fixture();
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  jest.advanceTimersByTime(AUTO_CHECK_MS);
-  await flow.check("timer");
-  const slow = Promise.withResolvers<localsys.StorageAccess>();
-  access.mockImplementationOnce(() => slow.promise);
-  const checking = flow.check("focus");
-  await flow.check("manual");
-  slow.resolve(restricted);
-  await checking;
-  expect(state().phase).toBe("unchanged");
-  await flow.check("timer");
-  expect(access).toHaveBeenCalledTimes(2);
-  flow.close();
-});
-
-test("无法判定、检测失败和打开设置失败都有反馈，重试成功才恢复", async () => {
-  const { flow, state, access, openSettings, reveal, finish } = fixture();
-  flow.request("scan", unknown);
+test("打开失败可重试，不留下待恢复的扫描", async () => {
+  const { flow, openSettings, notify, phase } = fixture();
+  await flow.request("scan");
   openSettings.mockRejectedValueOnce(Error("open failed"));
   await flow.openSettings();
-  expect(state().error).toContain("无法打开");
+  expect(phase()).toBe("prompt");
+  expect(notify.mock.calls[0][0]).toContain("无法打开");
   expect(store.size).toBe(0);
   await flow.openSettings();
-  expect(state().phase).toBe("waiting");
-  reveal.mockRejectedValueOnce(Error("moved"));
-  await flow.reveal(granted.appBundlePath);
-  expect(state().error).toContain("访达");
-  await flow.reveal(granted.appBundlePath);
-  expect(state().error).toBeUndefined();
-  access.mockRejectedValueOnce(Error("check failed")).mockResolvedValueOnce(unknown).mockResolvedValueOnce(granted);
-  await flow.check("timer");
-  expect(state().error).toContain("检查失败");
-  await flow.check("manual");
-  expect(state().error).toContain("无法确认");
-  expect(finish).not.toHaveBeenCalled();
-  await flow.check("manual");
-  expect(finish.mock.calls).toEqual([["scan", "granted"]]);
-  expect(store.size).toBe(0);
+  expect(phase()).toBe("waiting");
 });
 
-test("权限检查长时间无响应可重试，迟到结果失效", async () => {
-  const { flow, state, access, finish } = fixture();
+test("存储不可用仍可在本次会话返回后扫描", async () => {
+  isStorageBlocked = true;
+  const { flow, scan, notify } = fixture();
+  await flow.request("scan");
+  await flow.openSettings();
+  expect(notify).toHaveBeenCalledTimes(1);
+  await flow.focus();
+  expect(scan.mock.calls).toEqual([[true]]);
+});
+
+test("检测失败或超时可继续，迟到的结果不会再扫描", async () => {
+  const { flow, access, phase, scan } = fixture();
+  access.mockRejectedValueOnce(Error("check failed"));
+  await flow.request("scan");
+  expect(phase()).toBe("prompt");
+  await flow.openSettings();
   const slow = Promise.withResolvers<localsys.StorageAccess>();
   access.mockImplementationOnce(() => slow.promise);
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  const checking = flow.check("manual");
-  jest.advanceTimersByTime(12_000);
-  await Promise.resolve();
-  expect(state().action).toBeUndefined();
-  expect(state().error).toContain("超时");
-  await flow.check("manual");
+  const checking = flow.focus();
+  jest.advanceTimersByTime(10000);
+  expect(scan.mock.calls).toEqual([[true]]);
   slow.resolve(granted);
   await checking;
-  expect(finish).not.toHaveBeenCalled();
-  expect(state().phase).toBe("unchanged");
-  flow.close();
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(phase()).toBe("closed");
 });
 
-test("只有确认后才发出重启，重复确认、系统拒绝和无响应均可处理", async () => {
-  const { flow, state, restart } = fixture();
-  flow.request("scan", restricted);
+test("切页取消未完成的申请，旧回调不影响新操作", async () => {
+  const { flow, access, scan, phase } = fixture();
+  const slow = Promise.withResolvers<localsys.StorageAccess>();
+  await flow.request("scan");
   await flow.openSettings();
-  flow.confirmRestart();
-  await flow.restart();
-  expect(restart).not.toHaveBeenCalled();
-  await flow.check("manual");
-  flow.confirmRestart();
-  flow.cancelRestart();
-  expect(state().phase).toBe("unchanged");
-  flow.confirmRestart();
-  restart.mockResolvedValueOnce(true);
-  await flow.restart();
-  expect(state().error).toContain("重启");
+  access.mockImplementationOnce(() => slow.promise);
+  const checking = flow.focus();
+  flow.dispose();
+  await flow.request("settings");
+  slow.resolve(granted);
+  await checking;
+  expect(scan).not.toHaveBeenCalled();
   expect(store.size).toBe(0);
-  await Promise.all([flow.restart(), flow.restart()]);
-  expect(restart).toHaveBeenCalledTimes(2);
-  expect(state().action).toBe("restart");
-  expect(readPendingFdaFollowUp()?.autoScan).toBe(true);
-  jest.advanceTimersByTime(12_000);
-  expect(state().action).toBeUndefined();
-  expect(state().error).toContain("重启");
-  expect(store.size).toBe(0);
+  expect(phase()).toBe("prompt");
 });
 
-test("无法保存重启意图时明确告知，仍可在当前窗口完成", async () => {
-  isStorageBlocked = true;
-  const { flow, state, access, restart, finish } = fixture();
-  flow.request("scan", restricted);
-  await flow.openSettings();
-  expect(state().isRestoreUnavailable).toBe(true);
-  await flow.check("manual");
-  flow.confirmRestart();
-  await flow.restart();
-  expect(state().error).toContain("无法保存");
-  expect(restart).not.toHaveBeenCalled();
-  flow.cancelRestart();
-  access.mockResolvedValueOnce(granted);
-  await flow.check("manual");
-  expect(finish.mock.calls).toEqual([["scan", "granted"]]);
+test("系统重开后只在原页面恢复一次，过期、管理权限或正在扫描均不重扫", () => {
+  for (const [isScan, state, minutes, access, expected] of [
+    [true, "done", 1, granted, [[false]]], [true, "done", 14, restricted, [[true]]],
+    [true, "running", 1, granted, []], [false, "done", 1, granted, []], [true, "done", 16, granted, []],
+  ] as const) {
+    const { flow, scan, phase, openSettings } = fixture();
+    savePendingFdaFollowUp("sunburst", isScan);
+    jest.advanceTimersByTime(minutes * 60000);
+    fixture("storage").flow.restore(status(access, state));
+    flow.restore(status(access, state));
+    flow.restore(status(access, state));
+    expect(scan.mock.calls).toEqual(expected.map(([limited]) => [limited]));
+    expect(phase()).toBe("closed");
+    expect(openSettings).not.toHaveBeenCalled();
+    expect(store.size).toBe(0);
+  }
 });

@@ -7,6 +7,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"sync"
 	"syscall"
 	"testing"
@@ -72,7 +74,7 @@ func TestWalkDirAggregateAndHardlink(t *testing.T) {
 		context.Background(), root, filepath.Base(root), uint64(stat.Dev),
 		&sync.Mutex{}, seen,
 		func(d *scanDir) { dirs[d.path] = d },
-		func(string) {},
+		func(StorageIssue) {},
 		func(string, uint64, int64) { filesNoted++ },
 		func(uint64, int64, int64) {},
 		nil,
@@ -125,7 +127,7 @@ func TestWalkDirPublishesWhileScanning(t *testing.T) {
 				sizes = append(sizes, d.size)
 			}
 		},
-		func(string) {},
+		func(StorageIssue) {},
 		func(string, uint64, int64) {},
 		func(uint64, int64, int64) {},
 		nil,
@@ -278,7 +280,7 @@ func TestWalkDirWithSkipAndTopFiles(t *testing.T) {
 		context.Background(), root, filepath.Base(root), dev,
 		&sync.Mutex{}, map[inodeKey]struct{}{},
 		func(d *scanDir) { dirs[d.path] = d },
-		func(p string) { denied = append(denied, p) },
+		func(issue StorageIssue) { denied = append(denied, issue.Path) },
 		func(string, uint64, int64) {},
 		func(uint64, int64, int64) {},
 		nil,
@@ -331,5 +333,41 @@ func TestParseMacOSMajorVersionAndPrivacyURL(t *testing.T) {
 	}
 	if got := privacyAllFilesURL(27); got != "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles" {
 		t.Fatalf("macOS 27 url = %q", got)
+	}
+}
+
+func TestStorageIssueCategoriesAndCache(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cases := []struct {
+		err            error
+		category, code string
+	}{
+		{syscall.EACCES, "permission", "EACCES"},
+		{syscall.EPERM, "policy", "EPERM"},
+		{syscall.ENOENT, "missing", "errno 2"},
+		{syscall.EIO, "other", "errno 5"},
+	}
+	e := &storageEngine{}
+	e.finishedAt = 123
+	e.dirs = map[string]*scanDir{"/": {path: "/"}}
+	for i := 0; i < 315; i++ {
+		c := cases[i%len(cases)]
+		path := filepath.Join("/test", strconv.Itoa(i))
+		issue := storageIssue(path, "读取条目属性", &os.PathError{Op: "lstat", Path: path, Err: c.err})
+		if issue.Category != c.category || issue.Code != c.code || issue.Reason != c.err.Error() {
+			t.Fatalf("分类或系统错误不匹配: %+v", issue)
+		}
+		e.accessIssues = append(e.accessIssues, issue)
+	}
+	e.deniedDirs = len(e.accessIssues)
+	if err := e.saveCacheLocked(); err != nil {
+		t.Fatal(err)
+	}
+	var restored storageEngine
+	if err := restored.loadCache(); err != nil {
+		t.Fatal(err)
+	}
+	if restored.deniedDirs != 315 || !slices.Equal(restored.accessIssues, e.accessIssues) {
+		t.Fatal("重新加载后失败路径或原因有缺失")
 	}
 }

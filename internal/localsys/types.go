@@ -158,34 +158,40 @@ type HostEntry struct {
 	Raw      string   `json:"raw"`
 }
 
-// StorageAccess 只描述当前进程的磁盘访问能力，不读取扫描缓存或磁盘容量。
+// StorageAccess 只返回当前进程的访问范围，不推断系统开关状态。
 type StorageAccess struct {
-	FullDiskAccess                 bool   `json:"fullDiskAccess"`
-	FullDiskAccessUnknown          bool   `json:"fullDiskAccessUnknown,omitempty"`
-	FullDiskAccessSupported        bool   `json:"fullDiskAccessSupported,omitempty"`
-	FullDiskAccessDeepLinkTopLevel bool   `json:"fullDiskAccessDeepLinkTopLevel,omitempty"`
-	AppBundlePath                  string `json:"appBundlePath,omitempty"`
+	AccessLevel             string `json:"accessLevel"` // ready / partial / restricted / unknown
+	FullDiskAccessSupported bool   `json:"fullDiskAccessSupported,omitempty"`
+}
+
+// StorageIssue 保存失败当时的操作和错误，文件属性读取失败时尚不能判断是否为目录。
+type StorageIssue struct {
+	Path      string `json:"path"`
+	Category  string `json:"category"`
+	Operation string `json:"operation"`
+	Code      string `json:"code"`
+	Reason    string `json:"reason"`
 }
 
 // StorageStatus 磁盘占用扫描状态。
 // state: idle | running | done | error
 type StorageStatus struct {
 	StorageAccess
-	LimitedScan    bool     `json:"limitedScan,omitempty"` // 本轮开始时的扫描范围，授权变化不改写历史结果
-	CurrentPath    string   `json:"currentPath,omitempty"`
-	State          string   `json:"state"`
-	ScannedBytes   uint64   `json:"scannedBytes"`
-	ScannedFiles   int64    `json:"scannedFiles"`
-	ScannedDirs    int64    `json:"scannedDirs"`
-	DeniedDirs     int      `json:"deniedDirs"`
-	DeniedPaths    []string `json:"deniedPaths"` // 最多保留若干条示例
-	Error          string   `json:"error,omitempty"`
-	StartedAt      int64    `json:"startedAt"`  // unix 秒；0=未开始
-	FinishedAt     int64    `json:"finishedAt"` // unix 秒
-	Roots          []string `json:"roots"`
-	ContainerTotal uint64   `json:"containerTotal"`
-	ContainerUsed  uint64   `json:"containerUsed"`
-	ContainerAvail uint64   `json:"containerAvail"`
+	LimitedScan    bool           `json:"limitedScan,omitempty"` // 本轮开始时的扫描范围，授权变化不改写历史结果
+	CurrentPath    string         `json:"currentPath,omitempty"`
+	State          string         `json:"state"`
+	ScannedBytes   uint64         `json:"scannedBytes"`
+	ScannedFiles   int64          `json:"scannedFiles"`
+	ScannedDirs    int64          `json:"scannedDirs"`
+	DeniedDirs     int            `json:"deniedDirs"`
+	AccessIssues   []StorageIssue `json:"accessIssues,omitempty"` // 完成后返回全部记录
+	Error          string         `json:"error,omitempty"`
+	StartedAt      int64          `json:"startedAt"`  // unix 秒；0=未开始
+	FinishedAt     int64          `json:"finishedAt"` // unix 秒
+	Roots          []string       `json:"roots"`
+	ContainerTotal uint64         `json:"containerTotal"`
+	ContainerUsed  uint64         `json:"containerUsed"`
+	ContainerAvail uint64         `json:"containerAvail"`
 }
 
 // StorageNode 目录树节点。
