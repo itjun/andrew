@@ -1807,6 +1807,10 @@ async function checkShell(page, origin, theme) {
   await page.setViewportSize({ width: 1000, height: 752 });
   await page.goto(origin + "/scripts/host-shortcuts-qa.html?theme=" + theme);
   const handle = page.getByRole("separator", { name: "调整侧栏宽度" });
+  const isGuideVisible = () => handle.evaluate(el => {
+    const style = getComputedStyle(el, "::after");
+    return style.content !== "none" && parseFloat(style.width) > 0 && style.backgroundColor !== "rgba(0, 0, 0, 0)";
+  });
   const checkWidth = async width => {
     await page.waitForFunction(width => Math.round(document.querySelector(".workspace-sidebar")?.getBoundingClientRect().width) === width, width);
     assert.equal(await handle.getAttribute("aria-valuetext"), width + " 像素");
@@ -1814,20 +1818,27 @@ async function checkShell(page, origin, theme) {
   };
   await handle.waitFor({ state: "attached" });
   await checkWidth(200);
-  assert.equal(await page.locator(".workspace-sidebar").evaluate(el => getComputedStyle(el).borderRightWidth), "1px");
+  assert.equal(await page.locator(".workspace-sidebar").evaluate(el => getComputedStyle(el).borderRightWidth), "0px", "B 区与 C 区之间不应有常驻竖线");
+  assert.equal(await isGuideVisible(), false, "启动时不应显示侧栏调宽线");
   await handle.focus();
+  assert.equal(await isGuideVisible(), false, "启动时手柄获得焦点也不应显示调宽线");
   for (const [key, width] of [["ArrowRight", 210], ["End", 400], ["Home", 200]]) {
     await page.keyboard.press(key);
     await checkWidth(width);
   }
   const { x } = await handle.boundingBox();
   await page.mouse.move(x, 200);
+  await page.getByRole("tooltip").filter({ hasText: "拖动调整宽度" }).waitFor();
+  assert.equal(await isGuideVisible(), false, "悬停时只显示文字提示");
   await page.mouse.down();
   await page.mouse.move(x + 80, 200, { steps: 8 });
+  assert.equal(await isGuideVisible(), true, "拖动时应显示调宽线");
   await page.mouse.up();
   await checkWidth(280);
+  assert.equal(await isGuideVisible(), false, "松手后应隐藏调宽线");
   await page.reload();
   await checkWidth(280);
+  assert.equal(await isGuideVisible(), false, "恢复侧栏宽度后不应显示调宽线");
   await page.mouse.dblclick((await handle.boundingBox()).x, 200);
   await checkWidth(200);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("1pannel-sidebar-widths")).remote), 200);

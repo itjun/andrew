@@ -664,22 +664,10 @@ html:not(.dark) .workspace-sidebar :is(.rail-item[aria-pressed="true"], .glass-c
   @apply bg-surface;
 }
 
-/* 分隔条不占用内容宽度，实际拖动热区由 Resizable 扩展。 */
-.shell-columns > [data-separator]::after {
-  content: "";
-  @apply pointer-events-none absolute inset-y-0;
-}
-
-.shell-columns > [data-separator]:where(:hover, [data-separator="hover"])::after {
-  @apply -left-px w-0.5 bg-ring;
-}
-
-.shell-columns > [data-separator]:where(:focus-visible)::after {
-  @apply -left-px w-0.5 bg-accent;
-}
-
+/* 窗口恢复时手柄可能自动获得焦点，仅在拖动期间绘制调宽线。 */
 .shell-columns > [data-separator="active"]::after {
-  @apply -left-[1.5px] w-[3px] bg-accent;
+  content: "";
+  @apply pointer-events-none absolute inset-y-0 -left-[1.5px] w-[3px] bg-accent;
 }
 
 /* 工作台的滚动视口贴边，外壳负责控制溢出。 */

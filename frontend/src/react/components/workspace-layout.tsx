@@ -72,7 +72,7 @@ export function WorkspaceLayout({ children, dock, isEditing = false }: {
         minSize={SIDEBAR_WIDTH_MIN}
         maxSize={SIDEBAR_WIDTH_MAX}
         groupResizeBehavior="preserve-pixel-size"
-        className="workspace-sidebar flex min-h-0 min-w-0 border-r border-line bg-sidebar"
+        className="workspace-sidebar flex min-h-0 min-w-0 bg-sidebar"
         style={{ overflow: "hidden" }}
       >
         <WorkspaceRail />
