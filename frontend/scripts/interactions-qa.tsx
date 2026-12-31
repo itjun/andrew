@@ -17,7 +17,6 @@ import { OverviewDetails } from "@/react/components/local/overview-details";
 import { FlashToaster } from "@/react/components/page";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { AppLogDialog } from "@/react/components/app-log-dialog";
-import { HostFilePage } from "@/react/pages/host-files";
 import { HostToolPage } from "@/react/pages/host-ops";
 import { refreshLocalMetrics, useLocalMetrics } from "@/react/components/local/use-local-metrics";
 import { LocalSunburstPage } from "@/react/components/local/sunburst-page";
@@ -654,7 +653,7 @@ function Fixture() {
   </main>;
   if (params.get("reader") === "local" || params.get("reader") === "remote") return <>
     {params.has("changes") && <button onClick={() => void run()}>刷新软件源</button>}
-    {params.get("reader") === "local" ? <AptSourcesPage /> : <HostFilePage host="demo.invalid" tool="apt" />}
+    {params.get("reader") === "local" ? <AptSourcesPage /> : <AptSourcesPage target={{ host: "demo.invalid", connectionId: "" }} />}
   </>;
   if (params.get("reader") === "logs") return <AppLogDialog host="demo.invalid" row={javaInstance} onClose={noop} />;
   if (params.get("reader") === "hosts") return <LocalHostsPage />;

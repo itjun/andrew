@@ -74,3 +74,30 @@ test("旧版主机快照可以恢复，已有完整导航时以最后离开的�
   const hostNav = { activeHost: "web", activeTool: "disk", openedHosts: [{ name: "web", tool: "disk" }] };
   expect(restoredSession(hostNav)).toMatchObject(hostNav);
 });
+
+test.each([
+  { oldTool: "sunburst", nextTool: "disk" },
+  { oldTool: "hosts", nextTool: "network" },
+  { oldTool: "apt", nextTool: "packages" },
+])("旧版主机工具 %j 自动迁移到合并后的标签", ({ oldTool, nextTool }) => {
+  const nav = {
+    workspace: "remote",
+    activeHost: "web",
+    activeTool: oldTool,
+    openedHosts: [{ name: "web", tool: oldTool }],
+  };
+  expect(restoredSession(nav)).toMatchObject({
+    activeHost: "web",
+    activeTool: nextTool,
+    openedHosts: [{ name: "web", tool: nextTool }],
+  });
+});
+
+test.each([
+  { oldSection: "sunburst", nextSection: "storage" },
+  { oldSection: "hosts", nextSection: "network" },
+  { oldSection: "apt", nextSection: "packages" },
+])("旧版本机分区 %j 自动迁移到合并后的分区", ({ oldSection, nextSection }) => {
+  const nav = { workspace: "local", localSection: oldSection };
+  expect(restoredSession(nav)).toMatchObject({ workspace: "local", localSection: nextSection });
+});

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { HighlightPane } from "@/react/components/local/highlight-pane";
 import { Notice, Page } from "@/react/components/page";
@@ -14,7 +14,7 @@ function formatSize(n: number) {
   return (n / (1024 * 1024)).toFixed(1) + " MB";
 }
 
-export function AptSourcesPage({ target }: { target?: HostQueryTarget }) {
+export function AptSourcesPage({ target, title, toolbar }: { target?: HostQueryTarget; title?: string; toolbar?: ReactNode }) {
   const isLocal = !target;
   const query = useQuery({
     queryKey: target ? ["apt-sources", target.host, target.connectionId] : ["local-apt"],
@@ -44,7 +44,8 @@ export function AptSourcesPage({ target }: { target?: HostQueryTarget }) {
 
   return (
     <Page
-      title={target ? "软件源" : "本机软件源"}
+      title={title ?? (target ? "软件源" : "本机软件源")}
+      toolbar={toolbar}
       flush
       actions={<span className="font-mono text-sm text-muted">{hint}</span>}
       onRefresh={async () => { await query.refetch({ throwOnError: true }); return true; }}

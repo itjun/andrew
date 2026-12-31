@@ -12,6 +12,8 @@ import { Card } from "@/react/components/ui/card";
 import { Checkbox } from "@/react/components/ui/checkbox";
 import { Badge, type BadgeTone } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
+import { TextViewTabs } from "@/react/components/text-reader";
+import { RemoteHostsPage } from "@/react/components/remote-hosts-page";
 import { useFlashMessage, type FlashMessage } from "@/react/lib/use-flash-message";
 import { readThemeColor } from "@/react/lib/utils";
 import { ChartHost, RX_TIP, TX_TIP } from "@/react/components/monitor/charts";
@@ -722,7 +724,26 @@ function buildDailyTrafficOption(
   };
 }
 
-export function NetworkPage({ host, connectionId }: HostQueryTarget) {
+const NETWORK_VIEWS = [
+  { key: "network", label: "网络与连接" },
+  { key: "hosts", label: "Hosts" },
+] as const;
+type NetworkView = (typeof NETWORK_VIEWS)[number]["key"];
+
+export function NetworkPage(target: HostQueryTarget) {
+  const [view, setView] = useState<NetworkView>("network");
+  const switcher = (
+    <div className="mr-auto">
+      <TextViewTabs label="网络视图" items={NETWORK_VIEWS} value={view} onChange={setView} />
+    </div>
+  );
+  if (view === "hosts") {
+    return <RemoteHostsPage {...target} title="网络" toolbar={switcher} />;
+  }
+  return <HostNetworkPage {...target} toolbar={switcher} />;
+}
+
+function HostNetworkPage({ host, connectionId, toolbar }: HostQueryTarget & { toolbar?: ReactNode }) {
   const [filter, setFilter] = useState("");
   const [onlyEstab, setOnlyEstab] = useState(false);
   const [onlySlow, setOnlySlow] = useState(false);
@@ -849,6 +870,7 @@ export function NetworkPage({ host, connectionId }: HostQueryTarget) {
   return (
     <Page
       title="网络"
+      toolbar={toolbar}
       actions={
         slowList.length ? <Badge variant="danger">卡顿连接 {slowList.length}</Badge> : null
       }

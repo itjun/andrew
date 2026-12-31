@@ -1,55 +1,117 @@
+import { StorageIssues } from "./storage-issues";
 import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { sizingRows } from "@/react/lib/virtual-range";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, Shield, TriangleAlert } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, HardDrive, RefreshCw, Shield, Square, TriangleAlert, X } from "lucide-react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useTable } from "@tanstack/react-table";
 import { expandedTableFeatures } from "@/utils/tableFeatures";
-import { api } from "@/api";
-import { OverviewTable } from "@/react/components/overview/overview-parts";
+import { api, type localsys } from "@/api";
 import { Button } from "@/react/components/ui/button";
-import { Meter } from "@/react/components/ui/meter";
-import { RadioGroup } from "@/react/components/ui/radio-group";
-import { Badge } from "@/react/components/ui/badge";
+import { Popup } from "@/react/components/ui/popup";
+import { TextViewTabs } from "@/react/components/text-reader";
 import { Notice, Page } from "@/react/components/page";
-import { formatBytes, formatBytesSI, formatErr } from "@/utils/format";
-import { storagePathCrumbs } from "@/utils/storagePath";
+import { formatBytesSI, formatErr } from "@/utils/format";
 import { diskMountPercent } from "./disk-utils";
 import { LocalPhysicalDiskRows } from "./physical-disk-rows";
 import { refreshLocalMetrics, useLocalMetrics } from "./use-local-metrics";
 import { LocalAppIcon } from "./app-icon";
 import { FullDiskAccessDialog } from "./full-disk-access-dialog";
+import { readPendingFdaFollowUp } from "./fda-followup";
+import { LocalSunburstPanel } from "./sunburst-page";
 import { useLocalStorageScan } from "./use-local-storage-scan";
+import { isMacPlatform } from "@/react/lib/platform";
 
 /* 表头统一：36px、12px 次文字、无底色 + 下方 1px line（docs/design/specification.md §4.4） */
 const THEAD_ROW_CLASS = "h-table-head border-b border-line text-xs font-semibold text-muted";
 
-type TabId = "apps" | "tree" | "large";
-
-const TAB_OPTIONS: { value: TabId; label: string }[] = [
-  { value: "apps", label: "应用占用" },
-  { value: "tree", label: "目录" },
-  { value: "large", label: "大文件" },
-];
-
-function formatScanTime(sec: number) {
-  if (!sec) return "";
-  return new Date(sec * 1000).toLocaleString();
-}
+const TAB_ITEMS = [
+  { key: "sunburst", label: "空间分析" },
+  { key: "apps", label: "应用占用" },
+  { key: "large", label: "大文件" },
+] as const;
+type TabId = (typeof TAB_ITEMS)[number]["key"];
 
 function formatModTime(sec: number) {
   if (!sec) return "—";
   return new Date(sec * 1000).toLocaleString();
 }
 
+function LocalPhysicalDisksButton({
+  physicalDisks,
+  partitions,
+  loading,
+}: {
+  physicalDisks: localsys.DiskInfo[];
+  partitions: localsys.DiskInfo[];
+  loading: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  return (
+    <>
+      <Button
+        ref={triggerRef}
+        variant="secondary"
+        size="sm"
+        className="h-8 gap-1.5 px-2.5 text-[13px]"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <HardDrive size={14} aria-hidden />
+        <span>物理盘{physicalDisks.length ? ` (${physicalDisks.length})` : ""}</span>
+      </Button>
+      <Popup
+        open={open}
+        anchorRef={triggerRef}
+        onClose={() => setOpen(false)}
+        aria-label="本机物理磁盘与分区详情"
+        className="w-[min(560px,calc(100vw-32px))] p-3.5"
+      >
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-ink">物理磁盘{physicalDisks.length ? ` (${physicalDisks.length})` : ""}</h2>
+          <Button variant="icon" size="icon-sm" aria-label="关闭" onClick={() => setOpen(false)}>
+            <X size={14} />
+          </Button>
+        </div>
+        {physicalDisks.length ? (
+          <LocalPhysicalDiskRows disks={physicalDisks} />
+        ) : (
+          <p className="text-xs text-muted">{loading ? "加载中…" : "未采集到物理磁盘"}</p>
+        )}
+        {partitions.length > 0 ? (
+          <div className="mt-3 border-t border-line pt-3">
+            <h3 className="mb-2 text-xs font-semibold text-muted">分区 ({partitions.length})</h3>
+            <div className="space-y-1.5 text-xs">
+              {partitions.map((p) => {
+                const pct = diskMountPercent(p);
+                return (
+                  <div key={`${p.mount}-${p.device || p.filesystem}`} className="flex items-center justify-between gap-3 rounded-control bg-raised px-2.5 py-1.5">
+                    <span className="min-w-0 truncate font-mono text-ink" title={p.mount}>{p.name ? `${p.name} ${p.mount}` : p.mount || "—"}</span>
+                    <span className="shrink-0 font-mono text-muted">{p.device || p.filesystem}{p.fsType ? ` · ${p.fsType}` : ""}</span>
+                    <span className="shrink-0 font-mono text-ink">{formatBytesSI(p.used || 0)} / {formatBytesSI(p.total || 0)} ({pct.toFixed(1)}%)</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </Popup>
+    </>
+  );
+}
+
 export function LocalStoragePage() {
   const { overview: device, error: metricsError } = useLocalMetrics();
-  const scan = useLocalStorageScan("storage");
+  const [tab, setTab] = useState<TabId>(() =>
+    isMacPlatform() && readPendingFdaFollowUp()?.page === "storage" ? "apps" : "sunburst",
+  );
+  const scan = useLocalStorageScan(tab === "sunburst" ? "sunburst" : "storage");
   const { statusQuery, isPending: isStarting, reveal, needsAccess } = scan;
-  const [tab, setTab] = useState<TabId>("apps");
   const [keyword, setKeyword] = useState("");
-  const [treePath, setTreePath] = useState("");
 
   const status = statusQuery.data;
   const done = status?.state === "done";
@@ -69,13 +131,7 @@ export function LocalStoragePage() {
     enabled: done && tab === "large",
     networkMode: "always", retry: false, staleTime: Infinity,
   });
-  const treeQuery = useQuery({
-    queryKey: ["local-storage-tree", treePath, status?.startedAt, status?.finishedAt],
-    queryFn: () => api.localSysStorageTree(treePath),
-    enabled: (done || scanning) && tab === "tree",
-    networkMode: "always", retry: false,
-  });
-  const activeList = { apps: appsQuery, large: largeQuery, tree: treeQuery }[tab];
+  const activeList = tab === "sunburst" ? undefined : { apps: appsQuery, large: largeQuery }[tab];
 
   const coverage = useMemo(() => {
     const used = status?.containerUsed || 0;
@@ -126,21 +182,9 @@ export function LocalStoragePage() {
     return list.filter((f) => (f.path || "").toLowerCase().includes(q));
   }, [keyword, largeQuery.data]);
 
-  const crumbs = useMemo(() => storagePathCrumbs(treePath).segments, [treePath]);
-
-  const treeChildren = treeQuery.data?.children || [];
-  const parentSize = treeQuery.data?.size || 0;
   const fileSamples = useMemo(() => sizingRows(filteredLarge, file => [
     file.path, formatBytesSI(file.size || 0),
   ]), [filteredLarge]);
-  const treeSamples = useMemo(() => sizingRows(treeChildren, row => [
-    row.name, formatBytesSI(row.size || 0),
-  ]), [treeChildren]);
-
-  function treePercent(size: number) {
-    if (!parentSize || !size) return 0;
-    return Math.min(100, Math.round((size / parentSize) * 100));
-  }
 
   const idleNoRecord = status?.state === "idle" && !hasRecord;
 
@@ -160,101 +204,135 @@ export function LocalStoragePage() {
     [device?.disks],
   );
 
+  const primaryDisk = physicalDisks[0] ?? partitions[0];
+  const rootPart = partitions.find((p) => p.mount === "/") ?? partitions[0];
+  const mountSubtitle = [
+    primaryDisk?.device || primaryDisk?.filesystem,
+    rootPart?.fsType?.toUpperCase(),
+  ].filter(Boolean).join(" · ");
+
+  const volTotal = status?.containerTotal || rootPart?.total || primaryDisk?.total || 0;
+  const volUsed = status?.containerUsed || rootPart?.used || primaryDisk?.used || 0;
+  const volAvail = status?.containerAvail || rootPart?.avail || primaryDisk?.avail || 0;
+  const volPct = volTotal > 0 ? Math.min(100, (volUsed / volTotal) * 100) : 0;
+
+  const hardwareButton = (
+    <LocalPhysicalDisksButton
+      physicalDisks={physicalDisks}
+      partitions={partitions}
+      loading={!device && !metricsError}
+    />
+  );
+
+  const viewTabs = (
+    <div className="mr-1 shrink-0">
+      <TextViewTabs label="占用视图" items={TAB_ITEMS} value={tab} onChange={setTab} />
+    </div>
+  );
+
   return (
     <Page
-      title="磁盘信息"
-      actions={
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={isStarting || statusQuery.isLoading || scanning}
-          onClick={scan.start}
-        >
-          {isStarting ? "正在开始…" : statusQuery.isError ? "重试" : scanButtonLabel}
-        </Button>
-      }
+      title="磁盘"
+      heading={false}
+      flush
       onRefresh={async () => {
         const [result] = await Promise.all([statusQuery.refetch({ throwOnError: true }), refreshLocalMetrics()]);
         if (result.data?.error) throw new Error(result.data.error);
-        if (activeList.isEnabled && result.data?.startedAt === status?.startedAt && result.data?.finishedAt === status?.finishedAt) {
+        if (activeList?.isEnabled && result.data?.startedAt === status?.startedAt && result.data?.finishedAt === status?.finishedAt) {
           return (await activeList.refetch()).isSuccess;
         }
         return true;
       }}
     >
-      {metricsError ? <Notice tone={device ? "warning" : "error"} text={`${device ? "磁盘更新失败，显示上次读数：" : "磁盘采集失败："}${formatErr(metricsError)}`} /> : null}
-      {statusQuery.error ? <Notice text={formatErr(statusQuery.error)} /> : null}
-      {status?.error ? <Notice text={status.error} /> : null}
+      {metricsError ? (
+        <div className="px-4 pt-3">
+          <Notice tone={device ? "warning" : "error"} text={`${device ? "磁盘更新失败，显示上次读数：" : "磁盘采集失败："}${formatErr(metricsError)}`} />
+        </div>
+      ) : null}
 
-      <div className="gap-section flex flex-col">
-        <section>
-          <div className="mb-3 text-sm font-semibold text-ink">物理磁盘</div>
-          {physicalDisks.length ? (
-            <LocalPhysicalDiskRows disks={physicalDisks} />
-          ) : (
-            <p className="text-sm text-muted">
-              {!device && !metricsError ? "加载中…" : "未采集到物理磁盘"}
-            </p>
-          )}
-        </section>
-
-        <section>
-          <div className="mb-3 text-sm font-semibold text-ink">分区</div>
-          {partitions.length ? (
-            <OverviewTable
-              columns={[
-                { key: "mount", label: "挂载点" },
-                { key: "fs", label: "设备" },
-                { key: "type", label: "类型" },
-                { key: "used", label: "已用 / 总量", align: "right" },
-                { key: "pct", label: "使用率" },
-              ]}
-              rows={partitions.map((disk) => ({
-                id: `${disk.mount}-${disk.device || disk.filesystem}`,
-                cells: [
-                  <span key="mount" className="font-mono">
-                    {disk.name ? <>{disk.name} <span className="text-muted">{disk.mount}</span></> : disk.mount || "—"}
-                  </span>,
-                  <span key="fs" className="font-mono">{disk.device || disk.filesystem || "—"}</span>,
-                  disk.fsType || "—",
-                  `${formatBytes(disk.used || 0)} / ${formatBytes(disk.total || 0)}`,
-                  <Meter key="pct" value={diskMountPercent(disk)} className="w-full whitespace-nowrap" />,
-                ],
-              }))}
-            />
-          ) : (
-            <p className="text-sm text-muted">{!device && !metricsError ? "加载中…" : "暂无分区数据"}</p>
-          )}
-        </section>
-
-        <section aria-label="扫描状态" className={`flex flex-wrap items-center justify-between gap-3 rounded-control px-3 py-3 ${scan.warning ? "bg-warn-soft" : "bg-raised"}`}>
-          {scan.warning || needsAccess ? (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              {scan.warning ? <TriangleAlert aria-hidden className="size-4 text-warn" /> : <Shield aria-hidden size={16} strokeWidth={1.5} className="text-muted" />}
-              <span>{scan.warning || scan.accessHint}</span>
-              {needsAccess && <Button variant="plain" className="text-link disabled:opacity-50" disabled={isStarting} onClick={scan.manage}>设置权限</Button>}
+      {tab === "sunburst" ? (
+        <LocalSunburstPanel
+          scan={scan}
+          inlineStatus
+          mountSubtitle={mountSubtitle}
+          headerExtra={hardwareButton}
+          barLeft={viewTabs}
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <header className="disk-space-pathbar drag-region flex h-[56px] flex-none items-center gap-4 border-b border-line px-4">
+            <div className="no-drag flex min-w-0 shrink-0 items-center gap-2 text-link">
+              <HardDrive size={18} className="shrink-0" />
+              <span className="flex min-w-0 items-baseline gap-2 truncate">
+                <strong className="truncate text-[14px] font-semibold text-ink">本机磁盘</strong>
+                {mountSubtitle ? (
+                  <span className="truncate font-mono text-[12px] text-muted">{mountSubtitle}</span>
+                ) : null}
+              </span>
             </div>
-          ) : null}
-          <p role="status" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-            {status?.state === "idle" && !status.finishedAt ? <span>尚未扫描</span> : <>
-              {status?.finishedAt && status.state !== "running" ? <span>记录于 {formatScanTime(status.finishedAt)}</span> : null}
-              <span>已扫描 <span className="font-mono">{formatBytesSI(status?.scannedBytes || 0)}</span></span>
-              {coverage != null ? <span>覆盖约 {coverage}%</span> : null}
-              {status?.state === "running" ? <span>扫描中，{status.scannedFiles || 0} 文件</span> : null}
-            </>}
-          </p>
-        </section>
+            <div className="min-w-[120px] flex-1 text-[12px] whitespace-nowrap text-muted [&_b]:font-mono [&_b]:text-ink">
+              <div className="flex items-center gap-1.5">
+                <span>已用 <b>{volTotal ? formatBytesSI(volUsed) : "—"}</b></span>
+                <span>/ {volTotal ? formatBytesSI(volTotal) : "—"}</span>
+                <em className="ml-0.5 font-mono font-semibold text-link not-italic">{volTotal ? `${volPct.toFixed(1)}%` : "—"}</em>
+                <span className="ml-auto">可用 <b>{volTotal ? formatBytesSI(volAvail) : "—"}</b></span>
+              </div>
+              <div className="mt-1.5 h-[6px] overflow-hidden rounded-tag bg-raised">
+                <div
+                  className="h-full"
+                  style={{
+                    width: `${volPct}%`,
+                    background: volPct >= 95 ? "var(--meter-danger)" : volPct >= 85 ? "var(--meter-warn)" : "var(--meter-ok)",
+                  }}
+                />
+              </div>
+            </div>
+            <div className="no-drag flex shrink-0 items-center gap-2">
+              {hardwareButton}
+              {scanning ? (
+                <Button
+                  variant="plain"
+                  className="ds-scan h-8 gap-1.5 rounded-control bg-primary px-3 text-[13px] font-semibold text-on-accent hover:brightness-[1.09]"
+                  onClick={scan.stop}
+                >
+                  <Square size={13} />停止扫描
+                </Button>
+              ) : (
+                <Button
+                  variant="plain"
+                  className="ds-scan h-8 gap-1.5 rounded-control bg-primary px-3 text-[13px] font-semibold text-on-accent hover:brightness-[1.09] disabled:opacity-60"
+                  disabled={isStarting || statusQuery.isLoading}
+                  onClick={scan.start}
+                >
+                  <RefreshCw size={14} />
+                  {isStarting ? "正在开始…" : statusQuery.isError ? "重试" : scanButtonLabel}
+                </Button>
+              )}
+            </div>
+          </header>
 
-        <section>
-          <div className="mb-3 flex flex-wrap items-center gap-3">
-            <RadioGroup
-              value={tab}
-              onChange={setTab}
-              options={TAB_OPTIONS}
-              disabled={idleNoRecord}
-              aria-label="占用视图"
-            />
-            {!idleNoRecord && (tab === "apps" || tab === "large") ? (
+          <div className="flex h-11 flex-none items-center gap-3 px-4">
+            {viewTabs}
+            {!idleNoRecord ? (
+              <div className="flex min-w-0 items-center gap-2 border-l border-line pl-2.5 text-xs whitespace-nowrap text-muted">
+                <span>已扫描 <span className="font-mono text-ink">{formatBytesSI(status?.scannedBytes || 0)}</span></span>
+                {coverage != null ? <span>覆盖约 {coverage}%</span> : null}
+                {scan.warning ? (
+                  <span className="inline-flex items-center gap-1 text-warn">
+                    <TriangleAlert size={13} aria-hidden />
+                    {scan.warning}
+                    {status ? <StorageIssues status={status} /> : null}
+                  </span>
+                ) : needsAccess ? (
+                  <span className="inline-flex items-center gap-1">
+                    <Shield size={13} aria-hidden />
+                    {scan.accessHint}
+                    <Button variant="plain" className="text-xs text-link hover:underline" disabled={isStarting} onClick={scan.manage}>设置权限</Button>
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {!idleNoRecord ? (
               <Input
                 className="ml-auto h-8 w-56 rounded-control px-3 text-sm text-ink"
                 value={keyword}
@@ -263,13 +341,19 @@ export function LocalStoragePage() {
               />
             ) : null}
           </div>
-          {activeList.error ? <Notice text={formatErr(activeList.error)} /> : null}
 
-        {idleNoRecord ? (
-          <p className="text-sm text-muted">尚未扫描</p>
-        ) : (
-          <>
-            {tab === "apps" ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto px-4 pb-4">
+            {statusQuery.error ? <div className="mb-3"><Notice text={formatErr(statusQuery.error)} /></div> : null}
+            {status?.error ? <div className="mb-3"><Notice text={status.error} /></div> : null}
+            {activeList?.error ? <div className="mb-3"><Notice text={formatErr(activeList.error)} /></div> : null}
+
+            {idleNoRecord ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-muted">
+                <p>尚未扫描，点击右上角「开始扫描」分析本机空间占用。</p>
+              </div>
+            ) : (
+              <>
+                {tab === "apps" ? (
               <div className="max-w-full overflow-x-auto">
                 <div className="min-w-[800px]">
                 <Table>
@@ -383,94 +467,6 @@ export function LocalStoragePage() {
               </div>
             ) : null}
 
-            {tab === "tree" ? (
-              <>
-                <div className="mb-2 flex flex-wrap items-center gap-1 px-3 text-sm">
-                  <Button variant="link"
-                    className="text-link"
-                    onClick={() => setTreePath("")}
-                  >
-                    扫描范围
-                  </Button>
-                  {crumbs.map((c, i) => (
-                    <span key={c.path} className="flex items-center gap-1">
-                      <span className="text-muted">/</span>
-                      <Button variant="link"
-                        className="text-link disabled:text-ink"
-                        disabled={i === crumbs.length - 1}
-                        onClick={() => setTreePath(c.path)}
-                      >
-                        {c.name}
-                      </Button>
-                    </span>
-                  ))}
-                </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow className={THEAD_ROW_CLASS}>
-                      <TableHead className="w-12 px-2 text-center">序</TableHead>
-                      <TableHead className="px-3">名称</TableHead>
-                      <TableHead className="px-3 text-right">大小</TableHead>
-                      <TableHead className="w-48 px-3">占比</TableHead>
-                      <TableHead className="w-16 px-2" />
-                    </TableRow>
-                  </TableHeader>
-                  <VirtualTableBody rows={treeQuery.isError ? [] : treeChildren} colSpan={5} focusableRows="all" keepMounted={treeSamples}
-                    empty={!treeQuery.isError && (
-                      <TableRow className="h-table-row border-b border-line">
-                        <TableCell className="px-3 text-muted" colSpan={5}>
-                          {treeQuery.isLoading ? "加载中…" : "无目录数据"}
-                        </TableCell>
-                      </TableRow>
-                    )}>
-                    {(row, idx, measure) => {
-                      const pct = treePercent(row.size || 0);
-                      return (
-                        <TableRow
-                          key={row.path} {...measure}
-                          className="h-table-row cursor-pointer border-b border-line hover:bg-item-hover"
-                          onClick={() => {
-                            if (row.isDir) setTreePath(row.path);
-                          }}
-                        >
-                          <TableCell className="px-2 text-center font-mono text-muted">
-                            {idx + 1}
-                          </TableCell>
-                          <TableCell className="px-3">
-                            {row.name}
-                            {row.isDir ? (
-                              <Badge className="ml-1">文件夹</Badge>
-                            ) : null}
-                          </TableCell>
-                          <TableCell className="px-3 text-right font-mono">
-                            {formatBytesSI(row.size || 0)}
-                          </TableCell>
-                          <TableCell className="px-3">
-                            <Meter
-                              value={pct}
-                              valueText={`${pct}%`}
-                              className="w-full"
-                            />
-                          </TableCell>
-                          <TableCell className="px-2 text-center">
-                            <Button variant="link"
-                              className="text-link"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void reveal(row.path);
-                              }}
-                            >
-                              显示
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    }}
-                  </VirtualTableBody>
-                </Table>
-              </>
-            ) : null}
-
             {tab === "large" ? (
               <div className="max-w-full overflow-x-auto">
                 <div className="min-w-[900px]">
@@ -521,10 +517,11 @@ export function LocalStoragePage() {
                 </div>
               </div>
             ) : null}
-          </>
-        )}
-        </section>
-      </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       <FullDiskAccessDialog scan={scan} />
     </Page>
   );

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { api, type localsys } from "@/api";
 import { Badge } from "@/react/components/ui/badge";
 import { Notice, Page } from "@/react/components/page";
@@ -39,7 +39,7 @@ function isUp(ifc: localsys.NetInterface): boolean {
   return ifc.state === "up";
 }
 
-export function LocalNetworkPage() {
+export function LocalNetworkPage({ toolbar }: { toolbar?: ReactNode } = {}) {
   const { overview: device, error: metricsError } = useLocalMetrics();
   const query = useQuery({
     queryKey: ["local-net"],
@@ -85,7 +85,7 @@ export function LocalNetworkPage() {
   }, [snap, primaryName]);
 
   return (
-    <Page title="网络信息" onRefresh={async () => { await Promise.all([query.refetch({ throwOnError: true }), refreshLocalMetrics()]); return true; }}>
+    <Page title="网络" toolbar={toolbar} onRefresh={async () => { await Promise.all([query.refetch({ throwOnError: true }), refreshLocalMetrics()]); return true; }}>
       {query.error ? <Notice text={formatErr(query.error)} /> : null}
       {metricsError ? <Notice tone="warning" text={`公网信息更新失败：${formatErr(metricsError)}`} /> : null}
       {snap ? (

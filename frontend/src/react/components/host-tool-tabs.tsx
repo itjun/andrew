@@ -1,8 +1,10 @@
 import { Button } from "@/react/components/ui/button";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as Menu from "@radix-ui/react-dropdown-menu";
+import { api } from "@/api";
 import { menuNavigation, MenuItem } from "./ui/action-menu";
 import { RailSelection } from "./rail-selection";
 import { cn } from "@/react/lib/utils";
@@ -10,17 +12,55 @@ import { HOST_TOOLS, useSession, type Tool } from "@/react/state/session";
 import { measuredToolIndices } from "@/utils/toolOverflow";
 
 // 可见标签和离屏量尺共用同一套尺寸。字号变更后，溢出菜单立即按实测宽度重新分配。
-const toolTab = "relative flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center px-3 text-[length:var(--app-font-size,14px)] whitespace-nowrap text-muted transition-[color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
+const toolTab = "relative flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center gap-1 px-3 text-[length:var(--app-font-size,14px)] whitespace-nowrap text-muted transition-[color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
 const moreTab = "flex h-full w-(--workbench-tab-width) min-w-(--workbench-tab-width) flex-none cursor-pointer items-center justify-center gap-1.5 px-2.5 text-[length:var(--app-font-size,14px)] text-muted transition-[color,background-color] duration-(--duration-base) ease-standard focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none";
 const inactiveTab = "hover:bg-item-hover hover:text-ink active:bg-item-hover active:text-ink";
 
 export function HostToolTabs() {
   const session = useSession();
+  const host = session.activeHost;
+  const connectionId = session.hostsByName.get(host)?.connectionId ?? "";
   const frame = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const selected = session.activeTool;
   const pendingFocus = useRef<Tool | null>(null);
+
+  const nginxStatus = useQuery({
+    queryKey: ["nginx-installed", host, connectionId],
+    queryFn: () => api.isNginxInstalled(host),
+    enabled: !!host && !!connectionId,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const isNginxInstalled = nginxStatus.data === true && !nginxStatus.isError;
+  const certStatus = useQuery({
+    queryKey: ["certs", host, connectionId],
+    queryFn: () => api.collectCerts(host, connectionId),
+    enabled: !!host && !!connectionId && isNginxInstalled,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const certAlertTone = useMemo(() => {
+    const certs = certStatus.data?.certs ?? [];
+    if (certs.some((cert) => cert.daysLeft < 0)) return "danger" as const;
+    if (certs.some((cert) => cert.daysLeft <= 30)) return "warn" as const;
+    return null;
+  }, [certStatus.data]);
+
+  const showNginxTools = isNginxInstalled || selected === "nginx" || selected === "certs";
+  const tools = useMemo(
+    () => HOST_TOOLS.filter((tool) => !tool.requiresNginx || showNginxTools),
+    [showNginxTools],
+  );
+  const toolsKey = tools.map((tool) => tool.id).join(",");
+
+  useEffect(() => {
+    if (nginxStatus.isSuccess && nginxStatus.data === false && (selected === "nginx" || selected === "certs")) {
+      session.setTool("overview");
+    }
+  }, [nginxStatus.isSuccess, nginxStatus.data, selected, session.setTool]);
+
   useLayoutEffect(() => {
     // 从「更多」切换使用并发更新。等新标签真正进入可见区再回焦。
     if (pendingFocus.current !== selected) return;
@@ -47,12 +87,12 @@ export function HostToolTabs() {
     const observer = new ResizeObserver(measure);
     observer.observe(el); if (measureRef.current) observer.observe(measureRef.current);
     return () => observer.disconnect();
-  }, []);
-  const activeIndex = HOST_TOOLS.findIndex(tool => tool.id === selected);
-  const visible = size.widths.length === HOST_TOOLS.length
+  }, [toolsKey]);
+  const activeIndex = tools.findIndex(tool => tool.id === selected);
+  const visible = size.widths.length === tools.length
     ? measuredToolIndices(size.widths, size.available, activeIndex, size.more)
     : [Math.max(0, activeIndex)];
-  const hidden = HOST_TOOLS.filter((_, i) => !visible.includes(i));
+  const hidden = tools.filter((_, i) => !visible.includes(i));
   useEffect(() => {
     if (!hidden.length) setOpen(false);
   }, [hidden.length]);
@@ -62,7 +102,9 @@ export function HostToolTabs() {
       <RailSelection horizontal selection={selected} />
       <Tabs.List aria-label="主机功能" className="relative flex min-w-0 items-stretch">
         {visible.map(i => {
-          const tool = HOST_TOOLS[i];
+          const tool = tools[i];
+          if (!tool) return null;
+          const certDot = tool.id === "certs" ? certAlertTone : null;
           return (
             <Tabs.Trigger key={tool.id} value={tool.id} asChild>
               <Button variant="plain" className={cn(
@@ -72,6 +114,15 @@ export function HostToolTabs() {
                   : inactiveTab,
               )}>
                 {tool.label}
+                {certDot ? (
+                  <span
+                    aria-label={certDot === "danger" ? "有证书已过期" : "有证书即将到期"}
+                    className={cn(
+                      "size-1.5 shrink-0 rounded-full",
+                      certDot === "danger" ? "bg-[var(--meter-danger)]" : "bg-[var(--meter-warn)]",
+                    )}
+                  />
+                ) : null}
               </Button>
             </Tabs.Trigger>
           );
@@ -116,7 +167,7 @@ export function HostToolTabs() {
         </Menu.Root>
       )}
       <div ref={measureRef} className="pointer-events-none invisible absolute top-0 left-0 flex h-full w-max gap-0 [contain:layout]" aria-hidden="true">
-        {HOST_TOOLS.map(tool => <span data-tool-size className={toolTab} key={tool.id}>{tool.label}</span>)}
+        {tools.map(tool => <span data-tool-size className={toolTab} key={tool.id}>{tool.label}</span>)}
         <span data-more-size className={moreTab}>更多<ChevronDown size={14}/></span>
       </div>
     </div>

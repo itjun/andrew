@@ -62,7 +62,7 @@ export function Page({
         className={cn(
           "uiux-page-tools drag-region flex min-h-8 min-w-0 shrink-0 flex-wrap items-center gap-3 pb-3",
           toolsDivider && "border-b border-line",
-          flush && "px-[var(--gap-card)] pt-[var(--gap-card)]",
+          flush && "px-4 pt-4",
         )}
       >
         {inlineTitle ? <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">{inlineTitle}</h1> : null}

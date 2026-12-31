@@ -258,9 +258,7 @@ function HostWorkspace() {
   const tool = session.activeTool;
   const fileTool =
     tool === "files" ||
-    tool === "nginx" ||
-    tool === "apt" ||
-    tool === "hosts";
+    tool === "nginx";
   // 终端 / 代码编辑器 / 图表页只淡入，避免整页 X 轴平移拖垮 canvas
   const heavyPane =
     fileTool ||

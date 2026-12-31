@@ -43,36 +43,30 @@ export type Workspace = (typeof WORKSPACES)[number];
 
 export type Tool =
   | "overview"
-  | "files"
   | "monitor"
-  | "disk"
-  | "sunburst"
   | "apps"
-  | "certs"
+  | "appstore"
   | "nginx"
-  | "processes"
+  | "certs"
+  | "files"
+  | "disk"
   | "network"
-  | "hosts"
-  | "apt"
+  | "processes"
   | "services"
-  | "cron"
   | "logs"
   | "packages"
-  | "appstore";
+  | "cron";
 
 export type LocalSection =
-  | "hosts"
-  | "nginx"
-  | "storage"
-  | "sunburst"
-  | "network"
-  | "packages"
-  | "apt"
-  | "procs"
+  | "overview"
   | "monitor"
+  | "procs"
+  | "storage"
+  | "network"
+  | "nginx"
+  | "packages"
   | "cron"
-  | "runLog"
-  | "overview";
+  | "runLog";
 
 export type NotifySection =
   | "metricMessages"
@@ -94,34 +88,60 @@ export type OpenedHost = {
   tool: Tool;
 };
 
-export const HOST_TOOLS: { id: Tool; label: string }[] = [
+export const HOST_TOOLS: { id: Tool; label: string; requiresNginx?: boolean }[] = [
   { id: "overview", label: "概览" },
   { id: "monitor", label: "监控" },
-  { id: "disk", label: "磁盘" },
-  { id: "sunburst", label: "磁盘空间" },
-  { id: "files", label: "文件" },
   { id: "apps", label: "应用" },
-  { id: "appstore", label: "组件监测" },
-  { id: "nginx", label: "Nginx" },
-  { id: "hosts", label: "Hosts" },
-  { id: "certs", label: "证书" },
+  { id: "appstore", label: "组件" },
+  { id: "nginx", label: "Nginx", requiresNginx: true },
+  { id: "certs", label: "证书", requiresNginx: true },
+  { id: "files", label: "文件" },
+  { id: "disk", label: "磁盘" },
   { id: "network", label: "网络" },
   { id: "processes", label: "进程" },
   { id: "services", label: "服务" },
-  { id: "logs", label: "系统日志" },
-  { id: "packages", label: "软件包" },
-  { id: "apt", label: "软件源" },
+  { id: "logs", label: "日志" },
+  { id: "packages", label: "软件" },
   { id: "cron", label: "定时任务" },
 ];
 
 const TOOL_IDS = new Set<string>(HOST_TOOLS.map((item) => item.id));
+const LOCAL_SECTION_IDS = new Set<string>([
+  "overview",
+  "monitor",
+  "procs",
+  "storage",
+  "network",
+  "nginx",
+  "packages",
+  "cron",
+  "runLog",
+]);
+
+function normalizeHostTool(raw: unknown): Tool | null {
+  if (typeof raw !== "string") return null;
+  if (raw === "terminal") return null;
+  if (raw === "info") return "overview";
+  if (raw === "sftp" || raw === "file-manager") return "files";
+  if (raw === "sunburst") return "disk";
+  if (raw === "hosts") return "network";
+  if (raw === "apt") return "packages";
+  if (TOOL_IDS.has(raw)) return raw as Tool;
+  return null;
+}
+
+function normalizeLocalSection(raw: unknown): LocalSection {
+  if (typeof raw !== "string") return "overview";
+  if (raw === "sysinfo") return "overview";
+  if (raw === "sunburst") return "storage";
+  if (raw === "hosts") return "network";
+  if (raw === "apt") return "packages";
+  if (LOCAL_SECTION_IDS.has(raw)) return raw as LocalSection;
+  return "overview";
+}
 
 function persistToolToReact(tool: PersistTool): Tool | null {
-  if (tool === "terminal") return null;
-  if (tool === "info") return "overview";
-  if (tool === "sftp" || tool === "file-manager") return "files";
-  if (TOOL_IDS.has(tool)) return tool as Tool;
-  return null;
+  return normalizeHostTool(tool);
 }
 
 function reactToolToPersist(tool: Tool): PersistTool {
@@ -168,7 +188,7 @@ function applyPendingFdaNav(nav: Nav): Nav {
     ...nav,
     settingsOpen: false,
     workspace: "local",
-    localSection: pendingFda.page,
+    localSection: "storage",
   };
 }
 
@@ -194,12 +214,7 @@ function restoreNav(): Nav {
         if (!item || typeof item !== "object") continue;
         const name = typeof item.name === "string" ? item.name.trim() : "";
         if (!name || seen.has(name)) continue;
-        const storedTool = item.tool as string;
-        const rawTool = storedTool === "file-manager" ? "files" : storedTool;
-        const tool =
-          typeof rawTool === "string" && TOOL_IDS.has(rawTool)
-            ? (rawTool as Tool)
-            : "overview";
+        const tool = normalizeHostTool(item.tool) ?? "overview";
         seen.add(name);
         openedHosts.push({ name, tool });
       }
@@ -215,10 +230,7 @@ function restoreNav(): Nav {
     if (!merged.openedHosts.some((item) => item.name === merged.activeHost)) {
       merged.activeHost = "";
     }
-    // 旧「关于本机」分区已删除，回落到系统概览
-    if ((merged.localSection as string) === "sysinfo") {
-      merged.localSection = "overview";
-    }
+    merged.localSection = normalizeLocalSection(merged.localSection);
     // 运行日志从通知迁到本机；仅在旧页面正在显示时迁移工作区。
     if ((merged.notifySection as string) === "runLog") {
       merged.notifySection = "metricMessages";
@@ -227,13 +239,7 @@ function restoreNav(): Nav {
         merged.localSection = "runLog";
       }
     }
-    // 旧单栏文件管理器已删除，落到双栏文件页
-    if ((merged.activeTool as string) === "file-manager") {
-      merged.activeTool = "files";
-    }
-    if (!TOOL_IDS.has(merged.activeTool)) {
-      merged.activeTool = "overview";
-    }
+    merged.activeTool = normalizeHostTool(merged.activeTool) ?? "overview";
     if (merged.homeView !== "home" && merged.homeView !== "group") {
       merged.homeView = "home";
     }

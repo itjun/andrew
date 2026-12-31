@@ -4,9 +4,11 @@ import { SimpleRows } from "@/react/components/data-table";
 import { sortedTableFeatures } from "@/utils/tableFeatures";
 import { Input } from "@/react/components/ui/input";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import type { monitor } from "@/api";
+import { AptSourcesPage } from "@/react/components/apt-sources-page";
+import { TextViewTabs } from "@/react/components/text-reader";
 import { Button } from "@/react/components/ui/button";
 import {
   Dialog,
@@ -57,7 +59,26 @@ function pkgRDeps(
   return [...(reverse.lists.get(pkg.name) ?? [])];
 }
 
-export function PackagesPage({ host, connectionId }: HostQueryTarget) {
+const SOFTWARE_VIEWS = [
+  { key: "packages", label: "已装软件包" },
+  { key: "apt", label: "软件源" },
+] as const;
+type SoftwareView = (typeof SOFTWARE_VIEWS)[number]["key"];
+
+export function PackagesPage(target: HostQueryTarget) {
+  const [view, setView] = useState<SoftwareView>("packages");
+  const switcher = (
+    <div className="mr-auto">
+      <TextViewTabs label="软件视图" items={SOFTWARE_VIEWS} value={view} onChange={setView} />
+    </div>
+  );
+  if (view === "apt") {
+    return <AptSourcesPage target={target} title="软件" toolbar={switcher} />;
+  }
+  return <HostPackagesPage {...target} toolbar={switcher} />;
+}
+
+function HostPackagesPage({ host, connectionId, toolbar }: HostQueryTarget & { toolbar?: ReactNode }) {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("");
   const copyFlash = useFlashMessage();
@@ -149,7 +170,8 @@ export function PackagesPage({ host, connectionId }: HostQueryTarget) {
 
   return (
     <Page
-      title="软件包"
+      title="软件"
+      toolbar={toolbar}
       actions={
         <>
           <Input

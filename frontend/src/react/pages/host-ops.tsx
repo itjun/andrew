@@ -2,7 +2,7 @@ import { useStore } from "zustand";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, runtimeProcessesQuery, type ProcessRow } from "@/react/lib/process-queries";
+import { isSameProcess, processDetailQuery, processIdentityHint, refreshProcesses, type ProcessRow } from "@/react/lib/process-queries";
 import { processKeys, submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
 import { sortFn_basic, useTable } from "@tanstack/react-table";
 import { DetailPanel, DetailRow, ProcessDetails } from "@/react/components/detail-panel";
@@ -71,7 +71,6 @@ import { usageBands } from "@/react/lib/usage-tone";
 import { percentBands, resolveAlertBands } from "@/utils/alert-bands";
 import { AppsPage } from "@/react/pages/host-apps";
 import { DiskPage } from "@/react/pages/host-disk";
-import { SunburstPage } from "@/react/pages/host-sunburst";
 import { NetworkPage } from "@/react/pages/host-network";
 import { PackagesPage } from "@/react/pages/host-packages";
 import type { Tool } from "@/react/state/session";
@@ -93,7 +92,6 @@ export function HostToolPage({ host, tool }: { host: string; tool: Tool }) {
   if (tool === "overview") return <OverviewPage {...target} />;
   if (tool === "monitor") return <MonitorPage {...target} />;
   if (tool === "disk") return <DiskPage {...target} />;
-  if (tool === "sunburst") return <SunburstPage host={host} />;
   if (tool === "apps") return <AppsPage host={host} />;
   if (tool === "certs" || tool === "processes") return <HostActions host={host} tool={tool} />;
   if (tool === "network") return <NetworkPage {...target} />;
@@ -850,10 +848,7 @@ function MonitorPage({ host, connectionId }: HostQueryTarget) {
   );
 }
 
-/* ---------- 进程 + Docker ---------- */
-
-const processViews = ["all", "java", "bun", "python", "node", "go", "docker"] as const;
-type ProcView = typeof processViews[number];
+/* ---------- 进程 ---------- */
 
 // 查询通知可能晚于缓存变更。提交前再核对一次，暂停、失效和回读中的旧列表都不可操作。
 function isCurrentList(client: QueryClient, key: string[], data: unknown) {
@@ -863,74 +858,47 @@ function isCurrentList(client: QueryClient, key: string[], data: unknown) {
 
 function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useHostTarget>) {
   const qc = useQueryClient();
-  const [view, setView] = useState<ProcView>("all");
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<(MenuPosition & { proc: ProcessRow }) | null>(null);
   const [detailTarget, setDetailTarget] = useState<ProcessRow | null>(null);
   const [killTarget, setKillTarget] = useState<(ProcessRow & { force: boolean }) | null>(null);
   const processLock = useRef(false);
-  const dockerKey = ["docker", host, connectionId];
-  const dockerLocks = [JSON.stringify(dockerKey)];
-  const isDockerBusy = useIsSubmitting(dockerLocks);
   const killKeys = [JSON.stringify(["process-list", host]), ...processKeys(host, killTarget?.pid)];
-  const isKilling = useIsSubmitting(killKeys);
-  const isBusy = isDockerBusy || isKilling;
+  const isBusy = useIsSubmitting(killKeys);
   const flash = useFlashMessage();
 
   const procs = useQuery({
     queryKey: ["procs", host, connectionId],
     queryFn: () => api.collectProcesses(host, 200, connectionId),
-    enabled: view === "all",
     retry: false,
     refetchInterval: 5000,
-  });
-  const runtime = useQuery({
-    ...runtimeProcessesQuery(host, view, connectionId),
-    enabled: view !== "all" && view !== "docker",
-    refetchInterval: 5000,
-  });
-  const docker = useQuery({
-    queryKey: dockerKey,
-    retry: false,
-    queryFn: () => api.collectDocker(host, connectionId),
-    enabled: view === "docker",
-    refetchInterval: 5000,
-  });
-  const counts = useQuery({
-    queryKey: ["runtime-counts", host, connectionId],
-    queryFn: () => api.collectRuntimeCounts(host, connectionId),
-    refetchInterval: 10000,
   });
 
   const keyword = filter.trim().toLowerCase();
 
   const procRows = useMemo(() => {
-    if (view === "docker") return [];
-    const list =
-      view === "all"
-        ? (procs.data || []).map((p) => ({
-            pid: p.pid,
-            identity: p.identity,
-            user: p.user,
-            cpu: p.cpu,
-            mem: p.mem,
-            rss: p.rss,
-            elapsed: p.elapsed,
-            args: p.cmd,
-            entry: "",
-            xms: 0,
-            xmx: 0,
-            ports: [] as string[] | null,
-            deploy: "",
-            service: "",
-            container: "",
-            image: "",
-          }))
-        : runtime.data || [];
+    const list = (procs.data || []).map((p) => ({
+      pid: p.pid,
+      identity: p.identity,
+      user: p.user,
+      cpu: p.cpu,
+      mem: p.mem,
+      rss: p.rss,
+      elapsed: p.elapsed,
+      args: p.cmd,
+      entry: "",
+      xms: 0,
+      xmx: 0,
+      ports: [] as string[] | null,
+      deploy: "",
+      service: "",
+      container: "",
+      image: "",
+    }));
     return list.filter((p) =>
-      `${p.pid} ${p.args} ${p.user} ${p.entry || ""}`.toLowerCase().includes(keyword),
+      `${p.pid} ${p.args} ${p.user}`.toLowerCase().includes(keyword),
     );
-  }, [view, procs.data, runtime.data, keyword]);
+  }, [procs.data, keyword]);
 
   const table = useTable({
     features: sortedTableFeatures, data: procRows, getRowId: (row) => String(row.pid),
@@ -942,10 +910,9 @@ function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useH
     ],
   });
   const { rows: sortedRows, rowsById } = table.getRowModel();
-  const list = view === "all" ? procs : runtime;
-  const isKillDisabled = isBusy || !list.isSuccess || list.fetchStatus !== "idle";
+  const isKillDisabled = isBusy || !procs.isSuccess || procs.fetchStatus !== "idle";
   const menuProc = menu && rowsById[menu.proc.pid]?.original;
-  const isTargetCurrent = !!killTarget && list.isSuccess && isSameProcess(killTarget, rowsById[killTarget.pid]?.original);
+  const isTargetCurrent = !!killTarget && procs.isSuccess && isSameProcess(killTarget, rowsById[killTarget.pid]?.original);
   const current = detailTarget && rowsById[detailTarget.pid]?.original;
   const selected = detailTarget && current && isSameProcess(detailTarget, current) ? current : undefined;
   const { data: detail, error: detailError } = useQuery({
@@ -957,7 +924,7 @@ function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useH
     setDetailTarget(null);
     setMenu(null);
     setKillTarget(null);
-  }, [view, host]);
+  }, [host]);
 
   useEffect(() => {
     if (detailTarget && !selected) setDetailTarget(null);
@@ -967,15 +934,15 @@ function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useH
 
   const doKill = submitOnce(processLock, async () => {
     if (!isCurrent() || !killTarget?.identity || !isTargetCurrent || isKillDisabled) return;
-    if (!isCurrentList(qc, view === "all" ? ["procs", host, connectionId] : ["runtime", host, view, connectionId], list.data)) {
+    if (!isCurrentList(qc, ["procs", host, connectionId], procs.data)) {
       setKillTarget(null);
       return;
     }
     try {
-      const { data } = await list.refetch({ throwOnError: true });
+      const { data } = await procs.refetch({ throwOnError: true });
       if (!isCurrent()) return;
       const row = data?.find(item => item.pid === killTarget.pid);
-      const current = row && "cmd" in row ? { ...row, args: row.cmd, entry: "", container: "" } : row;
+      const current = row ? { ...row, args: row.cmd, entry: "", container: "" } : undefined;
       if (!isSameProcess(killTarget, current)) {
         setKillTarget(null);
         flash.showError("进程已变化或已退出，请重新选择");
@@ -1002,171 +969,79 @@ function ProcessesPage({ host, connectionId, isCurrent }: ReturnType<typeof useH
     await refreshProcesses(qc, host, killTarget.pid);
   }, killKeys);
 
-  const isDockerDisabled = isBusy || !docker.isSuccess || docker.isPaused || !docker.isFetchedAfterMount || !!qc.getQueryState(dockerKey)?.isInvalidated;
-  const dockerAct = (id: string, action: "start" | "stop" | "restart") => submitOnce(processLock, async () => {
-    if (!id || !isCurrent() || isDockerDisabled) return;
-    const current = qc.getQueryState<typeof docker.data>(dockerKey);
-    if (current?.status !== "success" || current.isInvalidated || current.fetchStatus === "paused" ||
-        !current.data?.containers?.some(container => container.id === id)) return;
-    flash.clear();
-    try {
-      // 同名容器可能被重建，使用当前卡片的容器 ID。
-      await api.dockerAction(host, action, id, connectionId);
-    } catch (error) {
-      if (!isCurrent()) return;
-      const message = formatErr(error);
-      flash.showError(message);
-      if (!isTimeout(message)) return;
-    }
-    // 只采信操作结束后发起的读取，跨页返回时也要刷新当前视图。
-    await qc.cancelQueries({ queryKey: dockerKey });
-    await qc.invalidateQueries({ queryKey: dockerKey });
-  }, dockerLocks);
-
-  const options = processViews.map(value => {
-    const label = value === "all" ? "全部" : value === "bun" ? "Bun" : value;
-    const count = value === "all" ? undefined : counts.data?.[value];
-    return { value, label: count == null ? label : `${label} (${count})` };
-  });
-
   return (
     <Page
       title="进程"
       actions={
         <>
-          <RadioGroup<ProcView> variant="plain" aria-label="进程类型" options={options}
-            value={view} onChange={setView} className="contents" itemClassName={buttonVariants()} />
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="搜索"
+            placeholder="搜索 PID / 用户 / 命令"
             className="h-8 rounded-control px-3 text-ink"
           />
-          {view !== "docker" ? (
-            table.getAllLeafColumns().map((column) => {
-              const direction = column.getIsSorted();
-              return (
-                <Button key={column.id} aria-pressed={!!direction} onClick={column.getToggleSortingHandler()}>
-                  {column.id === "cpu" ? "CPU" : "内存"}{direction && (direction === "desc" ? " ↓" : " ↑")}
-                </Button>
-              );
-            })
-          ) : null}
+          {table.getAllLeafColumns().map((column) => {
+            const direction = column.getIsSorted();
+            return (
+              <Button key={column.id} aria-pressed={!!direction} onClick={column.getToggleSortingHandler()}>
+                {column.id === "cpu" ? "CPU" : "内存"}{direction && (direction === "desc" ? " ↓" : " ↑")}
+              </Button>
+            );
+          })}
         </>
       }
       onRefresh={async () => {
-        await (view === "docker"
-          ? docker.refetch({ throwOnError: true })
-          : view === "all"
-            ? procs.refetch({ throwOnError: true })
-            : runtime.refetch({ throwOnError: true }));
+        await procs.refetch({ throwOnError: true });
         return true;
       }}
     >
-      {view === "docker" ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-card">
-          {(docker.data?.containers || [])
-            .filter((item) =>
-              `${item.name} ${item.image} ${item.state}`.toLowerCase().includes(keyword),
-            )
-            .map((item) => {
-              const st = (docker.data?.stats || []).find((s) => s.name === item.name);
-              const running = (item.state || "").toLowerCase() === "running";
-              // 同类单元平铺成网格：raised 色块区分；块内 secondary 按钮与 neutral 标签换 surface 底才看得见
-              return (
-                <div key={item.id} className="bg-raised p-4 text-ink">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 truncate font-semibold">{item.name}</div>
-                    <Badge variant={running ? "ok" : "neutral"} className={running ? "" : "bg-surface"}>
-                      {item.state || "—"}
-                    </Badge>
-                  </div>
-                  <div className="mt-1 truncate text-xs text-muted">{item.image}</div>
-                  {st ? (
-                    <div className="mt-2 text-xs text-muted">
-                      CPU {st.cpuPercent.toFixed(1)}%，内存 {formatBytes(st.memUsage)}
-                    </div>
-                  ) : null}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      className="bg-surface hover:bg-item-hover"
-                      disabled={isDockerDisabled || !item.id}
-                      onClick={dockerAct(item.id, "start")}
-                    >
-                      启动
-                    </Button>
-                    <Button
-                      className="bg-surface hover:bg-item-hover"
-                      disabled={isDockerDisabled || !item.id}
-                      onClick={dockerAct(item.id, "stop")}
-                    >
-                      停止
-                    </Button>
-                    <Button
-                      className="bg-surface hover:bg-item-hover"
-                      disabled={isDockerDisabled || !item.id}
-                      onClick={dockerAct(item.id, "restart")}
-                    >
-                      重启
-                    </Button>
-                  </div>
-                </div>
-              );
-            })}
-          {docker.data && !docker.data.available ? (
-            <p className="text-sm text-muted">目标机无 Docker 或不可用</p>
-          ) : null}
-        </div>
-      ) : (
-        <>
-          <SimpleRows indexed
-            headers={[
-              { key: "pid", label: "PID" },
-              { key: "user", label: "用户" },
-              { key: "cpu", label: "CPU%" },
-              { key: "mem", label: "内存" },
-              { key: "cmd", label: view === "all" ? "命令" : "入口 / 命令" },
-            ]}
-            selectedId={selected && String(selected.pid)}
-            rows={sortedRows.map(({ id, original: proc }) => ({
-              id,
-              cells: [
-                String(proc.pid),
-                proc.user || "—",
-                proc.cpu.toFixed(1),
-                formatBytes(proc.rss),
-                view === "all" ? proc.args : proc.entry || proc.args,
-              ],
-            }))}
-            onRowClick={(id) => setDetailTarget(rowsById[id]?.original ?? null)}
-            onRowContextMenu={(id, position) => {
-              const proc = rowsById[id]?.original;
-              if (!proc) return;
-              setMenu({ ...position, proc });
-            }}
-          />
-          {selected ? (
-            <DetailPanel
-              title={`进程 PID ${selected.pid}`}
-              onClose={() => setDetailTarget(null)}
-              actions={
-                <>
-                  <Button onClick={() => void copyWithFeedback(selected.args || "", flash)}>复制命令行</Button>
-                  <Button disabled={isKillDisabled || !selected.identity}
-                    data-tip={selected.identity ? undefined : processIdentityHint}
-                    className="disabled:data-tip:pointer-events-auto"
-                    onClick={() => setKillTarget({ ...selected, force: false })}>
-                    结束
-                  </Button>
-                </>
-              }
-            >
-              <ProcessDetails proc={selected} runtime={view} detail={detail}
-                detailError={detailError ? formatErr(detailError) : undefined} />
-            </DetailPanel>
-          ) : null}
-        </>
-      )}
+      {procs.error ? <Notice text={formatErr(procs.error)} /> : null}
+      <SimpleRows indexed
+        headers={[
+          { key: "pid", label: "PID" },
+          { key: "user", label: "用户" },
+          { key: "cpu", label: "CPU%" },
+          { key: "mem", label: "内存" },
+          { key: "cmd", label: "命令" },
+        ]}
+        selectedId={selected && String(selected.pid)}
+        rows={sortedRows.map(({ id, original: proc }) => ({
+          id,
+          cells: [
+            String(proc.pid),
+            proc.user || "—",
+            proc.cpu.toFixed(1),
+            formatBytes(proc.rss),
+            proc.args,
+          ],
+        }))}
+        onRowClick={(id) => setDetailTarget(rowsById[id]?.original ?? null)}
+        onRowContextMenu={(id, position) => {
+          const proc = rowsById[id]?.original;
+          if (!proc) return;
+          setMenu({ ...position, proc });
+        }}
+      />
+      {selected ? (
+        <DetailPanel
+          title={`进程 PID ${selected.pid}`}
+          onClose={() => setDetailTarget(null)}
+          actions={
+            <>
+              <Button onClick={() => void copyWithFeedback(selected.args || "", flash)}>复制命令行</Button>
+              <Button disabled={isKillDisabled || !selected.identity}
+                data-tip={selected.identity ? undefined : processIdentityHint}
+                className="disabled:data-tip:pointer-events-auto"
+                onClick={() => setKillTarget({ ...selected, force: false })}>
+                结束
+              </Button>
+            </>
+          }
+        >
+          <ProcessDetails proc={selected} runtime="all" detail={detail}
+            detailError={detailError ? formatErr(detailError) : undefined} />
+        </DetailPanel>
+      ) : null}
       <ContextMenu menu={menu && menuProc && isSameProcess(menu.proc, menuProc) ? {
         ...menu,
         items: [

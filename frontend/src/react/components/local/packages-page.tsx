@@ -4,7 +4,7 @@ import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
 import { LocalAppIcon } from "./app-icon";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import { RadioGroup } from "@/react/components/ui/radio-group";
 import { SortableHeader } from "@/react/components/ui/sortable-header";
@@ -55,7 +55,7 @@ function sourceLabel(s: string) {
   return SOURCE_LABELS[s] || s || "—";
 }
 
-export function LocalPackagesPage() {
+export function LocalPackagesPage({ toolbar }: { toolbar?: ReactNode } = {}) {
   const [keyword, setKeyword] = useState("");
   const [source, setSource] = useState("all");
   const query = useQuery({
@@ -140,7 +140,8 @@ export function LocalPackagesPage() {
 
   return (
     <Page
-      title="软件列表"
+      title="软件"
+      toolbar={toolbar}
       actions={
         <>
           <RadioGroup
