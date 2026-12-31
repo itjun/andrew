@@ -192,7 +192,7 @@ tasks:
       - task: package
     platforms: [darwin]
     cmds:
-      - ditto "{{.BIN_DIR}}/{{.APP_NAME}}.app" "{{.INSTALL_APP}}"
+      - python3 scripts/macos_local_install.py "{{.BIN_DIR}}/{{.APP_NAME}}.app"
       - '{{.LSREGISTER}} -f {{.INSTALL_APP}}'
       - task: unregister:repo:apps
       - rm -rf "{{.BIN_DIR}}/{{.APP_NAME}}.app" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
@@ -211,23 +211,24 @@ tasks:
       - 'echo "Skipping codesign (not available on {{OS}}). Sign the .app on macOS before distribution."'
 
   run:
-    summary: 覆盖安装到 /Applications 后启动（不在仓库里再注册一份 .app）
+    summary: 用单独的开发包启动，避免热更新覆盖已授权的本机安装版
     platforms: [darwin]
+    vars:
+      DEV_APP: '{{.BIN_DIR}}/{{.APP_NAME}}.dev.app'
     cmds:
-      - mkdir -p "{{.INSTALL_APP}}/Contents/MacOS"
-      - mkdir -p "{{.INSTALL_APP}}/Contents/Resources"
-      - cp build/darwin/icons.icns "{{.INSTALL_APP}}/Contents/Resources"
+      - mkdir -p "{{.DEV_APP}}/Contents/MacOS"
+      - mkdir -p "{{.DEV_APP}}/Contents/Resources"
+      - cp build/darwin/icons.icns "{{.DEV_APP}}/Contents/Resources"
       # 不打包 Assets.car：Clear 外观会把品牌蓝压成灰；清掉增量构建残留
-      - rm -f "{{.INSTALL_APP}}/Contents/Resources/Assets.car"
-      - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.INSTALL_APP}}/Contents/MacOS"
-      - cp "build/darwin/Info.dev.plist" "{{.INSTALL_APP}}/Contents/Info.plist"
+      - rm -f "{{.DEV_APP}}/Contents/Resources/Assets.car"
+      - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.DEV_APP}}/Contents/MacOS"
+      - cp "build/darwin/Info.dev.plist" "{{.DEV_APP}}/Contents/Info.plist"
       - task: set:bundle:version
         vars:
-          PLIST: '{{.INSTALL_APP}}/Contents/Info.plist'
-      - codesign --force --deep --sign - "{{.INSTALL_APP}}"
+          PLIST: '{{.DEV_APP}}/Contents/Info.plist'
+      - codesign --force --deep --sign - "{{.DEV_APP}}"
       - task: unregister:repo:apps
-      - rm -rf "{{.BIN_DIR}}/{{.APP_NAME}}.app" "{{.BIN_DIR}}/{{.APP_NAME}}.dev.app"
-      - '"{{.INSTALL_APP}}/Contents/MacOS/{{.APP_NAME}}"'
+      - '"{{.DEV_APP}}/Contents/MacOS/{{.APP_NAME}}"'
 
   sign:
     summary: Signs the application bundle with Developer ID

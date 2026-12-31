@@ -26,6 +26,13 @@ macOS 打包需要 Python 3。`darwin:package` 和开发启动会在复制 plist
 没有版本 tag 的开发构建使用 `0.0.0`。模板中的 `0.0.0` 只作占位，修改 plist 后必须重新签名。
 发布 CI 会独立核对实际 bundle 的两个字段是否与发布 tag 一致，并验证代码签名。
 
+在本机运行 `python3 build.py` 或 `task darwin:install` 时，安装脚本只给将要安装的副本
+签名。首次安装会在当前用户的登录钥匙串创建 `Andrew Local Signing`，以后复用该证书，
+不修改系统信任。请保留证书和私钥。切换签名后，如果「完全磁盘访问权限」已打开但仍无法
+读取，请移除旧条目，重新添加 `/Applications/Andrew.app` 并按系统提示重开应用。
+`task dev` 使用独立的 `bin/Andrew.dev.app`，不继承安装版的授权。
+本机安装后可运行 `python3 scripts/macos_local_install_test.py`，验证不同版本的签名身份一致。
+
 免费分发使用 ad-hoc 签名，不代表通过 Apple 公证；用户首次运行按 README 在系统设置中手动确认。
 本地执行 `task darwin:package:dmg ARCH=arm64` 生成 `bin/Andrew.dmg`；发布 CI 使用同一个
 `darwin:create:dmg` 任务，可通过 `DMG_OUTPUT` 指定文件名。底层脚本为

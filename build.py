@@ -348,14 +348,13 @@ def install():
     if IS_WINDOWS:
         install_win_shortcut()
     elif IS_MAC:
+        print(f"==> 签名并安装到 {INSTALL_DIR}")
+        subprocess.run([sys.executable, "scripts/macos_local_install.py", APP_BUNDLE], check=True)
         legacy_app = "/Applications/1Panel.app"
         if os.path.isdir(legacy_app):
             print(f"==> 移除旧应用 {legacy_app}")
             subprocess.run([LSREGISTER, "-u", legacy_app], capture_output=True)
             shutil.rmtree(legacy_app, ignore_errors=True)
-        print(f"==> 覆盖安装到 {INSTALL_DIR}")
-        shutil.rmtree(INSTALL_DIR, ignore_errors=True)
-        shutil.copytree(APP_BUNDLE, INSTALL_DIR)
         # 重新登记，Dock/「应用程序」/聚焦才会丢掉旧图标缓存
         subprocess.run([LSREGISTER, "-f", INSTALL_DIR], capture_output=True)
     else:
