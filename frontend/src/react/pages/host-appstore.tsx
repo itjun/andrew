@@ -3,7 +3,7 @@ import { Sheet, SheetPanel } from "@/react/components/ui/sheet";
 import { Input } from "@/react/components/ui/input";
 import { Table, TableHeader, TableRow, TableHead, VirtualTableBody, TableCell } from "@/react/components/ui/table";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api";
@@ -22,7 +22,9 @@ import { MOTION_MS } from "@/react/lib/motion";
 import { cardSpring, useReducedMotionPreference } from "@/react/lib/card-motion";
 import { useFlashMessage } from "@/react/lib/use-flash-message";
 import { watchInstancesQuery } from "@/react/lib/host-queries";
-import { useSession } from "@/react/state/session";
+import { submitOnce, useIsSubmitting } from "@/react/lib/submit-once";
+import { isTimeout } from "@/react/lib/host-connection-error";
+import { useHostTarget, useSession } from "@/react/state/session";
 import { copyWithFeedback } from "@/react/lib/use-copy-feedback";
 import { componentView, filterInstances, instanceKey, instancePath, javaSamples, listenPorts, type ProcessSample, uninstallPrompt, type ComponentView, type Instance } from "@/utils/componentMonitor";
 import { formatBytes, formatDurationLong, formatErr } from "@/utils/format";
@@ -155,16 +157,37 @@ function componentListTitle(item: ComponentView) {
   return item.id === "docker" ? "容器列表" : "服务实例";
 }
 
-function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRefreshing, children }: {
+function Applications({
+  host,
+  connectionId,
+  isHostCurrent,
+  item,
+  history,
+  isUnknown,
+  action,
+  onRunAction,
+  onBack,
+  onRefresh,
+  isRefreshing,
+  children,
+}: {
   host: string;
+  connectionId: string;
+  isHostCurrent: () => boolean;
   item: ComponentView;
   history: Map<string, ProcessSample[]>;
   isUnknown: boolean;
+  action: string;
+  onRunAction: (kind: "website" | "copy") => void;
   onBack: () => void;
   onRefresh: () => Promise<boolean>;
   isRefreshing: boolean;
   children: ReactNode;
 }) {
+  const flash = useFlashMessage();
+  const dockerLock = useRef(false);
+  const dockerLocks = [JSON.stringify(["docker-action", host, connectionId])];
+  const isDockerBusy = useIsSubmitting(dockerLocks);
   const [filter, setFilter] = useState("");
   const [menu, setMenu] = useState<(MenuPosition & { key: string }) | null>(null);
   const trigger = useRef<HTMLTableRowElement | null>(null);
@@ -175,6 +198,23 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
   const target = menu && filtered.find((row) => instanceKey(row) === menu.key);
   const isDocker = item.id === "docker";
   const label = isDocker ? "容器名称" : item.isRuntime ? "应用名称" : "实例名称";
+  const metaSummary = [item.version ? shortVersion(item.version) : "", ...item.methods].filter(Boolean).join(" · ");
+
+  const runDockerAction = (containerId: string, dockerAction: "start" | "stop" | "restart") => submitOnce(dockerLock, async () => {
+    if (!containerId || !connectionId || !isHostCurrent() || isDockerBusy) return;
+    flash.clear();
+    try {
+      await api.dockerAction(host, dockerAction, containerId, connectionId);
+      if (!isHostCurrent()) return;
+      flash.showToast(dockerAction === "start" ? "容器已启动" : dockerAction === "stop" ? "容器已停止" : "容器已重启");
+    } catch (error) {
+      if (!isHostCurrent()) return;
+      const message = formatErr(error);
+      flash.showError(message);
+      if (!isTimeout(message)) return;
+    }
+    await onRefresh();
+  }, dockerLocks);
 
   function restoreRow(event: Event) {
     const row = trigger.current;
@@ -193,16 +233,31 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
       toolbar={
         <>
           <Button variant="ghost" className="gap-1 px-1 text-info" onClick={onBack}>
-            <ChevronLeft size={16} />组件监测
+            <ChevronLeft size={16} />组件
           </Button>
           <div className="flex min-w-0 flex-wrap items-center gap-2 border-l border-line pl-3">
-            <AppStoreIcon id={item.id} size={32} />
-            <h1 className="shrink-0 text-[20px] leading-[1.4] font-semibold">{item.name} {componentListTitle(item)}</h1>
-            {item.count && <span className="text-sm text-muted">{item.count}</span>}
+            <AppStoreIcon id={item.id} size={28} />
+            <h1 className="shrink-0 text-[18px] leading-[1.4] font-semibold">{item.name}</h1>
+            <Status text={item.status} />
+            {(metaSummary || item.count) && (
+              <span className="text-xs text-muted" title={item.version || undefined}>
+                {[item.count, metaSummary].filter(Boolean).join(" · ")}
+              </span>
+            )}
           </div>
-          <div className="ml-auto flex min-w-0 flex-[1_1_280px] items-center justify-end gap-2">
-            <Input type="search" aria-label="搜索进程" className="h-8 w-64 min-w-0 rounded-control px-3 text-sm"
-              placeholder="搜索进程名、PID 或端口" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <div className="ml-auto flex min-w-0 flex-[1_1_280px] flex-wrap items-center justify-end gap-2">
+            <Input type="search" aria-label="搜索进程" className="h-8 w-56 min-w-0 rounded-control px-3 text-sm"
+              placeholder={isDocker ? "搜索容器名、镜像或端口" : "搜索进程名、PID 或端口"} value={filter} onChange={(e) => setFilter(e.target.value)} />
+            {item.website && (
+              <Button size="sm" disabled={!!action} onClick={() => onRunAction("website")}>
+                官网 <ExternalLink size={12} />
+              </Button>
+            )}
+            {item.isInstalled && (
+              <Button size="sm" disabled={!!action} onClick={() => onRunAction("copy")}>
+                卸载提示词
+              </Button>
+            )}
             <Button disabled={isRefreshing} onClick={() => void onRefresh()}>
               <RefreshCw size={14} />{isRefreshing ? "刷新中…" : "刷新"}
             </Button>
@@ -216,22 +271,24 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
           onInspect={(row) => setDialog({ kind: "process", row })} onLogs={(row) => setDialog({ kind: "logs", row })} />
       ) : <>
       <div data-table-viewport="" className="min-h-0 overflow-auto">
-        <Table className="min-w-[980px] table-fixed tabular-nums">
+        <Table className={isDocker ? "min-w-[1080px] table-fixed tabular-nums" : "min-w-[980px] table-fixed tabular-nums"}>
           <colgroup>
-            <col className="w-10" /><col className="w-[24%]" /><col className="w-20" /><col className="w-24" />
-            <col className="w-20" /><col className="w-28" /><col className="w-48" /><col /><col className="w-24" />
+            <col className="w-10" /><col className="w-[22%]" /><col className="w-20" /><col className="w-24" />
+            <col className="w-20" /><col className="w-28" /><col className="w-44" /><col /><col className="w-24" />
+            {isDocker ? <col className="w-36" /> : null}
           </colgroup>
           <TableHeader className="sticky top-0 z-[1] bg-surface text-xs text-muted">
             <TableRow className="h-table-head border-b border-line">
-              {["序", label, "PID", "端口", "CPU", "内存", "启动时间", isDocker ? "镜像" : "路径", "状态"].map((name, i) => (
-                <TableHead key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 ? "text-right" : ""}`}>{name}</TableHead>
+              {["序", label, "PID", "端口", "CPU", "内存", "启动时间", isDocker ? "镜像" : "路径", "状态", ...(isDocker ? ["操作"] : [])].map((name, i) => (
+                <TableHead key={name} className={`px-3 font-semibold ${i >= 2 && i <= 5 || (isDocker && i === 9) ? "text-right" : ""}`}>{name}</TableHead>
               ))}
             </TableRow>
           </TableHeader>
-          <VirtualTableBody rows={filtered} colSpan={9} focusableRows="all">
+          <VirtualTableBody rows={filtered} colSpan={isDocker ? 10 : 9} focusableRows="all">
             {(row, i, measure) => {
               const key = instanceKey(row);
               const path = instancePath(row);
+              const isRunning = row.status === "running";
               return (
                 <TableRow {...measure} key={key} aria-expanded={menu?.key === key}
                   className="h-table-row border-b border-line hover:bg-item-hover aria-expanded:bg-item-selected aria-expanded:hover:bg-item-selected focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
@@ -255,6 +312,22 @@ function Applications({ host, item, history, isUnknown, onBack, onRefresh, isRef
                   </TableCell>
                   <TableCell className="truncate px-3" data-tip-overflow data-tip={path}>{path || "—"}</TableCell>
                   <TableCell className="px-3"><Status text={instanceStatus(row)} /></TableCell>
+                  {isDocker ? (
+                    <TableCell className="px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                      {row.containerId ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {isRunning ? (
+                            <>
+                              <Button size="sm" disabled={isDockerBusy} onClick={() => void runDockerAction(row.containerId, "restart")}>重启</Button>
+                              <Button size="sm" variant="danger" disabled={isDockerBusy} onClick={() => void runDockerAction(row.containerId, "stop")}>停止</Button>
+                            </>
+                          ) : (
+                            <Button size="sm" variant="primary" disabled={isDockerBusy} onClick={() => void runDockerAction(row.containerId, "start")}>启动</Button>
+                          )}
+                        </div>
+                      ) : "—"}
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               );
             }}
@@ -297,7 +370,7 @@ export function AppStorePage({ host }: { host: string }) {
 
 function HostComponents({ host }: { host: string }) {
   const flash = useFlashMessage();
-  const connectionId = useSession().hostsByName.get(host)?.connectionId ?? "";
+  const { connectionId, isCurrent: isHostCurrent } = useHostTarget(host);
   const javaRules = useSettings(state => state.javaSubscriptions.filter(rule => rule.host === host));
   const [category, setCategory] = useState("all");
   const isReducedMotion = useReducedMotionPreference();
@@ -305,6 +378,7 @@ function HostComponents({ host }: { host: string }) {
   const [selected, setSelected] = useState("");
   const [isOpen, setOpen] = useState(false);
   const [isDetail, setDetail] = useState(false);
+  const [showUninstalled, setShowUninstalled] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollTop = useRef(0);
   useLayoutEffect(() => {
@@ -367,6 +441,12 @@ function HostComponents({ host }: { host: string }) {
   const kw = filter.trim().toLowerCase();
   const visible = items.filter((item) => (category === "all" || category === item.category)
     && [item.name, item.id, item.summary].some((text) => text.toLowerCase().includes(kw)));
+  const isPresentComponent = (item: ComponentView) =>
+    item.isInstalled || item.hasActivity || item.groups.size > 0
+    || (item.id === "java" && javaRules.length > 0) || item.status === "检测失败";
+  const canOpenDetail = (item: ComponentView) => !item.isTool && isPresentComponent(item);
+  const activeItems = visible.filter(isPresentComponent);
+  const uninstalledItems = visible.filter((item) => !isPresentComponent(item));
   const current = items.find((item) => item.id === selected);
   const [action, setAction] = useState("");
   const actionRef = useRef(false);
@@ -388,22 +468,74 @@ function HostComponents({ host }: { host: string }) {
     }
   }
 
+  function handleCardClick(item: ComponentView) {
+    setSelected(item.id);
+    if (canOpenDetail(item)) {
+      scrollTop.current = gridRef.current?.parentElement?.scrollTop ?? 0;
+      setOpen(false);
+      setDetail(true);
+      return;
+    }
+    setOpen(true);
+  }
+
   const problem = query.error || snapshot.error;
   const warnings = [...(snapshot.data?.warnings ?? [])];
   if ((!isDetail || selected === "go") && snapshot.data?.goError) warnings.push(snapshot.data.goError);
   if (isBunVisible && bunWatch.isError) warnings.push("无法读取 Bun 监视配置，仅显示实际进程");
   if (isDetail && current) {
     return (
-      <Applications host={host} item={current} history={history} isUnknown={!snapshot.data || snapshot.isError || !!snapshot.data.javaError} onBack={() => setDetail(false)}
+      <Applications host={host} connectionId={connectionId} isHostCurrent={isHostCurrent} item={current} history={history}
+        isUnknown={!snapshot.data || snapshot.isError || !!snapshot.data.javaError}
+        action={action} onRunAction={(kind) => void runAction(kind)}
+        onBack={() => setDetail(false)}
         onRefresh={refreshList} isRefreshing={isRefreshing}>
         {problem && <Notice text={formatErr(problem)} />}
         {warnings.length > 0 && <Notice tone="warning" text={warnings.join("。")} />}
       </Applications>
     );
   }
+  const renderCard = (item: ComponentView, dimmed = false) => (
+    <motion.div
+      key={item.id}
+      layout={isReducedMotion ? false : "position"}
+      layoutDependency={category}
+      initial={isReducedMotion || kw ? false : { opacity: 0, y: 12 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={isReducedMotion ? { duration: 0 } : {
+        layout: cardSpring,
+        y: cardSpring,
+        opacity: { duration: MOTION_MS.base / 1000, ease: [0, 0, 0.15, 1] },
+      }}
+      className={dimmed ? "min-h-[104px] w-full min-w-0 opacity-75" : "aspect-[3/1] min-h-[124px] w-full min-w-0"}
+    >
+      <Button variant="row"
+        className="h-full gap-4 overflow-hidden bg-raised p-4 transition-colors hover:bg-item-hover aria-pressed:bg-accent-soft"
+        aria-pressed={isOpen && selected === item.id}
+        onClick={() => handleCardClick(item)}>
+        <AppStoreIcon id={item.id} size={dimmed ? 48 : 64} />
+        <div className="flex h-full min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-base font-semibold text-ink">{item.name}</span>
+            <Status text={item.status} />
+          </div>
+          <div className="line-clamp-2 min-h-0 flex-1 text-sm leading-[1.35] text-muted">
+            {item.count || item.summary}
+          </div>
+          <div className="flex items-center gap-1.5 overflow-hidden">
+            {item.version && <Badge title={item.version} className="bg-surface">{shortVersion(item.version)}</Badge>}
+            {item.methods.map((label) => <Badge key={label} variant="info">{label}</Badge>)}
+            {!item.methods.length && <Badge className="bg-surface">{item.isInstalled ? "已安装" : item.hasActivity ? "未检测到本机安装" : categoryLabel(categories, item.category)}</Badge>}
+            {canOpenDetail(item) ? <ChevronRight size={14} className="ml-auto shrink-0 text-muted" aria-hidden /> : null}
+          </div>
+        </div>
+      </Button>
+    </motion.div>
+  );
+  const isUninstalledExpanded = showUninstalled || !!kw;
   return (
     <Page
-      title="组件监测"
+      title="组件"
       toolsDivider={false}
       onRefresh={refreshList}
       refreshing={isRefreshing}
@@ -425,45 +557,56 @@ function HostComponents({ host }: { host: string }) {
       {problem && <Notice text={formatErr(problem)} />}
       {data && !data.supported && <Notice tone="warning" text={data.unsupported || "当前主机不受支持"} />}
       {warnings.length > 0 && <Notice tone="warning" text={warnings.join("。")} />}
-      <div ref={gridRef} className="grid grid-cols-[repeat(auto-fill,minmax(min(360px,100%),1fr))] items-start gap-card">
-        {visible.map((item) => (
-          <motion.div
-            key={item.id}
-            layout={isReducedMotion ? false : "position"}
-            layoutDependency={category}
-            initial={isReducedMotion || kw ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={isReducedMotion ? { duration: 0 } : {
-              layout: cardSpring,
-              y: cardSpring,
-              opacity: { duration: MOTION_MS.base / 1000, ease: [0, 0, 0.15, 1] },
-            }}
-            className="aspect-[3/1] min-h-[124px] w-full min-w-0"
-          >
-            <Button variant="row"
-              className="h-full gap-4 overflow-hidden bg-raised p-4 transition-colors hover:bg-item-hover aria-pressed:bg-accent-soft"
-              aria-pressed={isOpen && selected === item.id}
-              onClick={() => { setSelected(item.id); setOpen(true); }}>
-              <AppStoreIcon id={item.id} size={64} />
-              <div className="flex h-full min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-base font-semibold text-ink">{item.name}</span>
-                  <Status text={item.status} />
+      <div ref={gridRef} className="flex flex-col gap-section">
+        {query.isLoading ? (
+          <p className="text-sm text-muted">正在检测组件…</p>
+        ) : data?.supported && !visible.length ? (
+          <p className="text-sm text-muted">暂无匹配组件</p>
+        ) : (
+          <>
+            {activeItems.length > 0 ? (
+              <section aria-label="已安装或运行中的组件" className="space-y-2">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(360px,100%),1fr))] items-start gap-card">
+                  {activeItems.map((item) => renderCard(item))}
                 </div>
-                <div className="line-clamp-2 min-h-0 flex-1 text-sm leading-[1.35] text-muted">
-                  {item.count || item.summary}
+              </section>
+            ) : data?.supported && !kw ? (
+              <p className="text-sm text-muted">当前主机未检测到已安装或运行中的组件</p>
+            ) : null}
+            {uninstalledItems.length > 0 ? (
+              <section aria-label="未安装组件" className="space-y-3 bg-raised p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                    <span>未安装组件（{uninstalledItems.length}）</span>
+                    {!isUninstalledExpanded ? <span className="text-xs font-normal text-muted">默认收起，点击可查看介绍</span> : null}
+                  </div>
+                  {!kw ? (
+                    <Button size="sm" className="bg-surface hover:bg-item-hover" onClick={() => setShowUninstalled((v) => !v)}>
+                      {isUninstalledExpanded ? "收起" : "展开全部"}
+                      <ChevronDown size={14} className={isUninstalledExpanded ? "rotate-180 transition-transform" : "transition-transform"} />
+                    </Button>
+                  ) : null}
                 </div>
-                <div className="flex gap-1.5 overflow-hidden">
-                  {item.version && <Badge title={item.version} className="bg-surface">{shortVersion(item.version)}</Badge>}
-                  {item.methods.map((label) => <Badge key={label} variant="info">{label}</Badge>)}
-                  {!item.methods.length && <Badge className="bg-surface">{item.isInstalled ? "已安装" : item.hasActivity ? "未检测到本机安装" : categoryLabel(categories, item.category)}</Badge>}
-                </div>
-              </div>
-            </Button>
-          </motion.div>
-        ))}
-        {query.isLoading && <p className="text-sm text-muted">正在检测组件…</p>}
-        {data?.supported && !visible.length && <p className="text-sm text-muted">暂无匹配组件</p>}
+                {isUninstalledExpanded ? (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] items-start gap-card">
+                    {uninstalledItems.map((item) => renderCard(item, true))}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {uninstalledItems.map((item) => (
+                      <Button key={item.id} size="sm" variant="plain"
+                        className="h-7 gap-1.5 rounded-control bg-surface px-2.5 text-xs text-muted hover:bg-item-hover hover:text-ink"
+                        onClick={() => handleCardClick(item)}>
+                        <AppStoreIcon id={item.id} size={16} />
+                        <span>{item.name}</span>
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </>
+        )}
       </div>
       {current && data && (
         <Sheet open={isOpen} onClose={() => setOpen(false)} label={current.name + " 组件详情"} closeLabel="关闭详情">
